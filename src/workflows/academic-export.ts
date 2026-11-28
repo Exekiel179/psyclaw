@@ -1,5 +1,4 @@
 import { basename, dirname, extname } from "node:path";
-import { readFile } from "node:fs/promises";
 import { markdownToDocx } from "../core/docx.js";
 import { sha256File } from "../core/hash.js";
 import { atomicWriteFile } from "../project/jsonl.js";

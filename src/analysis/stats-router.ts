@@ -53,14 +53,3 @@ export function formatAnalysisPlanTakeover(userText: string, methodBlock?: strin
 }
 
 /** System-prompt contract for analysis sticky mode. */
-export function analysisSoftRoutePrompt(): string {
-  return [
-    "## Analysis soft-route (stats plan)",
-    "In research mode, clear statistical / data-analysis intents soft-takeover into `/skill:analysis-plan` without waiting for an explicit slash from the user.",
-    "Stages: clarify + light EDA → **per-analysis choices** (first option = concrete new method; 「已经足够」only as last option) → each card settles its own choice → plan approval (a plain yes once all choices are settled) → execute → ask before /check quick|/check full → handoff.",
-    "If the researcher ran `/plan auto`, the plan approval is skipped but every result must disclose 未经人审批.",
-    "Do not merge this with academic/ARS planning. After an accepted/completed plan (and results), update `analysis/HANDOFF.md` before writing the paper.",
-    "Explicit `/skill:` or `/plan` always wins over soft routing. A request that names a loaded user skill is not taken over. Academic writing intents go to the ARS routes instead.",
-    "Never auto-initiate `/check quick` or `/check full`. Propose the block, wait for explicit user agreement, then run. Final human Panel/choice-card approval still gates completion.",
-  ].join("\n");
-}

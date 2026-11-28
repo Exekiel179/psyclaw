@@ -40,7 +40,7 @@ describe("session modes", () => {
     expect(research).toContain("a skill is reference material");
     expect(research).not.toContain("我已审阅并批准本方案");
     const basic = sessionModePrompt("basic");
-    expect(basic).toContain("Skills, MCP servers and all tools are available");
+    expect(basic).toContain("No research workflow or approval gates");
     expect(basic).not.toContain("Pipeline: clarify");
   });
 });
@@ -59,5 +59,14 @@ describe("verify checklist", () => {
     expect(text).toContain("[ ] n/stats");
     expect(text).toMatch(/\/check quick/);
     expect(text).not.toContain("sha256");
+  });
+});
+
+describe("basic mode prompt", () => {
+  it("is three lines in place of the research identity prompt", async () => {
+    const { PSYCLAW_BASIC_PROMPT, PSYCLAW_IDENTITY_PROMPT } = await import("../../src/branding.js");
+    expect(PSYCLAW_BASIC_PROMPT.split("\n")).toHaveLength(3);
+    expect(PSYCLAW_BASIC_PROMPT).toContain("psyclaw_ask");
+    expect(PSYCLAW_BASIC_PROMPT.length).toBeLessThan(PSYCLAW_IDENTITY_PROMPT.length / 20);
   });
 });

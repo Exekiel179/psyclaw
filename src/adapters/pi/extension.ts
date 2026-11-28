@@ -6,13 +6,13 @@ import { applyShellTimeout, isShellTimeout, moveTimeoutPrefix, scriptInCommand, 
 import { decisionPointsNotice } from "../../analysis/decision-points.js";
 import { backgroundInstallMinutes, describeRoute, installTimeoutSeconds, PackageNet, parsePipInstall, routeCommand, shellQuote, startBackgroundInstall } from "../../analysis/package-net.js";
 import { registerAnalysisRuntimeTools } from "../../analysis/runtime-tools.js";
-import { PSYCLAW_VERSION, PSYCLAW_WRITING_RULES } from "../../branding.js";
+import { PSYCLAW_BASIC_PROMPT, PSYCLAW_IDENTITY_PROMPT, PSYCLAW_VERSION, PSYCLAW_WRITING_RULES } from "../../branding.js";
 import { takeWhatsNew } from "../../updates/whats-new.js";
-import { formatDataAccess, loadDataAccess, redactScriptOnlyOutput, scriptOnlyBlock, setDataAccess, type DataAccessLevel } from "../../safety/data-access.js";
+import { formatDataAccess, loadDataAccess, redactScriptOnlyOutput, scriptOnlyBlock, setDataAccess } from "../../safety/data-access.js";
 import { Type } from "typebox";
 import { isUserSkillFile, skillCommandName, withResearchSkillNote } from "../../session/skill-reference.js";
 import { markScriptOnly, parseSecretMarks, secretNote } from "../../safety/secret-marks.js";
-import { appendApproval, approvalInputDigest, bootstrapProject, ensureProjectBinding, hasCanonicalWorkspace, runInstitutionalFulltext, runLiteratureReview, runExpertReview, runAnalysisDelegation, runWritingReview, runMetaAnalysis, createStageRunner, exportAcademicDocument, recordCitationUse, runParallelLiteratureResearch, runParallelPeerReview } from "../../index.js";
+import { appendApproval, approvalInputDigest, bootstrapProject, ensureProjectBinding, hasCanonicalWorkspace, runInstitutionalFulltext, runLiteratureReview, runExpertReview, runAnalysisDelegation, runWritingReview, runMetaAnalysis, createStageRunner, exportAcademicDocument, recordCitationUse, runParallelPeerReview } from "../../index.js";
 import { parseInitArgs } from "./init-args.js";
 import { runPlanWithPi } from "../../orchestration/pi-executor.js";
 import { formatEffects, hasElevatedEffects, normalizeEffects, toolsForEffects } from "../../orchestration/effects.js";
@@ -24,25 +24,11 @@ import { loadUserRules, userRulesPrompt } from "../../rules/user-rules.js";
 import { RunEventLog } from "../../panel/events.js";
 import { readProject } from "../../research/ledger.js";
 import { join } from "node:path";
-import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile } from "node:fs/promises";
 import { PROVIDER_PRESETS, providerCredentialSource, saveProviderConfig } from "../../setup.js";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  coreSkillNames,
-  enabledRecommendedSkillPaths,
-  installRecommendedSkill,
-  normalizeRecommendedSkillId,
-  readRecommendationState,
-  readRecommendedCatalog,
-  recommendedSkillTarget,
-  saveRecommendationState,
-  setRecommendedSkillEnabled,
-  validateModelInstalledRecommendedSkill,
-  RecommendedSkillUnavailableError,
-  type RecommendedSkillScope,
-  type RecommendationState,
-} from "../../skills/recommended.js";
+import { coreSkillNames, enabledRecommendedSkillPaths, normalizeRecommendedSkillId, readRecommendationState, readRecommendedCatalog, recommendedSkillTarget, saveRecommendationState, setRecommendedSkillEnabled, validateModelInstalledRecommendedSkill, RecommendedSkillUnavailableError, type RecommendedSkillScope, type RecommendationState } from "../../skills/recommended.js";
 import { buildRecommendedSkillInstallTask } from "../../skills/install-guidance.js";
 import { SkillManagerComponent, type SkillManagerAction, type SkillManagerItem } from "../../tui/skill-manager.js";
 import { BiosignalWizardComponent, type BiosignalWizardResult } from "../../tui/biosignal-wizard.js";
@@ -96,14 +82,7 @@ import {
   type TextInputResult,
 } from "../../tui/provider-picker.js";
 import { resolveProviderBaseUrl } from "../../core/provider-endpoint.js";
-import {
-  ARS_UPSTREAM_COMMIT,
-  ARS_UPSTREAM_REF,
-  isArsPiActive,
-  isArsPiTurn,
-  psyclawArsPatch,
-  setArsPiSessionActive,
-} from "../../ars/profile.js";
+import { isArsPiActive, isArsPiTurn, psyclawArsPatch, setArsPiSessionActive } from "../../ars/profile.js";
 import { buildArsDoctorReport, ensurePdfEngineForExport } from "../../ars/doctor.js";
 import {
   formatAcademicSoftRouteInvocation,
@@ -135,7 +114,7 @@ import {
   resolveStatsIntent,
 } from "../../analysis/stats-router.js";
 import { arsRoot } from "../../ars/pi-panel-executor.js";
-import { ArsModeEditor, ARS_MODE_STATUS, isArsModeEditorText } from "../../ars/mode-editor.js";
+import { ArsModeEditor, isArsModeEditorText } from "../../ars/mode-editor.js";
 import {
   MODE_STATUS,
   type PsyClawSessionMode,
@@ -1484,8 +1463,24 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   let llmTurnSpan: AgentSpanHandle | undefined;
   let capturedTurnGeneration = false;
 
+  // Tools only the research workflow uses; basic mode hides them (Pi's own tools, skills,
+  // MCP and the choice box stay). Other active tools, such as ones added on the command line, are kept.
+  const RESEARCH_ONLY_TOOLS = ["psyclaw_workbench", "psyclaw_data_profile", "psyclaw_read_results", "psyclaw_recall_output", "psyclaw_plan", "psyclaw_cite", "psyclaw_ars_multi_agent", "psyclaw_ensure_pdf_engine"];
+  let researchToolsAvailable: string[] | undefined;
+  const syncModeTools = (mode: PsyClawSessionMode) => {
+    const api = pi as { getActiveTools?: () => string[]; setActiveTools?: (names: string[]) => void };
+    if (typeof api.getActiveTools !== "function" || typeof api.setActiveTools !== "function") return;
+    try {
+      const active = api.getActiveTools();
+      researchToolsAvailable ??= RESEARCH_ONLY_TOOLS.filter((name) => active.includes(name));
+      const rest = active.filter((name) => !RESEARCH_ONLY_TOOLS.includes(name));
+      const next = mode === "basic" ? rest : [...rest, ...researchToolsAvailable];
+      if (next.length !== active.length || next.some((name) => !active.includes(name))) api.setActiveTools(next);
+    } catch { /* session not ready: the next switch applies it */ }
+  };
   const applySessionMode = (mode: PsyClawSessionMode, opts?: { syncSession?: boolean }) => {
     sessionMode = mode;
+    syncModeTools(mode);
     arsModeEditor?.setMode(mode);
     arsUiContext?.ui.setStatus("mode", MODE_STATUS[mode]);
     // Clear legacy ars status key so it never duplicates with "mode".
@@ -1580,6 +1575,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   if (!legacyTestApi && typeof pi.on === "function") pi.on("before_agent_start", async (event, ctx) => {
     const restored = restoreSessionMode(ctx?.sessionManager);
     sessionMode = restored;
+    syncModeTools(restored);
     let modeBlock = sessionModePrompt(restored);
     if (restored === "research" && ctx && !ctx.hasUI) modeBlock = `${modeBlock}\n\n${unattendedAnalysisPrompt()}`;
     if (isArsPiTurn(event.systemPrompt) || isArsPiActive(ctx?.sessionManager)) {
@@ -1590,8 +1586,11 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         })}`,
       };
     }
-    const base = restored === "research" ? compactSkillListing(event.systemPrompt) : event.systemPrompt;
-    return { systemPrompt: `${base}\n\n${modeBlock}` };
+    if (restored !== "research") {
+      // Basic mode: Pi with a three-line prompt in place of the research identity prompt; skills by first sentence.
+      return { systemPrompt: `${compactSkillListing(event.systemPrompt.replace(PSYCLAW_IDENTITY_PROMPT, PSYCLAW_BASIC_PROMPT))}\n\n${modeBlock}` };
+    }
+    return { systemPrompt: `${compactSkillListing(event.systemPrompt)}\n\n${modeBlock}` };
   });
   if (!legacyTestApi && typeof pi.on === "function") pi.on("session_start", async (_event, ctx) => {
     arsUiContext = ctx;

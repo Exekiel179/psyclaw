@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   ACADEMIC_SOFT_ROUTE_SKILLS,
-  academicSoftRoutePrompt,
   formatAcademicSoftRouteInvocation,
   isAcademicSoftRouteSkill,
   rankAcademicSoftRoutes,
@@ -52,12 +51,9 @@ describe("academic soft router", () => {
     expect(text).toContain("do not ask the user to retype");
   });
 
-  it("embeds the soft-route contract in research mode prompt only", () => {
+  it("research prompt leaves writing routing to code (no routing table in the prompt)", () => {
     const academic = sessionModePrompt("research");
-    expect(academic).toContain("Academic soft-route");
-    expect(academic).toContain("nature-figure");
-    expect(academicSoftRoutePrompt()).toContain("explicitly");
-    expect(academicSoftRoutePrompt()).toContain("/skill:<name>");
-    expect(sessionModePrompt("basic")).not.toContain("Academic soft-route");
+    expect(academic).toContain("Writing requests are routed in code");
+    expect(academic).not.toContain("Academic soft-route");
   });
 });

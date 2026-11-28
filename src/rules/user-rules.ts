@@ -1,7 +1,7 @@
 import { lstat, readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { parseCreatedFrontmatter } from "../creation/service.js";
-import { assertSafeProjectPath, projectPaths } from "../project/paths.js";
+import { assertSafeProjectPath } from "../project/paths.js";
 import { preflightSkillBody } from "../skills/preflight.js";
 
 export interface UserRule { id: string; description: string; body: string; path: string }

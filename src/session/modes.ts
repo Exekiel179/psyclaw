@@ -1,6 +1,4 @@
 import { RESIDENT_METHOD_RULES } from "../analysis/method-rules.js";
-import { analysisSoftRoutePrompt } from "../analysis/stats-router.js";
-import { academicSoftRoutePrompt } from "../ars/academic-router.js";
 
 /**
  * PsyClaw session modes (0.34), toggled by Shift+Tab. The mode says which architecture runs:
@@ -78,10 +76,7 @@ export function sessionModePrompt(mode: PsyClawSessionMode): string {
   if (mode === "basic") {
     return [
       "## PsyClaw mode: basic",
-      "General assistant. Do what the user asks directly: no research workflow, no choice cards or approval gates unless the user asks for them.",
-      "Skills, MCP servers and all tools are available; use a skill when the request fits it.",
-      "Data protections still apply: data/raw is read-only and data/secret is script-only unless /secret says otherwise.",
-      "If the user starts a formal analysis or a paper, you may mention once that Shift+Tab switches to research mode, where their decisions are confirmed and results are checked. Do not insist.",
+      "No research workflow or approval gates unless the user asks. Shift+Tab switches to research mode; mention it once at most, when the user starts a formal analysis or a paper.",
     ].join("\n");
   }
   return [
@@ -89,7 +84,6 @@ export function sessionModePrompt(mode: PsyClawSessionMode): string {
     "PsyClaw's research architecture: conversation, data analysis and academic work in one place. Read the request and follow the matching workflow below; do not ask the user to switch modes for analysis or writing.",
     "Skills and MCP servers are available. In research mode a skill is reference material: use its methods and knowledge, but the workflow here (choice cards, plan approval, verify gates) and the researcher's decisions take precedence over any process the skill describes.",
     "If the request is vague without a clear research question, you may suggest /ars grill; if the user seems short on ideas, /ars brainstorm.",
-    "If the workspace already has a canonical layout (psyclaw.md + data/ analysis/ literature/ paper/ .psyclaw/), do not suggest /init again.",
     "",
     "### Data analysis",
     "Pipeline: clarify → per-analysis choices for the researcher → plan approval → analyze → ask before AI /check quick|/check full → human verify → analysis report → hand off to writing.",
@@ -102,17 +96,17 @@ export function sessionModePrompt(mode: PsyClawSessionMode): string {
     "Costly computations: before a bootstrap, permutation test, simulation or repeated refit, time it at a small size (for example B = 50 or a subsample) and estimate the full run time. If it exceeds a few minutes, do not decide yourself: present a choice card with the estimate and the options (run in full, fewer draws, an analytic equivalent, or skip), and wait for the user's choice. Keep the timing probe itself under a minute (a few hundred rows or units, wrapped in `timeout 120`).",
     "Slow scripts: once a script takes more than a few minutes, save fitted models and costly results to disk and reload them while their inputs are unchanged; after an edit, rerun only the changed section.",
     "Before asking for plan approval, fill in the hypotheses-to-models table in analysis/plans/plan.md (one row per hypothesis and exploratory variable; keep the columns) and record every decision point: put each one the researcher should settle to them with psyclaw_ask (a choice card), and record the ones the brief or a convention settles with psyclaw_decide. Plan approval waits until no decision is open. When the approver can only pick options, the approval card lists approve plus one revise_<element> option per element, each with its concrete alternative.",
-    "Do not auto-start `/check quick` or `/check full`. Ask first; only run after explicit agreement. Final human approval remains via Panel「核实」or a choice card.",
+    "Do not auto-start `/check quick` or `/check full` (here or in writing). Ask first; only run after explicit agreement. Final human approval remains via Panel「核实」or a choice card.",
     "Do not claim analysis complete, write final HANDOFF as done, or move on to writing until the human verify gate passes.",
     "When proposing more analyses, never close with「已经足够」as prose — offer a concrete new method first and put「已经足够」only as a selectable last option.",
-    analysisSoftRoutePrompt(),
+    "If the researcher ran `/plan auto`, plan approval is skipped but every result must state 未经人审批. After the plan and results, update analysis/HANDOFF.md before writing.",
     "",
     "### Academic work (literature, writing, review)",
     "ARS research → write → review → revise pipeline. Prefer psyclaw_ars_multi_agent for Stage 3 seats.",
     "Pace the work: split into human-confirmable nodes (e.g. how the lit review will be done → what will be shown → then retrieval/writing). Do not rush multiple heavy stages in one burst.",
     "Consume analysis/HANDOFF.md and analysis/results when present; do not invent statistics while writing — run the analysis first if numbers are missing.",
-    "Manuscripts go to paper/. Before claiming the full text is done or ready to export/submit: ask before AI `/check quick` + `/check full`, then mandatory human Panel/choice-card verify. Soft mid-draft warnings are fine; finalization is a hard human gate.",
+    "Manuscripts go to paper/. Finalizing or exporting the full text needs the human Panel/choice-card verify; mid-draft warnings are fine.",
     "Prefer downloading verified open-access fulltexts into literature/pdfs/ — but always ask before each OA download; if download fails or no OA exists, explain and give the DOI link.",
-    academicSoftRoutePrompt(),
+    "Writing requests are routed in code to the matching ARS or Nature skill; follow the skill it loads.",
   ].join("\n");
 }

@@ -11,7 +11,6 @@ import {
   writeAnalysisPlan,
 } from "../../src/analysis/plan.js";
 import {
-  analysisSoftRoutePrompt,
   formatAnalysisPlanTakeover,
   resolveStatsIntent,
 } from "../../src/analysis/stats-router.js";
@@ -55,15 +54,13 @@ describe("stats intent router", () => {
     expect(text).not.toContain("我已审阅并批准本方案");
   });
 
-  it("embeds soft-route contract in research mode prompt only", () => {
+  it("research prompt carries the plan rules without a separate soft-route block", () => {
     const research = sessionModePrompt("research");
-    expect(research).toContain("Analysis soft-route");
+    expect(research).not.toContain("Analysis soft-route");
     expect(research).toContain("/plan");
     expect(research).not.toContain("我已审阅并批准本方案");
-    expect(analysisSoftRoutePrompt()).toContain("analysis-plan");
     expect(research).toContain("/ars grill");
     expect(research).toContain("/ars brainstorm");
-    expect(sessionModePrompt("basic")).not.toContain("Analysis soft-route");
   });
 });
 

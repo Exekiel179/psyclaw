@@ -218,27 +218,3 @@ export function formatAcademicSoftRouteInvocation(
   ].filter((line) => line !== undefined && line !== "").join("\n"), options.skillLoaded === true);
 }
 
-/** System-prompt contract for academic sticky mode. */
-export function academicSoftRoutePrompt(): string {
-  const list = ACADEMIC_SOFT_ROUTE_SKILLS.map((name) => `- ${name}`).join("\n");
-  return [
-    "## Academic soft-route (allowlist only)",
-    "While academic mode is active, you may silently load and follow only these bundled skills without waiting for an explicit `/skill:` from the user:",
-    list,
-    "Routing preference (pick one primary skill, state it briefly, then proceed; for clearly multi-step asks, chain allowlisted skills in order):",
-    "- Literature search / synthesis → deep-research",
-    "- Paper-format lit-review / abstract / outline / citation-check / manuscript drafting → academic-paper",
-    "- Peer review / revision / rebuttal → academic-paper-reviewer",
-    "- End-to-end ARS pipeline → academic-pipeline",
-    "- Writing strategy / optimized outline → academic-paper-strategist",
-    "- Execute outline into full manuscript → academic-paper-composer",
-    "- Publication figures → nature-figure",
-    "- DOI/author/year field cross-check after citation work → nature-ref-verifier",
-    "- Final prose polish only → nature-polishing",
-    "To use an allowlisted skill yourself, read its SKILL.md at the location listed in available_skills (you cannot run slash commands), say which skill you are using, then follow it. Do not ask the user to type the slash command when the intent is clear.",
-    "Skills outside this allowlist must NOT be auto-selected. If another skill is needed, tell the user to run `/skill:<name>` explicitly (or `/skill` to manage installs).",
-    "Explicit user `/skill:` or `/ars-*` always wins over soft routing.",
-    "When intent is vague, prefer reminding `/ars grill` (pressure-test) or `/ars brainstorm` (ideation) over silently launching a full pipeline.",
-    "Prefer more, smaller human-confirmable nodes over racing through lit-review + writing + verify in one pass.",
-  ].join("\n");
-}

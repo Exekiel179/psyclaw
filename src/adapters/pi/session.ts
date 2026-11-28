@@ -1,15 +1,4 @@
-import {
-  createAgentSession,
-  DefaultResourceLoader,
-  getAgentDir,
-  ModelRuntime,
-  SessionManager,
-  SettingsManager,
-  type AgentSession,
-  type AgentSessionEvent,
-  type AgentSessionEventListener,
-  type ResourceLoader,
-} from "@earendil-works/pi-coding-agent";
+import { createAgentSession, getAgentDir, ModelRuntime, SessionManager, SettingsManager, type AgentSession, type AgentSessionEvent, type AgentSessionEventListener, type ResourceLoader } from "@earendil-works/pi-coding-agent";
 import { join } from "node:path";
 import type { ModelRef } from "./model.js";
 import { PiModelGateway } from "./model.js";
