@@ -52,13 +52,12 @@ describe("academic soft router", () => {
     expect(text).toContain("do not ask the user to retype");
   });
 
-  it("embeds the soft-route contract in academic mode prompt only", () => {
-    const academic = sessionModePrompt("academic");
+  it("embeds the soft-route contract in research mode prompt only", () => {
+    const academic = sessionModePrompt("research");
     expect(academic).toContain("Academic soft-route");
     expect(academic).toContain("nature-figure");
     expect(academicSoftRoutePrompt()).toContain("explicitly");
     expect(academicSoftRoutePrompt()).toContain("/skill:<name>");
-    expect(sessionModePrompt("analysis")).not.toContain("Academic soft-route");
-    expect(sessionModePrompt("chat")).not.toContain("Academic soft-route");
+    expect(sessionModePrompt("basic")).not.toContain("Academic soft-route");
   });
 });

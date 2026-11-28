@@ -1,53 +1,47 @@
 import { describe, expect, it } from "vitest";
 import {
   MODE_STATUS,
-  detectChatModeMismatch,
-  formatChatModeMismatchNotice,
   nextSessionMode,
+  parseSessionMode,
   sessionModePrompt,
+  startingSessionMode,
 } from "../../src/session/modes.js";
 import { ARS_MODE_STATUS, enterArsModeEditorText, isArsModeEditorText } from "../../src/ars/mode-editor.js";
 import { defaultVerifyChecklist, formatVerifyChecklist } from "../../src/verify/checklist.js";
 
 describe("session modes", () => {
-  it("cycles chat → analysis → academic → prior → chat", () => {
-    expect(nextSessionMode("chat")).toBe("analysis");
-    expect(nextSessionMode("analysis")).toBe("academic");
-    expect(nextSessionMode("academic")).toBe("prior");
-    expect(nextSessionMode("prior")).toBe("chat");
-    expect(MODE_STATUS.academic).toBe("academic");
+  it("toggles basic ↔ research and labels both in the footer", () => {
+    expect(nextSessionMode("basic")).toBe("research");
+    expect(nextSessionMode("research")).toBe("basic");
+    expect(MODE_STATUS.basic).toBe("基础");
+    expect(MODE_STATUS.research).toBe("研究");
     expect(ARS_MODE_STATUS).toBe("academic");
   });
 
-  it("exposes mode prompts for soft pipeline", () => {
-    expect(sessionModePrompt("analysis")).toContain("Pipeline: clarify");
-    expect(sessionModePrompt("academic")).toContain("psyclaw_ars_multi_agent");
-    expect(sessionModePrompt("chat")).toContain("MUST remind");
+  it("reads sessions saved by older versions", () => {
+    expect(parseSessionMode("chat")).toBe("basic");
+    expect(parseSessionMode("analysis")).toBe("research");
+    expect(parseSessionMode("academic")).toBe("research");
+    expect(parseSessionMode("prior")).toBe("research");
+    expect(parseSessionMode("nonsense")).toBeUndefined();
   });
 
-  it("detects chat-mode analysis/academic mismatches without switching", () => {
-    const stats = detectChatModeMismatch("我想分析数据");
-    expect(stats?.target).toBe("analysis");
-    expect(stats?.notify).toContain("Shift+Tab");
-    expect(stats?.notify).toContain("analysis");
+  it("starts in research inside a workspace, in basic elsewhere, unless PSYCLAW_MODE says otherwise", () => {
+    expect(startingSessionMode(true, {})).toBe("research");
+    expect(startingSessionMode(false, {})).toBe("basic");
+    expect(startingSessionMode(false, { PSYCLAW_MODE: "research" })).toBe("research");
+    expect(startingSessionMode(true, { PSYCLAW_MODE: "basic" })).toBe("basic");
+  });
 
-    const academic = detectChatModeMismatch("帮我写论文终稿");
-    expect(academic?.target).toBe("academic");
-
-    const literatureWithAnalysisTopic = detectChatModeMismatch(
-      "请围绕集体主义对离婚率的影响，以及心理幸福感的多重中介作用开展文献调研",
-    );
-    expect(literatureWithAnalysisTopic?.target).toBe("academic");
-    expect(literatureWithAnalysisTopic?.notify).toContain("底部显示 academic");
-
-    expect(detectChatModeMismatch("今天天气怎么样")).toBeNull();
-    expect(detectChatModeMismatch("/plan status")).toBeNull();
-
-    const notice = formatChatModeMismatchNotice(stats!, "我想分析数据");
-    expect(notice).toContain("mandatory");
-    expect(notice).toContain("Shift+Tab");
-    expect(notice).toContain("我想分析数据");
-    expect(notice).not.toContain("/skill:analysis-plan");
+  it("research mode carries both workflows; basic mode keeps skills and MCP without gates", () => {
+    const research = sessionModePrompt("research");
+    expect(research).toContain("Pipeline: clarify");
+    expect(research).toContain("psyclaw_ars_multi_agent");
+    expect(research).toContain("a skill is reference material");
+    expect(research).not.toContain("我已审阅并批准本方案");
+    const basic = sessionModePrompt("basic");
+    expect(basic).toContain("Skills, MCP servers and all tools are available");
+    expect(basic).not.toContain("Pipeline: clarify");
   });
 });
 

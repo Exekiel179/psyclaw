@@ -32,11 +32,7 @@ Use this skill only in **analysis** mode. Do not start academic/ARS writing from
    - Your recommendation with rationale
    - Wait for the user to pick (or say「可以」to accept the recommendation) before adding the next analysis
    - Soft「可以 / 确认」only settles the current card — it does **not** authorize scripts
-4. **Overall ritual approval (required unless `/plan auto`)** — After every listed choice is decided, ask the user to type exactly:
-
-   `我已审阅并批准本方案`
-
-   Record that sentence as the approval ritual. Do not treat short tokens (可以 / ok / 继续) as execute authorization.
+4. **Overall plan approval (required unless `/plan auto`)** — After every listed choice is decided, ask the user to approve the whole plan, preferably on an approval card (approve / revise one element). Once every choice is settled, a plain yes (可以 / 批准 / ok) approves the plan; while a choice is still open, a yes settles only the current card.
 
    When the approver can only pick from options (no free text), a two-option approve/revise card leaves you guessing what to change. Submit the plan, including the hypotheses-to-models table, as:
    - `approve` — approve the plan as written

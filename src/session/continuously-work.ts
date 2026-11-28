@@ -35,7 +35,7 @@ export function continuouslyWorkWarningText(): string {
     "⚠ continuously-work 已启用（仅 CLI：psyclaw --continuously-work）",
     "将持续自动推进分析与步骤，中途尽量不询问「是否继续」。",
     "警告：可能消耗大量 token，且不确保产出物质量。真正阻断（权限/缺数据/跑数失败等）才会停。",
-    "Shift+Tab 的 chat/analysis/academic 模式仍可切换；本开关不能在会话内开关。",
+    "Shift+Tab 仍可切换基础 / 研究模式；本开关不能在会话内开关。",
   ].join("\n");
 }
 

@@ -92,7 +92,7 @@ describe("Pi extension contract", () => {
     expect(await readFile(join(root, ".psyclaw/cache/tool-output/call-middle.txt"), "utf8")).toContain("BETA 0.42");
   });
 
-  it("reads the persisted analysis mode on input when no mode editor exists (headless)", async () => {
+  it("reads the persisted mode on input when no mode editor exists (headless); old analysis sessions become research", async () => {
     const handlers = new Map<string, (event: any, ctx: any) => Promise<any>>();
     const api = {
       registerCommand() {},
@@ -111,13 +111,14 @@ describe("Pi extension contract", () => {
       { type: "custom", customType: "psyclaw-session-mode", data: { mode: "analysis" } },
     ]));
     expect(analysis.text).toContain("/skill:analysis-plan");
-    expect(analysis.text).not.toContain("PsyClaw mode notice");
 
-    const chat = await handlers.get("input")!(event, ctxWith([]));
-    expect(chat.text).toContain("PsyClaw mode notice");
+    const basic = await handlers.get("input")!(event, ctxWith([
+      { type: "custom", customType: "psyclaw-session-mode", data: { mode: "basic" } },
+    ]));
+    expect(basic).toBeUndefined();
   });
 
-  it("adds the unattended-run rules to the analysis system prompt only without a UI", async () => {
+  it("adds the unattended-run rules to the research system prompt only without a UI", async () => {
     const handlers = new Map<string, (event: any, ctx: any) => any>();
     const api = {
       registerCommand() {},
@@ -132,16 +133,17 @@ describe("Pi extension contract", () => {
     const event = { systemPrompt: "base" };
 
     const headless = await handlers.get("before_agent_start")!(event, ctxWith(false, analysisBranch));
-    expect(headless.systemPrompt).toContain("## PsyClaw mode: analysis");
+    expect(headless.systemPrompt).toContain("## PsyClaw mode: research");
     expect(headless.systemPrompt).toContain("## Unattended run");
 
     const interactive = await handlers.get("before_agent_start")!(event, ctxWith(true, analysisBranch));
-    expect(interactive.systemPrompt).toContain("## PsyClaw mode: analysis");
+    expect(interactive.systemPrompt).toContain("## PsyClaw mode: research");
     expect(interactive.systemPrompt).not.toContain("## Unattended run");
 
     const chatBranch = [{ type: "custom", customType: "psyclaw-session-mode", data: { mode: "chat" } }];
     const chat = await handlers.get("before_agent_start")!(event, ctxWith(false, chatBranch));
     expect(chat.systemPrompt).not.toContain("## Unattended run");
+    expect(chat.systemPrompt).toContain("## PsyClaw mode: basic");
   });
 
   it("supports /exit as a graceful alias for /quit", async () => {

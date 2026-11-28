@@ -8,7 +8,7 @@ import {
 } from "../session/modes.js";
 
 export const ARS_MODE_PREFIX = "ars:";
-/** Alias kept for older imports; prefer MODE_STATUS.academic. */
+/** Status label shown while the ARS academic flow is on (it is a flow, not a mode, since 0.34). */
 export const ARS_MODE_STATUS = "academic";
 
 export function isArsModeEditorText(text: string): boolean {
@@ -25,12 +25,12 @@ export function enterArsModeEditorText(existing = ""): string {
 type KeybindingsLike = ConstructorParameters<typeof CustomEditor>[2];
 
 /**
- * Sticky session mode editor: Shift+Tab cycles chat → analysis → academic → prior.
+ * Session mode editor: Shift+Tab switches between basic mode and research mode.
  */
 export class ArsModeEditor extends CustomEditor {
   private readonly restingBorder: (str: string) => string;
-  private mode: PsyClawSessionMode = "chat";
-  private borderPaintedMode: PsyClawSessionMode = "chat";
+  private mode: PsyClawSessionMode = "basic";
+  private borderPaintedMode: PsyClawSessionMode = "basic";
   onModeChange?: (mode: PsyClawSessionMode) => void;
   onCycleMode?: () => void;
 
@@ -72,8 +72,7 @@ export class ArsModeEditor extends CustomEditor {
     if (data === "\t") {
       const current = this.getText();
       if (current.trim() === "ars" || current.trim() === "/ars") {
-        this.setText("");
-        this.setMode("academic");
+        this.setText(enterArsModeEditorText());
         return;
       }
     }
@@ -87,17 +86,9 @@ export class ArsModeEditor extends CustomEditor {
   }
 
   private paintBorder(): void {
-    const effective: PsyClawSessionMode =
-      this.mode === "chat" && isArsModeEditorText(this.getText()) ? "academic" : this.mode;
-    if (effective === this.borderPaintedMode && effective !== "chat") {
-      const paint = MODE_BORDER[effective];
-      this.borderColor = paint ?? this.restingBorder;
-      return;
-    }
-    if (effective === this.borderPaintedMode && effective === "chat") return;
-    this.borderPaintedMode = effective;
-    const paint = MODE_BORDER[effective];
-    this.borderColor = paint ?? this.restingBorder;
+    if (this.mode === this.borderPaintedMode) return;
+    this.borderPaintedMode = this.mode;
+    this.borderColor = MODE_BORDER[this.mode] ?? this.restingBorder;
     this.tui.requestRender();
   }
 }

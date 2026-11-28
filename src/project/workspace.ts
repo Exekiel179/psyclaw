@@ -12,7 +12,7 @@ export function defaultPsyClawMarkdown(projectLabel = "未命名研究项目"): 
   return [
     `# ${projectLabel}`,
     "",
-    "本文件是项目上层约定（PsyClaw 0.29+）。Shift+Tab 在 `chat` → `analysis` → `academic` 间循环。",
+    "本文件是项目上层约定（PsyClaw 0.34+）。这个文件夹默认进入研究模式；Shift+Tab 在基础模式和研究模式之间切换。",
     "",
     "## 目录",
     "",

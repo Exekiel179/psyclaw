@@ -1,87 +1,49 @@
 import { RESIDENT_METHOD_RULES } from "../analysis/method-rules.js";
-import { analysisSoftRoutePrompt, resolveStatsIntent } from "../analysis/stats-router.js";
-import { academicSoftRoutePrompt, resolveAcademicSoftRoute } from "../ars/academic-router.js";
+import { analysisSoftRoutePrompt } from "../analysis/stats-router.js";
+import { academicSoftRoutePrompt } from "../ars/academic-router.js";
 
-/** PsyClaw session modes cycled by Shift+Tab. prior plans before data, then runs on approval and returns to chat. */
-export type PsyClawSessionMode = "chat" | "analysis" | "academic" | "prior";
+/**
+ * PsyClaw session modes (0.34), toggled by Shift+Tab. The mode says which architecture runs:
+ * - basic: the plain agent loop with skills, MCP and tools, plus the always-on safety layer
+ *   (raw data read-only, script-only secrets, irreversible host commands blocked, command time limits).
+ *   No research workflow, no choice cards or approval gates unless the user asks.
+ * - research: PsyClaw's own architecture on top: the researcher's choices are confirmed, plans are
+ *   approved before confirmatory runs, results and citations are checked, and a human verifies
+ *   before handoff or finalization. Data analysis and academic writing both live here, routed by intent.
+ * Sessions saved by older versions are read as: chat → basic; analysis, academic, prior → research.
+ * PSYCLAW_MODE=basic|research sets the starting mode (for unattended runs); otherwise a folder with a
+ * PsyClaw workspace starts in research and any other folder in basic.
+ */
+export type PsyClawSessionMode = "basic" | "research";
 
-export const SESSION_MODES: readonly PsyClawSessionMode[] = ["chat", "analysis", "academic", "prior"] as const;
+export const SESSION_MODES: readonly PsyClawSessionMode[] = ["basic", "research"] as const;
 
 /** Footer status label. */
 export const MODE_STATUS: Record<PsyClawSessionMode, string | undefined> = {
-  chat: "chat",
-  analysis: "analysis",
-  academic: "academic",
-  prior: "prior",
+  basic: "基础",
+  research: "研究",
 };
 
 export const MODE_BORDER: Record<PsyClawSessionMode, ((text: string) => string) | undefined> = {
-  chat: undefined,
-  // amber-ish for analysis
-  analysis: (text: string) => `\x1b[38;2;229;192;123m${text}\x1b[39m`,
-  // teal for academic (ARS)
-  academic: (text: string) => `\x1b[38;2;46;196;182m${text}\x1b[39m`,
-  // violet for prior (recall before data)
-  prior: (text: string) => `\x1b[38;2;180;142;214m${text}\x1b[39m`,
+  basic: undefined,
+  // teal for research mode
+  research: (text: string) => `\x1b[38;2;46;196;182m${text}\x1b[39m`,
 };
 
 export function nextSessionMode(current: PsyClawSessionMode): PsyClawSessionMode {
-  const index = SESSION_MODES.indexOf(current);
-  return SESSION_MODES[(index + 1) % SESSION_MODES.length] ?? "chat";
+  return current === "research" ? "basic" : "research";
 }
 
 export function parseSessionMode(value: unknown): PsyClawSessionMode | undefined {
-  if (value === "chat" || value === "analysis" || value === "academic" || value === "prior") return value;
+  if (value === "basic" || value === "research") return value;
+  if (value === "chat" || value === "default") return "basic";
+  if (value === "analysis" || value === "academic" || value === "prior" || value === "plan") return "research";
   return undefined;
 }
 
-export type ModeMismatchTarget = "analysis" | "academic";
-
-export interface ModeMismatchReminder {
-  target: ModeMismatchTarget;
-  /** Short TUI notify text. */
-  notify: string;
-}
-
-/**
- * Detect when chat-mode input clearly belongs in analysis/academic.
- * Never auto-switches; callers must remind and leave mode unchanged.
- */
-export function detectChatModeMismatch(text: string): ModeMismatchReminder | null {
-  // Explicit literature/writing/review intent wins when the same request also
-  // mentions an analysis construct (for example, a literature review about
-  // multiple mediation). The research topic must not reroute the requested
-  // academic task into analysis mode.
-  if (resolveAcademicSoftRoute(text)) {
-    return {
-      target: "academic",
-      notify: "当前是 chat 模式，但请求像是文献调研/写作/审稿。请按 Shift+Tab 直到底部显示 academic 后再继续（不会自动切换）。",
-    };
-  }
-  if (resolveStatsIntent(text)) {
-    return {
-      target: "analysis",
-      notify: "当前是 chat 模式，但请求像是数据分析。请按 Shift+Tab 直到底部显示 analysis 后再继续（不会自动切换）。",
-    };
-  }
-  return null;
-}
-
-/** Transform user text so the model must surface the mode reminder in its reply. */
-export function formatChatModeMismatchNotice(mismatch: ModeMismatchReminder, userText: string): string {
-  const targetLabel = mismatch.target === "analysis" ? "analysis（数据分析）" : "academic（文献/写作/审稿）";
-  return [
-    "[PsyClaw mode notice — mandatory]",
-    `The user is in chat mode, but this request fits ${targetLabel}.`,
-    `You MUST open your reply with an explicit reminder to press Shift+Tab until the footer shows "${mismatch.target}".`,
-    "Do not auto-switch modes. Do not run analysis-plan or academic soft-route takeover while still in chat.",
-    mismatch.target === "analysis"
-      ? "You may briefly discuss options, but do not start a structured analysis workflow as if analysis mode were active."
-      : "You may briefly discuss options, but do not load ARS/Nature/compose skills as if academic mode were active.",
-    "",
-    "User request:",
-    userText.trim(),
-  ].join("\n");
+/** Starting mode when the session has none saved: PSYCLAW_MODE, else research in a PsyClaw workspace. */
+export function startingSessionMode(hasWorkspace: boolean, env: NodeJS.ProcessEnv = process.env): PsyClawSessionMode {
+  return parseSessionMode(env.PSYCLAW_MODE?.trim()) ?? (hasWorkspace ? "research" : "basic");
 }
 
 /** Extra analysis-mode guidance for unattended runs (no UI, e.g. `psyclaw run` / Pi --print). */
@@ -111,81 +73,46 @@ export function unattendedAnalysisPrompt(): string {
   ].join("\n");
 }
 
-/** Extra prior-mode guidance for unattended runs (no UI). */
-export function unattendedPriorPrompt(): string {
-  return [
-    "## Unattended prior run (no interactive UI)",
-    "Nobody can answer choice cards. These rules take precedence over the prior workflow where they conflict.",
-    "- Do not call any skill in prior mode.",
-    "- Submit the recall before reading any data file. Then submit the labeled script.",
-    "- For each @intent constant, keep the option closest to the brief as the value and list the main alternative in the comment. Do not ask.",
-    "- Do not run the outcome script. A person's approval sentence runs it and returns the session to plain chat.",
-  ].join("\n");
-}
-
-/** Analysis already has a settled prior plan. These lines take precedence over filling or re-approving that plan. */
-export function analysisFollowsPriorPrompt(memory: string): string {
-  return [
-    "## Settled prior plan",
-    "This plan is already approved. Do not refill analysis/plans/plan.md and do not ask for 「我已审阅并批准本方案」 again. Continue from the script and the rows below.",
-    memory,
-  ].join("\n\n");
-}
-
 /** Mode-specific guidance appended while that sticky mode is active. */
 export function sessionModePrompt(mode: PsyClawSessionMode): string {
-  if (mode === "chat") {
+  if (mode === "basic") {
     return [
-      "## PsyClaw mode: chat",
-      "Plain assistant on the Pi harness. Do not force research workflows or ARS stages.",
-      "If the user expresses data-analysis or academic writing/review intent while in chat, you MUST remind them to press Shift+Tab to analysis or academic. Never silently treat chat as those modes. Never auto-switch.",
-      "If the workspace already has a canonical layout (psyclaw.md + data/ analysis/ literature/ paper/ .psyclaw/), do not ask to /init again. Only suggest /init when those markers are missing.",
-      "If the request is vague without a clear research question, remind them they can use /grill. If they seem short on ideas, remind them they can use /brainstorm.",
-      "Soft-route takeover only happens after the user switches mode.",
-    ].join("\n");
-  }
-  if (mode === "analysis") {
-    return [
-      "## PsyClaw mode: analysis",
-      "Pipeline: clarify → per-analysis human choices → overall typed ritual「我已审阅并批准本方案」→ analyze → ask before AI /crosscheck|/verify → human Panel verify → analysis report → hand off to academic.",
-      "Write under data/clean, analysis/scripts|configs|results|plans, and analysis/HANDOFF.md. Never overwrite data/raw (or legacy .psyclaw/data/raw).",
-      "Default: write local reproducible analysis scripts under analysis/scripts/ with mature libraries. Use MCP only for special backends (SPSS/Mplus/MNE/Stata) or when the user asks. Do not invent numerical results.",
-      "Use psyclaw_data_profile for row counts, columns, and missingness, and with query to look up variables in an xlsx codebook; psyclaw_run_analysis to run any project R or Python script, exploratory or the full pipeline; psyclaw_read_results for a saved confirmatory table. Those results stay in context. A long bash or read result is clipped after you reply; its tail names a log under .psyclaw/cache/tool-output. Use psyclaw_recall_output with a line range to bring that middle back. Edit scripts with edit or write. Do not use bash for cat, sed, ls, grep, find, or python/heredoc file patches. bash is only for a command none of those tools can run.",
-      "data/secret is script-only unless .psyclaw/data-access.json sets it to full: do not read, cat, head, or grep its contents. Analysis scripts may open it on disk. data/raw stays readable. The researcher sets other files with /data-access; do not edit that config.",
-      "Soft「可以」only settles the current choice card. Script execution requires the typed ritual (unless /plan auto).",
-      `Standing method rules: ${RESIDENT_METHOD_RULES}`,
-      "Costly computations: before a bootstrap, permutation test, simulation or repeated refit, time it at a small size (for example B = 50 or a subsample) and estimate the full run time. If it exceeds a few minutes, do not decide yourself: present a choice card with the estimate and the options (run in full, fewer draws, an analytic equivalent, or skip), and wait for the user's choice. Keep the timing probe itself under a minute (a few hundred rows or units, wrapped in `timeout 120`).",
-      "Slow scripts: once a script takes more than a few minutes, save fitted models and costly results to disk and reload them while their inputs are unchanged; after an edit, rerun only the changed section.",
-      "Before asking for plan approval, fill in the hypotheses-to-models table, the decision points and the verdict rules already laid out in analysis/plans/plan.md (one row per hypothesis and exploratory variable; keep the columns). Put each decision point settled by intent on a choice card; settle the brief, data and convention rows yourself and list them in the plan. When the approver can only pick options, the approval card lists approve plus one revise_<element> option per element, each with its concrete alternative.",
-      "Do not auto-start `/crosscheck` or `/verify`. Ask first; only run after explicit agreement. Final human approval remains via Panel「核实」or wake-options.",
-      "Do not claim analysis complete, write final HANDOFF as done, or invite academic mode until the human verify gate passes.",
-      "When proposing more analyses, never close with「已经足够」as prose — offer a concrete new method first and put「已经足够」only as a selectable last option.",
-      analysisSoftRoutePrompt(),
-    ].join("\n");
-  }
-  if (mode === "prior") {
-    return [
-      "## PsyClaw mode: prior",
-      "Stay in prior until the researcher approves. Do not call any skill and do not read a SKILL.md. Do not run the outcome script yourself.",
-      "Order: read only BRIEF.md or psyclaw.md → psyclaw_submit_recall → then data profiles are allowed → write labeled constants → psyclaw_submit_plan_script. The script is checked and rendered to analysis/plans/plan.md.",
-      "Recall, one block per hypothesis: construct, internal validity, statistical conclusion, dependence. Each recalled approach is a line `- id: description`, and that id must be an option of some constant.",
-      "Constants: `NAME = value  # @intent value | other — why`, `@declare — why`, or `@pseudo — why`. @intent only for sample, variable construction, or model specification when no common practice settles it and another option would change a named hypothesis verdict. Stage 4 (alpha, tails, multiplicity, equivalence bounds, what counts as support) is always @declare.",
-      "If the options agree in this data but could differ in other data, @declare them as equivalent in this data. @pseudo is only when the options must agree for any data.",
-      "An @intent constant must be used by a hypothesis-test step. A constant that only appears in a description, an exploration, or a covariate screen is @declare.",
-      "Order @intent constants with the largest verdict change first. Ask core cards one at a time, confirm the remaining technical settings on one card, and hold dependent questions until the parent choice is known. Use psyclaw_wake_options, and record each answer with psyclaw_record_choice. Put the constant name in the prompt and the chosen option id in selectedIds.",
-      "Soft「可以」settles only the current card. Approval is the typed sentence「我已审阅并批准本方案」. That writes the confirmed values into the constants, runs the script, and returns the session to plain chat. Skills are available only then.",
-      "Before labelling a choice @intent, answer: if the researcher picked the other option, which hypothesis verdict would change? If you cannot name it, @declare it.",
+      "## PsyClaw mode: basic",
+      "General assistant. Do what the user asks directly: no research workflow, no choice cards or approval gates unless the user asks for them.",
+      "Skills, MCP servers and all tools are available; use a skill when the request fits it.",
+      "Data protections still apply: data/raw is read-only and data/secret is script-only unless /data-access says otherwise.",
+      "If the user starts a formal analysis or a paper, you may mention once that Shift+Tab switches to research mode, where their decisions are confirmed and results are checked. Do not insist.",
     ].join("\n");
   }
   return [
-    "## PsyClaw mode: academic",
+    "## PsyClaw mode: research",
+    "PsyClaw's research architecture: conversation, data analysis and academic work in one place. Read the request and follow the matching workflow below; do not ask the user to switch modes for analysis or writing.",
+    "Skills and MCP servers are available. In research mode a skill is reference material: use its methods and knowledge, but the workflow here (choice cards, plan approval, verify gates) and the researcher's decisions take precedence over any process the skill describes.",
+    "If the request is vague without a clear research question, you may suggest /grill; if the user seems short on ideas, /brainstorm.",
+    "If the workspace already has a canonical layout (psyclaw.md + data/ analysis/ literature/ paper/ .psyclaw/), do not suggest /init again.",
+    "",
+    "### Data analysis",
+    "Pipeline: clarify → per-analysis choices for the researcher → plan approval → analyze → ask before AI /crosscheck|/verify → human verify → analysis report → hand off to writing.",
+    "Write under data/clean, analysis/scripts|configs|results|plans, and analysis/HANDOFF.md. Never overwrite data/raw (or legacy .psyclaw/data/raw).",
+    "Default: write local reproducible analysis scripts under analysis/scripts/ with mature libraries. Use MCP only for special backends (SPSS/Mplus/MNE/Stata) or when the user asks. Do not invent numerical results.",
+    "Use psyclaw_data_profile for row counts, columns, and missingness, and with query to look up variables in an xlsx codebook; psyclaw_run_analysis to run any project R or Python script, exploratory or the full pipeline; psyclaw_read_results for a saved confirmatory table. Those results stay in context. A long bash or read result is clipped after you reply; its tail names a log under .psyclaw/cache/tool-output. Use psyclaw_recall_output with a line range to bring that middle back. Edit scripts with edit or write. Do not use bash for cat, sed, ls, grep, find, or python/heredoc file patches. bash is only for a command none of those tools can run.",
+    "data/secret is script-only unless .psyclaw/data-access.json sets it to full: do not read, cat, head, or grep its contents. Analysis scripts may open it on disk. data/raw stays readable. The researcher sets other files with /data-access; do not edit that config.",
+    "Each choice card settles only its own choice. Running the confirmatory scripts needs the researcher's approval of the whole plan: put it on an approval card (approve, or revise one element) or take a plain yes such as「可以」or「批准」once every choice is settled.",
+    `Standing method rules: ${RESIDENT_METHOD_RULES}`,
+    "Costly computations: before a bootstrap, permutation test, simulation or repeated refit, time it at a small size (for example B = 50 or a subsample) and estimate the full run time. If it exceeds a few minutes, do not decide yourself: present a choice card with the estimate and the options (run in full, fewer draws, an analytic equivalent, or skip), and wait for the user's choice. Keep the timing probe itself under a minute (a few hundred rows or units, wrapped in `timeout 120`).",
+    "Slow scripts: once a script takes more than a few minutes, save fitted models and costly results to disk and reload them while their inputs are unchanged; after an edit, rerun only the changed section.",
+    "Before asking for plan approval, fill in the hypotheses-to-models table, the decision points and the verdict rules already laid out in analysis/plans/plan.md (one row per hypothesis and exploratory variable; keep the columns). Put each decision point settled by intent on a choice card; settle the brief, data and convention rows yourself and list them in the plan. When the approver can only pick options, the approval card lists approve plus one revise_<element> option per element, each with its concrete alternative.",
+    "Do not auto-start `/crosscheck` or `/verify`. Ask first; only run after explicit agreement. Final human approval remains via Panel「核实」or wake-options.",
+    "Do not claim analysis complete, write final HANDOFF as done, or move on to writing until the human verify gate passes.",
+    "When proposing more analyses, never close with「已经足够」as prose — offer a concrete new method first and put「已经足够」only as a selectable last option.",
+    analysisSoftRoutePrompt(),
+    "",
+    "### Academic work (literature, writing, review)",
     "ARS research → write → review → revise pipeline. Prefer psyclaw_ars_multi_agent for Stage 3 seats.",
     "Pace the work: split into human-confirmable nodes (e.g. how the lit review will be done → what will be shown → then retrieval/writing). Do not rush multiple heavy stages in one burst.",
-    "If the user's ask is vague without a crisp research question, remind them to use /grill. If they seem short on ideas or direction, remind them to use /brainstorm.",
-    "Consume analysis/HANDOFF.md and analysis/results when present; do not recompute statistics in this mode—switch to analysis if numbers are missing.",
+    "Consume analysis/HANDOFF.md and analysis/results when present; do not invent statistics while writing — run the analysis first if numbers are missing.",
     "Manuscripts go to paper/. Before claiming the full text is done or ready to export/submit: ask before AI `/crosscheck` + `/verify`, then mandatory human Panel/wake verify. Soft mid-draft warnings are fine; finalization is a hard human gate.",
     "Prefer downloading verified open-access fulltexts into literature/pdfs/ — but always ask before each OA download; if download fails or no OA exists, explain and give the DOI link.",
-    "Priority: produce the manuscript with human checkpoints; second, keep key claims human-verified before finalization.",
     academicSoftRoutePrompt(),
   ].join("\n");
 }

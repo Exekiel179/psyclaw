@@ -51,18 +51,19 @@ describe("stats intent router", () => {
     expect(text).toContain("跑一下回归分析");
     expect(text).toContain("reproducible scripts");
     expect(text).toContain("/plan");
-    expect(text).toContain("我已审阅并批准本方案");
+    expect(text).toContain("a plain yes");
+    expect(text).not.toContain("我已审阅并批准本方案");
   });
 
-  it("embeds soft-route contract in analysis mode prompt only", () => {
-    expect(sessionModePrompt("analysis")).toContain("Analysis soft-route");
-    expect(sessionModePrompt("analysis")).toContain("/plan");
-    expect(sessionModePrompt("analysis")).toContain("我已审阅并批准本方案");
+  it("embeds soft-route contract in research mode prompt only", () => {
+    const research = sessionModePrompt("research");
+    expect(research).toContain("Analysis soft-route");
+    expect(research).toContain("/plan");
+    expect(research).not.toContain("我已审阅并批准本方案");
     expect(analysisSoftRoutePrompt()).toContain("analysis-plan");
-    expect(sessionModePrompt("academic")).not.toContain("Analysis soft-route");
-    expect(sessionModePrompt("academic")).toContain("/grill");
-    expect(sessionModePrompt("academic")).toContain("/brainstorm");
-    expect(sessionModePrompt("chat")).not.toContain("Analysis soft-route");
+    expect(research).toContain("/grill");
+    expect(research).toContain("/brainstorm");
+    expect(sessionModePrompt("basic")).not.toContain("Analysis soft-route");
   });
 });
 

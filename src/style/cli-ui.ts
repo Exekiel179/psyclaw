@@ -49,7 +49,7 @@ export function renderCliBanner(): string {
   return [
     "",
     `  ${c.teal(c.bold("ψ PsyClaw"))} ${c.badge(`v${PSYCLAW_VERSION}`, "teal")} ${c.gray("· 社会科学科研智能体工作台")}`,
-    `  ${c.gray("提供新的交互模式 prior · Shift+Tab")}`,
+    `  ${c.gray("基础模式 / 研究模式 · Shift+Tab 切换")}`,
     `  ${c.darkGray("Evidence-Grounded Social Science Research Agent")}`,
     `  ${line}`,
   ].join("\n");
@@ -81,7 +81,7 @@ export function formatCliUsage(): string {
     cmd("/skill", "", c.white("打开 Skill 管理页")),
     cmd("/biosignal", "", c.white("生理信号能力包：选型并安装配置")),
     cmd("/agents", "[task]", c.white("浏览或运行 Subagent")),
-    cmd("/ars", "[task|doctor|stop]", c.white("学术模式入口")),
+    cmd("/ars", "[task|doctor|stop]", c.white("学术流程（ARS）入口")),
     cmd("/mcp", "", c.white("打开 MCP 管理页")),
     cmd("/plugin", "", c.white("打开 Plugin 管理页")),
     cmd("/provider", "[id]", c.white("查看、配置或切换 Provider（含自定义 OpenAI 兼容）")),
@@ -89,7 +89,7 @@ export function formatCliUsage(): string {
     cmd("/pet", "[on|off]", c.white("启动横幅宠物")),
     cmd("/telemetry", "on|off|status", c.white("查看或关闭匿名产品遥测（默认开启）")),
     "",
-    `  ${c.gray("快捷键：")} ${c.teal("Shift+Tab")} ${c.gray("模式 chat→analysis→academic")} ${c.darkGray("·")} ${c.teal("Ctrl+Shift+T")} ${c.gray("Thinking")}`,
+    `  ${c.gray("快捷键：")} ${c.teal("Shift+Tab")} ${c.gray("基础 / 研究模式")} ${c.darkGray("·")} ${c.teal("Ctrl+Shift+T")} ${c.gray("Thinking")}`,
     "",
     `  ${c.gray("终端：")} ${c.teal("psyclaw --continue")} ${c.darkGray("/")} ${c.teal("psyclaw -c")} ${c.gray("续接最近会话")}`,
     `          ${c.teal("psyclaw --session <id>")} ${c.gray("续接指定会话（退出时提示的命令）")}`,

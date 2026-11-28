@@ -28,7 +28,13 @@
     "method-sem",
     "report-checklist"
   ],
-  "source": {"kind": "workspace", "ref": "initial-mvp"},
-  "license": {"spdx": "MIT", "evidenceRef": "../../LICENSE"},
+  "source": {
+    "kind": "workspace",
+    "ref": "initial-mvp"
+  },
+  "license": {
+    "spdx": "MIT",
+    "evidenceRef": "../../LICENSE"
+  },
   "dependencyStatus": "ready"
 }

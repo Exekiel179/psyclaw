@@ -250,8 +250,8 @@ describe("resident method rules", () => {
     expect(RESIDENT_METHOD_RULES).toContain("make the variant primary or report both side by side");
     expect(defaultAnalysisPlan()).toContain(RESIDENT_METHOD_RULES);
     expect(defaultAnalysisPlan()).not.toContain("Repeated stimuli");
-    expect(sessionModePrompt("analysis")).toContain(RESIDENT_METHOD_RULES);
-    expect(sessionModePrompt("chat")).not.toContain("Standing method rules");
+    expect(sessionModePrompt("research")).toContain(RESIDENT_METHOD_RULES);
+    expect(sessionModePrompt("basic")).not.toContain("Standing method rules");
   });
 
   it("routes forks through the plan's decision points instead of a pooled-model default", () => {

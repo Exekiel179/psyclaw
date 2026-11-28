@@ -62,7 +62,7 @@ export class BiosignalWizardComponent {
     const visible = this.domains.slice(start, start + MAX_VISIBLE);
     const lines = [
       this.theme.fg("accent", this.theme.bold(truncateToWidth("生理信号分析 · 选择研究域", contentWidth))),
-      this.theme.fg("dim", truncateToWidth("可多选；装好后仍在 analysis 模式中使用，不是第四种 Shift+Tab 模式。", contentWidth)),
+      this.theme.fg("dim", truncateToWidth("可多选；装好后在研究模式里直接用，不是新的模式。", contentWidth)),
       "",
     ];
     for (const [offset, domain] of visible.entries()) {

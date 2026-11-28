@@ -39,7 +39,7 @@ export function formatAnalysisPlanTakeover(userText: string, methodBlock?: strin
     "Default execution backend: write reproducible scripts under analysis/scripts/ using mature libraries (pandas/pingouin/statsmodels/scipy or R equivalents).",
     "Use MCP only when the user needs a special backend (SPSS/Mplus/MNE/Stata) or explicitly asks.",
     "Per-analysis choice cards are mandatory. Soft「可以」settles only the current card.",
-    "Overall execute authorization requires the typed ritual: 我已审阅并批准本方案 (unless /plan auto).",
+    "Running the confirmatory scripts needs the researcher's approval of the whole plan once every choice is settled; a plain yes (「可以」「批准」) is enough (unless /plan auto).",
     "Do not auto-start /crosscheck or /verify — ask first.",
     "Persist structured state with /plan (new|status|confirm|review|run|defer|handoff).",
     "When a method-skill block is present, follow that body for the topic. It is already in this turn; do not skip it because a skill file was not opened.",
@@ -53,11 +53,11 @@ export function formatAnalysisPlanTakeover(userText: string, methodBlock?: strin
 export function analysisSoftRoutePrompt(): string {
   return [
     "## Analysis soft-route (stats plan)",
-    "While analysis mode is active, clear statistical / data-analysis intents soft-takeover into `/skill:analysis-plan` without waiting for an explicit slash from the user.",
-    "Stages: clarify + light EDA → **per-analysis choices** (first option = concrete new method; 「已经足够」only as last option) → soft「可以」per card → overall typed ritual「我已审阅并批准本方案」→ execute → ask before /crosscheck|/verify → handoff.",
-    "Optional `/plan auto` skips ritual but every result must disclose 未经人审批.",
-    "Do not merge this with academic/ARS planning. After an accepted/completed plan (and results), update `analysis/HANDOFF.md` before switching to academic.",
-    "Explicit `/skill:` or `/plan` always wins over soft routing. A request that names a loaded user skill is not taken over. Academic writing intents belong in academic mode.",
+    "In research mode, clear statistical / data-analysis intents soft-takeover into `/skill:analysis-plan` without waiting for an explicit slash from the user.",
+    "Stages: clarify + light EDA → **per-analysis choices** (first option = concrete new method; 「已经足够」only as last option) → each card settles its own choice → plan approval (a plain yes once all choices are settled) → execute → ask before /crosscheck|/verify → handoff.",
+    "Optional `/plan auto` skips the plan approval but every result must disclose 未经人审批.",
+    "Do not merge this with academic/ARS planning. After an accepted/completed plan (and results), update `analysis/HANDOFF.md` before writing the paper.",
+    "Explicit `/skill:` or `/plan` always wins over soft routing. A request that names a loaded user skill is not taken over. Academic writing intents go to the ARS routes instead.",
     "Never auto-initiate `/crosscheck` or `/verify`. Propose the block, wait for explicit user agreement, then run. Final human Panel/wake approval still gates completion.",
   ].join("\n");
 }

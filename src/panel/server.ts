@@ -138,11 +138,10 @@ const CORE_SKILLS = [
   { id: "evidence-capture", name: "证据登记" },
   { id: "citation-audit", name: "引用审计" },
   { id: "analysis-plan", name: "分析方案" },
-  { id: "prior-plan", name: "Prior 方案", description: "先回忆再出方案。确认后改脚本并直接运行，再回到普通对话。" },
   {
     id: "psyclaw-ars",
     name: "PsyClaw ARS",
-    description: "研究、写作、审稿与修订流程；随包内置，Shift+Tab 切换 academic mode。",
+    description: "研究、写作、审稿与修订流程；随包内置，研究模式下按写作或审稿请求自动启用。",
     locked: true,
   },
 ] as const;

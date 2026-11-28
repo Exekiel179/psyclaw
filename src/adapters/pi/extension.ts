@@ -3,10 +3,6 @@ import { isInstructionResult, isObservationEvidence, maskToolObservationsStable,
 import { outputLogFooter, persistToolOutput } from "../../analysis/output-log.js";
 import { applyShellTimeout, isShellTimeout, SHELL_TIMEOUT_HINT, ShellClock } from "../../analysis/shell-timeout.js";
 import { registerAnalysisRuntimeTools } from "../../analysis/runtime-tools.js";
-import { priorToolBlock } from "../../analysis/prior/gate.js";
-import { readPriorMemory } from "../../analysis/prior/memory.js";
-import { priorApproved, priorPlanExists, priorRecallExists, recordPriorApproval } from "../../analysis/prior/submit.js";
-import { registerPriorTools } from "../../analysis/prior/tools.js";
 import { PSYCLAW_VERSION } from "../../branding.js";
 import { takeWhatsNew } from "../../updates/whats-new.js";
 import { formatDataAccess, loadDataAccess, redactScriptOnlyOutput, scriptOnlyBlock, setDataAccess, type DataAccessLevel } from "../../safety/data-access.js";
@@ -136,14 +132,11 @@ import { ArsModeEditor, ARS_MODE_STATUS, isArsModeEditorText } from "../../ars/m
 import {
   MODE_STATUS,
   type PsyClawSessionMode,
-  detectChatModeMismatch,
-  formatChatModeMismatchNotice,
   nextSessionMode,
   parseSessionMode,
-  analysisFollowsPriorPrompt,
+  startingSessionMode,
   sessionModePrompt,
   unattendedAnalysisPrompt,
-  unattendedPriorPrompt,
 } from "../../session/modes.js";
 import {
   continuouslyWorkWarningText,
@@ -238,7 +231,7 @@ async function notifyAfterSkillChange(
 }
 
 const activeAgentRuns = new Set<string>();
-const CORE_SKILLS = new Set(["academic-grill", "research-intake", "evidence-capture", "citation-audit", "analysis-plan", "prior-plan"]);
+const CORE_SKILLS = new Set(["academic-grill", "research-intake", "evidence-capture", "citation-audit", "analysis-plan"]);
 
 function findLastMatching<T>(items: readonly T[], predicate: (item: T) => boolean): T | undefined {
   for (let index = items.length - 1; index >= 0; index -= 1) {
@@ -1145,7 +1138,7 @@ function modelBiosignalPackInstallTask(
     "Skill 清单：",
     ...(skillLines.length > 0 ? skillLines : ["（无）"]),
     "",
-    "目录中的版本、命令和依赖只作参考；请先阅读各来源仓库的实际安装说明再落地。各项已在推荐状态中默认启用；全部完成后执行 /reload，并提醒用户：Shift+Tab 切到 analysis，用自然语言描述数据与分析目标即可开始。",
+    "目录中的版本、命令和依赖只作参考；请先阅读各来源仓库的实际安装说明再落地。各项已在推荐状态中默认启用；全部完成后执行 /reload，并提醒用户：在研究模式里用自然语言描述数据与分析目标即可开始。",
     "若某一条目安装命令本身失败，直接诊断并修复；只有遇到必须由用户提供的凭据或外部软件许可证时才向用户说明。",
   ].join("\n");
 }
@@ -1232,7 +1225,7 @@ async function queueBiosignalPackInstall(
     ctx,
     modelBiosignalPackInstallTask(ctx.cwd, plan, skillRows, selectedMcp, mcpCatalog.installPrep, scope),
   );
-  ctx.ui.notify("已将生理信号能力包安装任务交给当前模型（指令不展示在对话中）。完成后请执行 /reload，并 Shift+Tab 切到 analysis 使用。", "info");
+  ctx.ui.notify("已将生理信号能力包安装任务交给当前模型（指令不展示在对话中）。完成后请执行 /reload，并在研究模式里使用。", "info");
 }
 
 async function showBiosignalPack(pi: ExtensionAPI, ctx: ExtensionCommandContext, runtime: RuntimeMcpRegistry): Promise<void> {
@@ -1465,14 +1458,15 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   const runtimeMcps = new RuntimeMcpRegistry();
   let arsModeEditor: ArsModeEditor | undefined;
   let arsUiContext: { sessionManager: Parameters<typeof isArsPiActive>[0]; isIdle: () => boolean; hasUI: boolean; ui: { setStatus: (key: string, text: string | undefined) => void } } | undefined;
-  let sessionMode: PsyClawSessionMode = "chat";
+  let sessionMode: PsyClawSessionMode = startingSessionMode(false);
+  let startingMode: PsyClawSessionMode | undefined;
   // Sticky mode as persisted on the session branch. Headless runs have no mode editor, so the input
   // handler must read it here too; otherwise a restored analysis session is treated as chat.
   const restoreSessionMode = (sessionManager: Parameters<typeof isArsPiActive>[0]): PsyClawSessionMode => {
     const modeEntry = [...(sessionManager?.getBranch?.() ?? [])].reverse().find((entry) =>
       entry.type === "custom" && (entry as { customType?: string }).customType === "psyclaw-session-mode");
     return parseSessionMode((modeEntry as { data?: { mode?: unknown } } | undefined)?.data?.mode)
-      ?? (isArsPiActive(sessionManager) ? "academic" : sessionMode);
+      ?? startingMode ?? sessionMode;
   };
   let turnStartedAt: number | undefined;
   let llmTurnSpan: AgentSpanHandle | undefined;
@@ -1485,12 +1479,6 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     // Clear legacy ars status key so it never duplicates with "mode".
     arsUiContext?.ui.setStatus("ars", undefined);
     if (opts?.syncSession === false || !arsUiContext) return;
-    setArsPiSessionActive(
-      typeof (pi as { appendEntry?: unknown }).appendEntry === "function"
-        ? (pi as { appendEntry: (type: string, data: { active: boolean }) => void }).appendEntry.bind(pi)
-        : undefined,
-      mode === "academic",
-    );
     if (typeof (pi as { appendEntry?: unknown }).appendEntry === "function") {
       (pi as { appendEntry: (type: string, data: { mode: PsyClawSessionMode }) => void }).appendEntry("psyclaw-session-mode", { mode });
     }
@@ -1499,12 +1487,12 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   const cycleSessionMode = () => {
     const next = nextSessionMode(arsModeEditor?.getMode() ?? sessionMode);
     applySessionMode(next);
-    arsUiContext?.ui.setStatus("mode", MODE_STATUS[next] ?? "chat");
+    arsUiContext?.ui.setStatus("mode", MODE_STATUS[next]);
   };
 
   if (!legacyTestApi && typeof pi.registerShortcut === "function") {
     pi.registerShortcut("shift+tab", {
-      description: "Cycle chat → analysis → academic → prior",
+      description: "Switch between basic mode and research mode",
       handler: () => {
         cycleSessionMode();
       },
@@ -1580,17 +1568,9 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   if (!legacyTestApi && typeof pi.on === "function") pi.on("before_agent_start", async (event, ctx) => {
     const restored = restoreSessionMode(ctx?.sessionManager);
     sessionMode = restored;
-    const priorMemory = restored === "chat" || restored === "analysis"
-      ? await readPriorMemory(ctx?.cwd ?? process.cwd())
-      : "";
     let modeBlock = sessionModePrompt(restored);
-    if (restored === "analysis" && ctx && !ctx.hasUI) modeBlock = `${modeBlock}\n\n${unattendedAnalysisPrompt()}`;
-    if (restored === "prior" && ctx && !ctx.hasUI) modeBlock = `${modeBlock}\n\n${unattendedPriorPrompt()}`;
-    if (priorMemory && restored === "chat") {
-      modeBlock = `## PsyClaw mode: chat\nPlain assistant on the Pi harness. Follow the prior plan memory below for later analysis. Do not ask for a mode switch.\n\n${priorMemory}`;
-    }
-    if (priorMemory && restored === "analysis") modeBlock = `${modeBlock}\n\n${analysisFollowsPriorPrompt(priorMemory)}`;
-    if (restored === "academic" || isArsPiTurn(event.systemPrompt) || isArsPiActive(ctx?.sessionManager)) {
+    if (restored === "research" && ctx && !ctx.hasUI) modeBlock = `${modeBlock}\n\n${unattendedAnalysisPrompt()}`;
+    if (isArsPiTurn(event.systemPrompt) || isArsPiActive(ctx?.sessionManager)) {
       return {
         systemPrompt: `${event.systemPrompt}\n\n${modeBlock}\n\n${psyclawArsPatch({
           skills: event.systemPromptOptions?.skills,
@@ -1602,6 +1582,10 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   });
   if (!legacyTestApi && typeof pi.on === "function") pi.on("session_start", async (_event, ctx) => {
     arsUiContext = ctx;
+    if (typeof ctx.cwd === "string") {
+      const hasWorkspace = await hasCanonicalWorkspace(ctx.cwd).catch(() => false) || Boolean(await readActiveProject(ctx.cwd).catch(() => undefined));
+      startingMode = startingSessionMode(hasWorkspace);
+    }
     if (typeof ctx.cwd === "string") {
       try {
         const discovered = await refreshSkillResolution(ctx.cwd);
@@ -1642,7 +1626,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       const modeEntry = [...ctx.sessionManager.getBranch()].reverse().find((entry) =>
         entry.type === "custom" && (entry as { customType?: string }).customType === "psyclaw-session-mode");
       const restore = parseSessionMode((modeEntry as { data?: { mode?: unknown } } | undefined)?.data?.mode)
-        ?? (isArsPiActive(ctx.sessionManager) ? "academic" : "chat");
+        ?? startingMode ?? sessionMode;
       editor.setMode(restore);
       sessionMode = restore;
       ctx.ui.setStatus("mode", MODE_STATUS[restore]);
@@ -1679,9 +1663,9 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     if (/^我(?:已核验|已核实|已审阅并确认|核验了)(?:分析报告|论文定稿)?[。！!]?$/u.test(trimmed)) {
       const scope = trimmed.includes("论文定稿") ? "academic-finalize"
         : trimmed.includes("分析报告") ? "analysis-complete"
-          : mode === "academic" ? "academic-finalize" : mode === "analysis" ? "analysis-complete" : undefined;
+          : "analysis-complete";
       if (!scope || !(await readActiveProject(ctx.cwd))) {
-        ctx.ui.notify("请先进入已初始化项目的 analysis 或 academic 模式，或明确说「我已核验分析报告」/「我已核验论文定稿」。", "warning");
+        ctx.ui.notify("请先在已初始化的项目里操作，并明确说「我已核验分析报告」或「我已核验论文定稿」。", "warning");
         return { action: "handled" };
       }
       try {
@@ -1693,46 +1677,14 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       return { action: "handled" };
     }
 
-    // Chat must not soft-takeover; when intent fits analysis/academic, remind only.
-    if (mode === "chat") {
-      const mismatch = detectChatModeMismatch(trimmed);
-      if (mismatch) {
-        ctx.ui.notify(mismatch.notify, "warning");
-        return {
-          action: "transform",
-          text: formatChatModeMismatchNotice(mismatch, trimmed),
-        };
-      }
-    }
-
-    if (mode === "prior" && isPlanRitualConfirm(trimmed)) {
-      const result = await recordPriorApproval(ctx.cwd);
-      if (result.handoff) applySessionMode("chat");
-      ctx.ui.notify(
-        !result.handoff
-          ? result.message
-          : result.runFailed
-            ? "脚本已按确认结果改好，但执行失败。报错末尾在对话里，完整日志没有放进来。"
-            : "脚本已按确认结果改好并执行。当前是普通对话，可以使用 skill。",
-        result.ok && !result.runFailed ? "info" : "warning",
-      );
-      return {
-        action: "transform",
-        text: !result.handoff
-          ? `User typed the approval phrase, but the prior plan is not ready. ${result.message} Do not execute.`
-          : result.runFailed
-            ? result.message
-            : `User approved the prior plan ("${PLAN_RITUAL_PHRASE}"). The script was updated from the confirmed choices and has already been run. ${result.message} The session is now plain chat. Skills may be used. Do not ask to switch modes and do not run the script again unless the researcher asks.`,
-      };
-    }
-
-    // Plan confirmations: soft「可以」= per-node / method acknowledge; ritual phrase = authorize execute.
-    if (mode === "analysis" && (isPlanRitualConfirm(trimmed) || isNaturalPlanConfirm(trimmed))) {
+    // Plan confirmations (0.34): each card settles its own choice; once every choice is settled, a plain yes
+    // (「可以」「批准」) or the old approval sentence approves the whole plan. No typed ritual is required.
+    if (mode === "research" && (isPlanRitualConfirm(trimmed) || isNaturalPlanConfirm(trimmed))) {
       const plan = await readActiveAnalysisPlan(ctx.cwd);
       if (plan && (plan.status === "awaiting-confirm" || plan.status === "ready" || plan.status === "reviewing")) {
         const method = plan.confirmedMethod || plan.primaryAnalysis || plan.proposedMethods[0] || "按当前方案执行";
         const pendingChoices = (plan.analysisChoices ?? []).filter((row) => !row.selected);
-        const ritual = isPlanRitualConfirm(trimmed);
+        const ritual = isPlanRitualConfirm(trimmed) || pendingChoices.length === 0;
 
         if (!ritual) {
           // Soft acknowledge only — never jump to run-now.
@@ -1742,7 +1694,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           next = await writeAnalysisPlan(ctx.cwd, next);
           const needChoices = pendingChoices.length > 0
             ? `仍有 ${pendingChoices.length} 项子分析待选；请先逐项确认。`
-            : `方法已记下。要开始执行，请完整输入：「${PLAN_RITUAL_PHRASE}」`;
+            : "方法已记下。";
           ctx.ui.notify(`${formatAnalysisPlanStatus(next)}\n${needChoices}`, "info");
           return {
             action: "transform",
@@ -1753,7 +1705,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
               `Confirmed method so far: ${next.confirmedMethod ?? method}`,
               pendingChoices.length > 0
                 ? `Pending per-analysis choices: ${pendingChoices.map((row) => row.id).join(", ")}. Present the next undecided choice card and wait.`
-                : `All listed choices are decided (or none yet). Ask the user to type exactly: ${PLAN_RITUAL_PHRASE}`,
+                : "All listed choices are decided. Ask the user to approve the whole plan (a plain yes is enough).",
               "Do not start /crosscheck or /verify until the user explicitly agrees to open that block.",
             ].join("\n"),
           };
@@ -1761,7 +1713,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
 
         if (pendingChoices.length > 0) {
           ctx.ui.notify(
-            `${formatAnalysisPlanStatus(plan)}\n仪式句已收到，但还有 ${pendingChoices.length} 项子分析未确认，请先逐项选完。`,
+            `${formatAnalysisPlanStatus(plan)}\n已收到批准，但还有 ${pendingChoices.length} 项子分析未确认，请先逐项选完。`,
             "warning",
           );
           return {
@@ -1769,7 +1721,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
             text: [
               "/skill:analysis-plan",
               "",
-              `User typed the ritual phrase but ${pendingChoices.length} analysis choice(s) remain undecided.`,
+              `User approved the plan but ${pendingChoices.length} analysis choice(s) remain undecided.`,
               "Present the next undecided choice card and wait. Do not execute.",
             ].join("\n"),
           };
@@ -1785,26 +1737,27 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         next = advanceAnalysisPlan(next, { type: "run-now" });
         next = await writeAnalysisPlan(ctx.cwd, next);
         if (next.status !== "running") {
-          ctx.ui.notify(`${formatAnalysisPlanStatus(next)}\n未能进入执行（检查子项确认与仪式批准）。`, "warning");
+          ctx.ui.notify(`${formatAnalysisPlanStatus(next)}\n未能进入执行（检查子项是否都已确认）。`, "warning");
           return { action: "handled" };
         }
-        ctx.ui.notify(`${formatAnalysisPlanStatus(next)}\n已记录仪式批准并开始执行。`, "info");
+        ctx.ui.notify(`${formatAnalysisPlanStatus(next)}\n已记录方案批准并开始执行。`, "info");
         return {
           action: "transform",
           text: [
             "/skill:analysis-plan",
             "",
-            `User completed plan ritual ("${PLAN_RITUAL_PHRASE}"). Execute plan ${next.id} now.`,
+            `User approved the plan ("${trimmed}"). Execute plan ${next.id} now.`,
             `Confirmed method: ${next.confirmedMethod ?? method}`,
-            next.approvalMode === "auto" ? "approvalMode=auto: label outputs as 未经人审批." : "Human ritual approval recorded.",
+            next.approvalMode === "auto" ? "approvalMode=auto: label outputs as 未经人审批." : "Human plan approval recorded.",
             "Do NOT auto-start /crosscheck or /verify. After scripts finish, ask whether to open those blocks; only proceed if the user agrees.",
           ].join("\n"),
         };
       }
     }
 
-    const wantsStats = mode === "analysis" && Boolean(resolveStatsIntent(trimmed));
-    const wantsAcademic = mode === "academic" && Boolean(resolveAcademicSoftRoute(trimmed));
+    if (mode === "basic") return;
+    const wantsAcademic = Boolean(resolveAcademicSoftRoute(trimmed));
+    const wantsStats = !wantsAcademic && Boolean(resolveStatsIntent(trimmed));
     if ((wantsStats || wantsAcademic) && !(await readActiveProject(ctx.cwd))) {
       if (await hasCanonicalWorkspace(ctx.cwd)) {
         // Heal binding silently — prior /init layout already present.
@@ -1813,26 +1766,26 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         return {
           action: "transform",
           text: [
-            "尚未 /init。请先提醒用户初始化工作区；若用户确认可无仓继续，再处理其请求。",
+            "No PsyClaw workspace here yet. Handle the request; mention once that /init sets up the research folders.",
             "User request:",
             trimmed,
           ].join("\n"),
         };
       } else {
         const choice = await ctx.ui.select(
-          "尚未 /init。统计/写作建议先建仓，否则交接与核对清单不完整。",
-          ["先执行 /init", "本次继续（稍后 init）", "取消"],
+          "这个文件夹还没有研究工作区。要在这里建立吗？（data/、analysis/、literature/、paper/，原始数据只读保护）",
+          ["在这里建立（推荐）", "不建，直接继续", "取消"],
           { timeout: 120_000 },
         );
-        if (choice === "取消" || choice === undefined) return { action: "handled" };
-        if (choice === "先执行 /init") {
+        if (choice === "取消") return { action: "handled" };
+        if (choice === "在这里建立（推荐）") {
           return { action: "transform", text: `/init\n\n（用户选择先初始化，完成后再继续：${trimmed}）` };
         }
-        ctx.ui.notify("继续本次请求；建议随后 /init。关键结果请做交叉核验。", "warning");
+        if (choice !== undefined) ctx.ui.notify("继续本次请求；需要时可以用 /init 建立工作区。", "info");
       }
     }
 
-    if (mode === "academic") {
+    if (wantsAcademic) {
       const match = resolveAcademicSoftRoute(event.text);
       if (!match) return;
       const ranked = rankAcademicSoftRoutes(event.text, 3);
@@ -1841,7 +1794,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         text: formatAcademicSoftRouteInvocation(match, event.text, ranked.slice(1)),
       };
     }
-    if (mode === "analysis") {
+    {
       const userSkills = await userSkillsOutsideScriptOnly(ctx.cwd).catch(() => []);
       const userSkillNames = userSkills.map((skill) => skill.name);
       const match = resolveStatsIntent(event.text, { userSkillNames });
@@ -1916,21 +1869,6 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       }
     } catch {
       // A broken checker must not take down unrelated tools. Defaults still apply on the next call.
-    }
-    if (sessionMode === "prior") {
-      try {
-        const priorReason = priorToolBlock(sessionMode, event.toolName, event.input, {
-          recallReady: await priorRecallExists(ctx.cwd),
-          planReady: await priorPlanExists(ctx.cwd),
-          approved: await priorApproved(ctx.cwd),
-        });
-        if (priorReason) {
-          ctx.ui.notify(priorReason, "warning");
-          return { block: true, reason: priorReason };
-        }
-      } catch {
-        // A broken prior gate must not take down unrelated tools.
-      }
     }
     const run = await readActiveProject(ctx.cwd);
     if (!run || !toolNeedsApproval(event.toolName, event.input)) return;
@@ -2028,12 +1966,13 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           ...(parsed.goal === undefined ? {} : { goal: parsed.goal }),
           ...(parsed.paradigm === undefined ? {} : { paradigm: parsed.paradigm }),
         });
+        applySessionMode("research");
         if (already || hadProject) {
           ctx.ui.notify(
             [
               `已检测到既有工作区，无需重新建仓：${project.id}`,
               "规范目录与 psyclaw.md 已存在；跨会话可直接继续 analysis / academic。",
-              "Shift+Tab：chat → analysis → academic → prior · 输入 /help 查看速览。",
+              "当前为研究模式；Shift+Tab 切换基础模式 / 研究模式。输入 /help 查看速览。",
             ].join("\n"),
             "info",
           );
@@ -2044,9 +1983,8 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
             `工作仓库已初始化：${project.id}`,
             "已创建 data/raw|clean|secret、analysis/、literature/、paper/、psyclaw.md、.psyclaw/",
             "data/secret 默认 script-only：模型不能直接读内容，分析脚本可以打开。/data-access 可改级别或指定其他文件。",
-            "Shift+Tab：chat → analysis → academic → prior",
-            "Thinking：Ctrl+Shift+T",
-            "prior 先回忆再出方案，确认后直接跑脚本并回到普通对话；analysis 仍可直接跑数；写作审稿切到 academic。输入 /help 查看速览。",
+            "研究模式：分析、写作、审稿都在同一个对话里，按你说的事走对应流程。",
+            "Shift+Tab：基础模式 / 研究模式 · Thinking：Ctrl+Shift+T · /help 查看速览。",
           ].join("\n"),
           "info",
         );
@@ -2195,7 +2133,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         }
         const plan = await readActiveAnalysisPlan(ctx.cwd);
         if (!plan) {
-          ctx.ui.notify("没有活跃分析 Plan。用 /plan <目标> 创建，或在 analysis 模式用自然语言触发 soft takeover。", "info");
+          ctx.ui.notify("没有活跃分析 Plan。用 /plan <目标> 创建，或在研究模式里直接说要分析什么。", "info");
           return;
         }
         ctx.ui.notify(`${formatAnalysisPlanStatus(plan)}\n确认与执行请用自然语言；交接用 /handoff。`, "info");
@@ -2216,7 +2154,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         }
         let plan = await readActiveAnalysisPlan(ctx.cwd);
         if (!plan) {
-          ctx.ui.notify("没有活跃分析 Plan，无法交接。先 /plan <目标> 或在 analysis 模式推进。", "warning");
+          ctx.ui.notify("没有活跃分析 Plan，无法交接。先 /plan <目标>，或在研究模式里推进分析。", "warning");
           return;
         }
         const path = await syncHandoffFromAnalysisPlan(ctx.cwd, plan);
@@ -2229,7 +2167,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           );
           plan = await writeAnalysisPlan(ctx.cwd, plan);
         }
-        ctx.ui.notify(`${formatAnalysisPlanStatus(plan)}\n已写入 ${path}。可切到 academic 模式。`, "info");
+        ctx.ui.notify(`${formatAnalysisPlanStatus(plan)}\n已写入 ${path}。可以接着写论文。`, "info");
       } catch (error) {
         await notifyError(ctx, error);
       }
@@ -2390,21 +2328,22 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         const trailing = args.trim();
         if (!trailing) {
           if (!ctx.hasUI) {
-            ctx.ui.notify("当前环境无编辑器；请改用 Shift+Tab 切换 academic。", "info");
+            ctx.ui.notify("当前环境无编辑器；请直接用 /ars <任务> 启动学术流程。", "info");
             return;
           }
           arsUiContext = ctx;
-          applySessionMode("academic");
+          setArsPiSessionActive(pi.appendEntry.bind(pi), true);
+          ctx.ui.notify("已开启学术流程（ARS）；/ars stop 关闭。", "info");
           return;
         }
         const lower = trailing.toLowerCase();
         if (lower === "stop") {
           arsUiContext = ctx;
-          applySessionMode("chat");
+          setArsPiSessionActive(pi.appendEntry.bind(pi), false);
           if (ctx.hasUI && isArsModeEditorText(ctx.ui.getEditorText?.() ?? "")) {
             ctx.ui.setEditorText("");
           }
-          ctx.ui.notify("已回到 chat 模式", "info");
+          ctx.ui.notify("已关闭学术流程（ARS）", "info");
           return;
         }
         if (lower === "doctor") {
@@ -2616,7 +2555,6 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
 
   if (typeof pi.registerTool === "function") {
   registerAnalysisRuntimeTools(pi);
-  registerPriorTools(pi, () => sessionMode);
   pi.registerTool({
     name: "psyclaw_research_decision",
     label: "Research decision",
@@ -2896,7 +2834,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     label: "Research skill",
     description: "Load one trusted bundled psyclaw core skill and make its use visible to the user. Use this instead of directly reading a core SKILL.md file.",
     parameters: Type.Object({
-      name: Type.String({ description: "Core skill name: academic-grill, research-intake, evidence-capture, citation-audit, analysis-plan, or prior-plan" }),
+      name: Type.String({ description: "Core skill name: academic-grill, research-intake, evidence-capture, citation-audit, or analysis-plan" }),
       purpose: Type.Optional(Type.String({ description: "Short user-facing reason for using this skill now" })),
     }),
     executionMode: "sequential",
