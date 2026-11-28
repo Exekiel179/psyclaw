@@ -58,3 +58,21 @@ describe("install timeout and cache", () => {
     expect(calls).toBe(2);
   });
 });
+
+describe("background install", () => {
+  it("runs the command off the turn and reports exit code and log tail", async () => {
+    const { mkdtempSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { startBackgroundInstall, shellQuote } = await import("../../src/analysis/package-net.js");
+    const dir = mkdtempSync(join(tmpdir(), "pkgbg-"));
+    const ok = await new Promise<{ code: number | null; tail: string }>((resolve) =>
+      startBackgroundInstall("echo Downloading vtk; echo Installed 2 packages", dir, join(dir, "logs", "a.log"), resolve));
+    expect(ok.code).toBe(0);
+    expect(ok.tail).toContain("Installed 2 packages");
+    const bad = await new Promise<{ code: number | null }>((resolve) =>
+      startBackgroundInstall("echo nope; exit 3", dir, join(dir, "logs", "b.log"), resolve));
+    expect(bad.code).toBe(3);
+    expect(shellQuote("it's")).toBe(`'it'\\''s'`);
+  });
+});

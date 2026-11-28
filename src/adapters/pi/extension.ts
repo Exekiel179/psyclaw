@@ -2,7 +2,7 @@ import { DefaultPackageManager, getAgentDir, SettingsManager, type ExtensionAPI,
 import { isInstructionResult, isObservationEvidence, maskHeavyParts, maskToolObservationsStable, observationSettledLimit } from "./observation-mask.js";
 import { outputLogFooter, persistToolOutput } from "../../analysis/output-log.js";
 import { applyShellTimeout, isShellTimeout, ShellClock } from "../../analysis/shell-timeout.js";
-import { describeRoute, installTimeoutSeconds, PackageNet, parsePipInstall, routeCommand } from "../../analysis/package-net.js";
+import { backgroundInstallMinutes, describeRoute, installTimeoutSeconds, PackageNet, parsePipInstall, routeCommand, shellQuote, startBackgroundInstall } from "../../analysis/package-net.js";
 import { registerAnalysisRuntimeTools } from "../../analysis/runtime-tools.js";
 import { PSYCLAW_VERSION, PSYCLAW_WRITING_RULES } from "../../branding.js";
 import { takeWhatsNew } from "../../updates/whats-new.js";
@@ -1888,20 +1888,27 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   const shellClock = new ShellClock();
   const packageNet = new PackageNet();
   const installNotes = new Map<string, string>();
+  const installsRunning = new Map<string, string>(); // package set -> log path
   // Package installs: measure PyPI and mirrors once, run this command through the fastest route,
   // and ask the researcher first when it would still be slow. No global pip/uv config is written.
   async function routePackageInstall(
-    ctx: Pick<ExtensionCommandContext, "ui" | "hasUI">,
+    ctx: Pick<ExtensionCommandContext, "ui" | "hasUI" | "cwd" | "isIdle">,
     toolCallId: string,
     input: { command?: unknown; timeout?: unknown },
     command: string,
     install: ReturnType<typeof parsePipInstall> & object,
   ): Promise<{ block: true; reason: string } | undefined> {
     if (typeof input.command !== "string") return undefined;
+    const names = install.packages.join(" ") || "（包名未解析）";
+    const key = [...install.packages].sort().join(" ");
+    const running = key ? installsRunning.get(key) : undefined;
+    if (running) {
+      input.command = `echo ${shellQuote(`[psyclaw] ${names} 已在后台安装中（日志 ${running}）。装完会自动通知你；先做不依赖它们的工作，不要重复安装，也不要 sleep 等待。`)}`;
+      return undefined;
+    }
     ctx.ui.notify("装包前测速：PyPI 和国内镜像…", "info");
     const report = await packageNet.check(install).catch(() => undefined);
     if (!report) return undefined;
-    const names = install.packages.join(" ") || "（包名未解析）";
     if (!report.best) {
       return { block: true, reason: `[psyclaw] 装包前测速：PyPI 和镜像都连不上（${names}）。不要重试；告诉研究者，或用已有的退回方案继续。` };
     }
@@ -1917,6 +1924,24 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       if (choice === later) {
         return { block: true, reason: `[psyclaw] 研究者会以后自己装 ${names}。不要再尝试安装；把这条命令写进小结：${routed}` };
       }
+    }
+    if (ctx.hasUI && key && (report.best.minutes ?? 0) >= backgroundInstallMinutes()) {
+      const log = join(ctx.cwd, ".psyclaw", "installs", `${toolCallId.replace(/[^\w-]/g, "_")}.log`);
+      installsRunning.set(key, log);
+      const route = describeRoute(report);
+      startBackgroundInstall(routed, ctx.cwd, log, (result) => {
+        installsRunning.delete(key);
+        const ok = result.code === 0;
+        const text = ok
+          ? `[psyclaw] 后台安装完成：${names}（${route}，用时 ${result.seconds} 秒）。现在可以使用这些包；先导入一次确认。`
+          : `[psyclaw] 后台安装失败：${names}（退出码 ${result.code ?? "无"}，用时 ${result.seconds} 秒）。日志末尾：\n${result.tail}\n不要原样重试；告诉研究者，或用退回方案继续。`;
+        ctx.ui.notify(ok ? `后台安装完成：${names}` : `后台安装失败：${names}`, ok ? "info" : "warning");
+        try {
+          pi.sendMessage({ customType: "psyclaw-install-done", content: text, display: true }, ctx.isIdle() ? { triggerTurn: true } : { deliverAs: "steer" });
+        } catch { /* session closed: the notify above is enough */ }
+      });
+      input.command = `echo ${shellQuote(`[psyclaw] 已在后台开始安装 ${names}（${route}，只对这条命令生效；日志 ${log}）。装完会自动通知你。在那之前先做不依赖这些包的工作；不要 sleep 等待，不要重复安装，也不要导入它们。`)}`;
+      return undefined;
     }
     input.command = routed;
     const seconds = installTimeoutSeconds(report.best.minutes);

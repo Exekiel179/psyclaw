@@ -6,9 +6,9 @@
  * command is then run with the fastest index for that one command only (no global config is
  * written). When the install would still be slow, the researcher is asked first.
  */
-import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { execFile, spawn } from "node:child_process";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { bundledCoreSkillsDir } from "./method-rules.js";
 
 export const PYPI_INDEX = "https://pypi.org/simple";
@@ -157,4 +157,49 @@ export class PackageNet {
     this.cache.set(key, { at: this.now(), report });
     return report;
   }
+}
+
+/** Installs expected to take at least this long run in the background while the agent keeps working. */
+export function backgroundInstallMinutes(env: NodeJS.ProcessEnv = process.env): number {
+  const value = Number(env.PSYCLAW_BG_INSTALL_MINUTES);
+  return Number.isFinite(value) && value >= 0 && env.PSYCLAW_BG_INSTALL_MINUTES !== "" && env.PSYCLAW_BG_INSTALL_MINUTES !== undefined ? value : 1;
+}
+
+export interface BackgroundInstallResult {
+  code: number | null;
+  tail: string;
+  seconds: number;
+}
+
+/**
+ * Runs `command` in a detached-from-the-turn shell, writing output to `logPath`, and calls
+ * `onExit` with the exit code and the last lines of the log. The agent's shell call returns at once.
+ */
+export function startBackgroundInstall(
+  command: string,
+  cwd: string,
+  logPath: string,
+  onExit: (result: BackgroundInstallResult) => void,
+): void {
+  const started = Date.now();
+  mkdirSync(dirname(logPath), { recursive: true });
+  const out = openSync(logPath, "a");
+  const child = spawn("/bin/bash", ["-c", command], { cwd, stdio: ["ignore", out, out] });
+  let done = false;
+  const finish = (code: number | null) => {
+    if (done) return;
+    done = true;
+    closeSync(out);
+    let tail = "";
+    try {
+      tail = readFileSync(logPath, "utf8").trim().split("\n").slice(-6).join("\n");
+    } catch { /* log unreadable: report without it */ }
+    onExit({ code, tail, seconds: Math.round((Date.now() - started) / 1000) });
+  };
+  child.on("error", () => finish(null));
+  child.on("exit", (code) => finish(code));
+}
+
+export function shellQuote(text: string): string {
+  return `'${text.replace(/'/g, `'\\''`)}'`;
 }
