@@ -33,7 +33,7 @@ export const METHOD_SKILL_NAMES: Record<MethodTopic, string> = {
 export const METHOD_INJECT_CHAR_BUDGET = 16_000;
 
 export const RESIDENT_METHOD_RULES = [
-  "Fill in the plan's decision points and verdict rules before outcome models; log deviations.",
+  "Record each decision point and the verdict rules before outcome models; log deviations.",
   "Group differences: focal × group in one pooled model; a group asked about alone also gets its own estimate.",
   "Moderation with a grouping factor: include the three-way term.",
   "Exploratory variables: test the main effect and moderation of each focal exposure.",

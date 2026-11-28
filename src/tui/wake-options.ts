@@ -10,7 +10,7 @@ export type WakeOptionsUiResult =
 const MAX_VISIBLE = 9;
 
 /**
- * CLI renderer for psyclaw_wake_options — choice (radio) or checklist (toggle).
+ * CLI renderer for psyclaw_ask — choice (radio) or checklist (toggle).
  */
 export class WakeOptionsComponent {
   focused = false;
@@ -48,7 +48,7 @@ export class WakeOptionsComponent {
     );
     const visible = this.items.slice(start, start + MAX_VISIBLE);
     const lines = [
-      this.theme.fg("accent", this.theme.bold(truncateToWidth(`唤醒选项 · ${this.title}`, contentWidth))),
+      this.theme.fg("accent", this.theme.bold(truncateToWidth(`选择框 · ${this.title}`, contentWidth))),
       "",
     ];
     if (this.prompt) {

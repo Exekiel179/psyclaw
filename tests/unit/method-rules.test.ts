@@ -254,19 +254,19 @@ describe("resident method rules", () => {
     expect(sessionModePrompt("basic")).not.toContain("Standing method rules");
   });
 
-  it("routes forks through the plan's decision points instead of a pooled-model default", () => {
-    expect(RESIDENT_METHOD_RULES).toContain("Fill in the plan's decision points and verdict rules before outcome models");
+  it("routes forks through the decision record instead of a pooled-model default", () => {
+    expect(RESIDENT_METHOD_RULES).toContain("Record each decision point and the verdict rules before outcome models");
     expect(RESIDENT_METHOD_RULES).toContain("a group asked about alone also gets its own estimate");
     expect(RESIDENT_METHOD_RULES).not.toContain("One pooled model per outcome");
     const plan = defaultAnalysisPlan();
-    expect(plan).toContain("## Decision points");
-    expect(plan).toContain("| ID | Decision | Options | Settled by | Primary | Alternative (sensitivity) |");
-    expect(plan).toContain("A framework default does not settle an intent row.");
-    expect(plan).toContain("## Verdict rules");
+    expect(plan).toContain("## Decisions");
+    expect(plan).toContain(".psyclaw/decisions.jsonl");
+    expect(plan).toContain("a framework default does not settle it");
+    expect(plan).toContain("Alpha, tails, multiplicity and support rules are declarations");
     const unattended = unattendedAnalysisPrompt();
     expect(unattended).toContain("run the main alternative as a labelled sensitivity analysis");
     expect(unattended).toContain("Lock the verdict rules");
-    expect(sessionModePrompt("analysis")).toContain("Put each decision point settled by intent on a choice card");
+    expect(sessionModePrompt("analysis")).toContain("put each one the researcher should settle to them with psyclaw_ask");
   });
 
   it("lets an unattended run read listed skills", () => {
@@ -288,7 +288,7 @@ describe("resident method rules", () => {
   it("times costly computations: an unattended run settles them, an interactive one asks", () => {
     const unattended = unattendedAnalysisPrompt();
     expect(unattended).toContain("time a bootstrap, permutation test, simulation or repeated refit at a small size first");
-    expect(unattended).toContain("without asking, and record the timing and the choice in decisions.md");
+    expect(unattended).toContain("without asking, and record the timing and the choice with psyclaw_decide (by analyst)");
     const interactive = sessionModePrompt("analysis");
     expect(interactive).toContain("estimate the full run time");
     expect(interactive).toContain("do not decide yourself: present a choice card with the estimate");

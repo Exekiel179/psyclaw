@@ -38,7 +38,7 @@ export function formatAnalysisPlanTakeover(userText: string, methodBlock?: strin
     "Do not start academic/ARS writing. Do not invent numerical results.",
     "Default execution backend: write reproducible scripts under analysis/scripts/ using mature libraries (pandas/pingouin/statsmodels/scipy or R equivalents).",
     "Use MCP only when the user needs a special backend (SPSS/Mplus/MNE/Stata) or explicitly asks.",
-    "Per-analysis choice cards are mandatory. Soft「可以」settles only the current card.",
+    "Per-analysis choice cards (psyclaw_ask) are mandatory; code records each answer. Soft「可以」settles only the current card.",
     "Running the confirmatory scripts needs the researcher's approval of the whole plan once every choice is settled; a plain yes (「可以」「批准」) is enough (unless /plan auto).",
     "Do not auto-start /check quick or /check full — ask first.",
     "Persist structured state with /plan (new|status|confirm|review|run|defer|handoff).",
@@ -58,6 +58,6 @@ export function analysisSoftRoutePrompt(): string {
     "Optional `/plan auto` skips the plan approval but every result must disclose 未经人审批.",
     "Do not merge this with academic/ARS planning. After an accepted/completed plan (and results), update `analysis/HANDOFF.md` before writing the paper.",
     "Explicit `/skill:` or `/plan` always wins over soft routing. A request that names a loaded user skill is not taken over. Academic writing intents go to the ARS routes instead.",
-    "Never auto-initiate `/check quick` or `/check full`. Propose the block, wait for explicit user agreement, then run. Final human Panel/wake approval still gates completion.",
+    "Never auto-initiate `/check quick` or `/check full`. Propose the block, wait for explicit user agreement, then run. Final human Panel/choice-card approval still gates completion.",
   ].join("\n");
 }

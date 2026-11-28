@@ -2264,11 +2264,11 @@
   </div>
 </div>
 
-<!-- 唤醒选项弹窗 -->
+<!-- 选择框弹窗 -->
 <div id="wake-modal" class="modal-overlay hidden">
   <div class="modal-box">
     <div class="modal-head">
-      <h3 id="wake-modal-title">唤醒选项</h3>
+      <h3 id="wake-modal-title">选择框</h3>
       <button id="wake-modal-close" class="console-btn-icon" style="color:var(--text-muted)" title="取消">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
@@ -3120,7 +3120,7 @@ const PIPELINE_STAGE_FILES = {
   evidence: [".psyclaw/evidence.jsonl", ".psyclaw/claims.jsonl", "notes/literature.md", "notes/evidence_ledger.md"],
   plan: ["analysis/plans/active.json", "analysis/HANDOFF.md", "analysis/scripts/"],
   manuscript: ["paper/draft.md", "paper/manuscript.md", "outputs/figures/", "outputs/tables/"],
-  review: ["notes/review.md", "notes/decision_request.md", "notes/audit.jsonl"]
+  review: ["notes/review.md", "notes/decisions.md", "notes/audit.jsonl"]
 };
 
 document.querySelectorAll(".step-item").forEach(item => {
@@ -3139,7 +3139,7 @@ document.querySelectorAll(".step-item").forEach(item => {
   });
 });
 
-/* --- 交互对话 + SSE + 唤醒选项 --- */
+/* --- 交互对话 + SSE + 选择框 --- */
 const consoleLog = $("console-log");
 const consoleInput = $("console-input");
 const streamBubbles = new Map();
@@ -3312,7 +3312,7 @@ function connectAssistantStream() {
     try {
       const data = JSON.parse(ev.data);
       if (wakeState && wakeState.id === data.promptId) hideWakeModal();
-      appendLog("sys", `唤醒选项已关闭（${data.answer?.source || "resolved"}）`);
+      appendLog("sys", `选择框已关闭（${data.answer?.source || "resolved"}）`);
       if (data.answer?.source === "panel" || data.answer?.selectedIds?.length) {
         loadChecklist().catch(() => {});
       }
@@ -3359,7 +3359,7 @@ function showWakeModal(prompt) {
   if (wakeState.mode === "choice" && wakeState.selected.size === 0 && wakeState.options[0]) {
     wakeState.selected.add(wakeState.options[0].id);
   }
-  $("wake-modal-title").textContent = prompt.title || "唤醒选项";
+  $("wake-modal-title").textContent = prompt.title || "选择框";
   $("wake-modal-prompt").textContent = prompt.prompt || (prompt.mode === "checklist" ? "勾选需要确认的项目后提交。" : "请选择一项。");
   const list = $("wake-option-list");
   list.innerHTML = "";
@@ -3406,9 +3406,9 @@ async function submitWake(cancel = false) {
     });
     hideWakeModal();
     updateWakeChecklist(promptId, selectedIds);
-    appendLog("sys", cancel ? "已取消唤醒选项" : `已提交选择：${selectedIds.join(", ") || "（空）"}`);
+    appendLog("sys", cancel ? "已取消选择框" : `已提交选择：${selectedIds.join(", ") || "（空）"}`);
   } catch (err) {
-    appendLog("sys", `[唤醒选项] ${err.message}`);
+    appendLog("sys", `[选择框] ${err.message}`);
   }
 }
 

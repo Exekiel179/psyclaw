@@ -72,9 +72,9 @@ After the interview is complete, update the initialized project without asking f
 - `.psyclaw/project.json`: keep its schema and identity fields; update only the goal and paradigm when the confirmed specification changed them;
 - `notes/goal.md`: confirmed purpose, research question, scope, population or corpus, and exclusions;
 - `notes/research-spec.md`: the complete confirmed research specification and claims boundary;
-- `notes/decisions.md`: consequential decisions, rationale, alternatives, owner, and status;
+- decisions: record each consequential decision with `psyclaw_decide` (who settled it, and the quote or the reason). Code writes `notes/decisions.md` from that record; do not edit it by hand;
 - `notes/plan.md`: dependency-ordered tasks derived from the confirmed specification, with inputs, outputs, approvals, status, and stop conditions;
-- `notes/decision_request.md`: only unresolved substantive research trade-offs that meet the decision threshold above, or an explicit `Status: none` when there are none.
+- unresolved substantive research trade-offs that meet the decision threshold above: put each to the researcher with `psyclaw_ask`; it stays open in the decision record until answered.
 
 When no qualifying trade-off remains, set the status in `notes/research-spec.md` and `notes/plan.md` to `ready-for-run`. Do not use `awaiting-human-approval` as a routine completion state.
 

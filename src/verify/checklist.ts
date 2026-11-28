@@ -283,7 +283,7 @@ export function evaluateHumanVerifyGate(
     checklist,
     pending,
     message: [
-      `人审硬门禁（${scopeLabel}）：须先完成 AI /check quick 与/或 /check full，再由人在 Panel「核实」、唤醒选项或当前会话明确确认。`,
+      `人审硬门禁（${scopeLabel}）：须先完成 AI /check quick 与/或 /check full，再由人在 Panel「核实」、选择框或当前会话明确确认。`,
       `未过人审：${pendingText}`,
       "跳过/AI 已核不算通过。Panel 不可用时，用户可在会话中明确说「我已核验分析报告」或「我已核验论文定稿」；不会自动交接。",
     ].join("\n"),
@@ -316,7 +316,7 @@ export function formatVerifyChecklist(checklist: VerifyChecklist): string {
   }
   lines.push("过程核对：/check quick [焦点]（数据、引文真实性、格式要求；可多视角合并）");
   lines.push("实质验证：/check full [焦点]（结果是否成立、引文/方法是否合理）");
-  lines.push("人审：Panel「核实」或唤醒选项（收尾门禁自动要求；非斜杠命令）");
+  lines.push("人审：Panel「核实」或选择框（收尾门禁自动要求；非斜杠命令）");
   return lines.join("\n");
 }
 

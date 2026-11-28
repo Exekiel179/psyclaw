@@ -39,7 +39,7 @@ export * from "./integrations/contracts.js";
 export * from "./orchestration/contracts.js";
 export * from "./research/ledger.js";
 export * from "./research/decision.js";
-export * from "./research/choice.js";
+export * from "./research/decisions.js";
 export * from "./memory/store.js";
 export * from "./orchestration/scheduler.js";
 export * from "./orchestration/runner.js";

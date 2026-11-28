@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { atomicWriteFile } from "../project/jsonl.js";
 import { assertSafeProjectPath, projectPaths } from "../project/paths.js";
 import { validateAnalysisPlan, type AnalysisPlanContract } from "./hooks.js";
+import { DECISIONS_MARKDOWN_PATH, readDecisions, type Decision } from "../research/decisions.js";
 
 export const ANALYSIS_PLAN_SCHEMA = "psyclaw/analysis-plan/v1" as const;
 export const ANALYSIS_PLAN_ACTIVE = "analysis/plans/active.json" as const;
@@ -142,7 +143,8 @@ export async function writeAnalysisPlan(root: string, plan: AnalysisPlanRecord):
   const file = join(dir, `${updated.id}.json`);
   await atomicWriteFile(file, `${JSON.stringify(updated, null, 2)}\n`);
   await atomicWriteFile(join(dir, "active.json"), `${JSON.stringify({ schemaVersion: "psyclaw/analysis-plan-active/v1", planId: updated.id, updatedAt: updated.updatedAt }, null, 2)}\n`);
-  await atomicWriteFile(join(dir, `${updated.id}.md`), renderAnalysisPlanMarkdown(updated));
+  const decisions = await readDecisions(root).catch(() => [] as Decision[]);
+  await atomicWriteFile(join(dir, `${updated.id}.md`), renderAnalysisPlanMarkdown(updated, decisions));
   return updated;
 }
 
@@ -305,7 +307,13 @@ export function advanceAnalysisPlan(
   return next;
 }
 
-export function renderAnalysisPlanMarkdown(plan: AnalysisPlanRecord): string {
+/** Decisions that belong to this plan: tied to it, or raised before any plan. */
+export function planDecisions(plan: AnalysisPlanRecord, decisions: Decision[]): Decision[] {
+  return decisions.filter((d) => !d.planId || d.planId === plan.id);
+}
+
+export function renderAnalysisPlanMarkdown(plan: AnalysisPlanRecord, decisions?: Decision[]): string {
+  const mine = decisions ? planDecisions(plan, decisions) : undefined;
   const lines = [
     `# Analysis plan \`${plan.id}\``,
     "",
@@ -314,12 +322,21 @@ export function renderAnalysisPlanMarkdown(plan: AnalysisPlanRecord): string {
     `- Confirmatory: ${plan.confirmatory ? "yes" : "no (exploratory OK if disclosed)"}`,
     `- Execution: ${plan.executionBackend}${plan.mcpServer ? ` (${plan.mcpServer})` : ""}`,
     `- Approval mode: **${plan.approvalMode ?? "human"}**${(plan.approvalMode ?? "human") === "auto" ? "（结果须标注未经人审批）" : ""}`,
-    `- Ritual approval: ${plan.ritualApproval ? `yes @ ${plan.ritualApproval.at}` : `pending — type「${PLAN_RITUAL_PHRASE}」`}`,
+    `- Plan approval: ${plan.ritualApproval ? `yes @ ${plan.ritualApproval.at}` : "pending — once every decision is settled, a plain yes (「可以」) approves the plan"}`,
     `- Run preference: ${plan.runPreference}`,
     "",
-    "## Per-analysis choices",
+    "## Decisions",
     "",
-    ...(plan.analysisChoices?.length
+    ...(mine
+      ? (mine.length
+        ? [
+          ...mine.map((d) => d.status === "open"
+            ? `- ${d.id}: ${d.question}（待定）${d.options.length ? `\n  Options: ${d.options.map((o) => o.label).join(" | ")}` : ""}${d.recommendation ? `\n  Recommend: ${d.recommendation}` : ""}`
+            : `- ${d.id}: ${d.question} → **${d.choice}** (${d.by})`),
+          `- Full record: ${DECISIONS_MARKDOWN_PATH}`,
+        ]
+        : ["- (none yet — ask each analysis choice with psyclaw_ask; record settled ones with psyclaw_decide)"])
+      : plan.analysisChoices?.length
       ? plan.analysisChoices.map((choice) => {
         const picked = choice.selected ? ` → **${choice.selected}**` : "（待选）";
         return `- ${choice.id}: ${choice.question}${picked}\n  Options: ${choice.options.join(" | ")}${choice.recommendation ? `\n  Recommend: ${choice.recommendation}` : ""}`;
@@ -372,18 +389,19 @@ export function renderAnalysisPlanMarkdown(plan: AnalysisPlanRecord): string {
   return lines.join("\n");
 }
 
-export function formatAnalysisPlanStatus(plan: AnalysisPlanRecord): string {
-  const pending = (plan.analysisChoices ?? []).filter((row) => !row.selected).length;
+/** `openDecisions`: how many of this plan's decisions are still open (from the decision record). */
+export function formatAnalysisPlanStatus(plan: AnalysisPlanRecord, openDecisions?: number): string {
+  const pending = openDecisions ?? (plan.analysisChoices ?? []).filter((row) => !row.selected).length;
   const ritual = plan.ritualApproval
-    ? `仪式批准：已记录 @ ${plan.ritualApproval.at}`
+    ? `方案批准：已记录 @ ${plan.ritualApproval.at}`
     : (plan.approvalMode ?? "human") === "auto"
-      ? "仪式批准：auto（结果须标注未经人审批）"
-      : `仪式批准：待输入「${PLAN_RITUAL_PHRASE}」`;
+      ? "方案批准：auto（结果须标注未经人审批）"
+      : "方案批准：待定（决定全部定好后回「可以」即批准）";
   return [
     `分析 Plan \`${plan.id}\` · ${plan.status}/${plan.stage}`,
     `目标：${plan.goal}`,
     `主分析：${plan.confirmedMethod ?? plan.primaryAnalysis ?? "（未确认）"}`,
-    `审批：${plan.approvalMode ?? "human"}${pending > 0 ? ` · 待选分析 ${pending} 项` : ""}`,
+    `审批：${plan.approvalMode ?? "human"}${pending > 0 ? ` · 待定决定 ${pending} 项` : ""}`,
     ritual,
     `后端：${plan.executionBackend}${plan.mcpServer ? `/${plan.mcpServer}` : ""} · 执行偏好：${plan.runPreference}`,
     `文件：analysis/plans/${plan.id}.md`,

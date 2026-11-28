@@ -1,0 +1,83 @@
+import { describe, expect, it } from "vitest";
+import { mkdtemp, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import extension from "../../src/adapters/pi/extension.js";
+import { bootstrapProject } from "../../src/project/bootstrap.js";
+import { createAnalysisPlan, readActiveAnalysisPlan, writeAnalysisPlan } from "../../src/analysis/plan.js";
+import { readDecisions } from "../../src/research/decisions.js";
+
+function load() {
+  const tools = new Map<string, any>();
+  const handlers = new Map<string, (event: any, ctx: any) => Promise<any>>();
+  const api = {
+    registerCommand() {},
+    registerTool(tool: any) { tools.set(tool.name, tool); },
+    appendEntry() {},
+    on(name: string, handler: (event: any, ctx: any) => Promise<any>) { handlers.set(name, handler); },
+  } as any;
+  extension(api);
+  return { tools, handlers };
+}
+
+describe("decision tools", () => {
+  it("registers psyclaw_ask and psyclaw_decide in place of the four old tools", () => {
+    const { tools } = load();
+    expect(tools.has("psyclaw_ask")).toBe(true);
+    expect(tools.has("psyclaw_decide")).toBe(true);
+    for (const old of ["psyclaw_wake_options", "psyclaw_record_choice", "psyclaw_research_decision", "psyclaw_resolve_research_decision"]) {
+      expect(tools.has(old)).toBe(false);
+    }
+  });
+
+  it("keeps an unanswered question open, settles it from text, and gates plan approval on it", async () => {
+    const { tools, handlers } = load();
+    const root = await mkdtemp(join(tmpdir(), "psyclaw-decision-tools-"));
+    await bootstrapProject({ root, goal: "decision tools", paradigm: "survey-observational" });
+    const plan = await writeAnalysisPlan(root, { ...createAnalysisPlan({ goal: "decision tools" }), status: "awaiting-confirm" });
+    const notes: string[] = [];
+    const ctx = {
+      cwd: root,
+      hasUI: false,
+      ui: { notify(message: string) { notes.push(message); } },
+      sessionManager: { getBranch: () => [{ type: "custom", customType: "psyclaw-session-mode", data: { mode: "research" } }] },
+    };
+
+    const asked = await tools.get("psyclaw_ask").execute("t1", {
+      id: "outliers",
+      title: "极端反应时怎么处理",
+      mode: "choice",
+      options: [{ id: "trim", label: "剔除 2.5 SD 以外" }, { id: "keep", label: "全部保留" }],
+      recommendation: "剔除 2.5 SD 以外",
+      timeoutMs: 5_000,
+    }, undefined, undefined, ctx);
+    expect(asked.isError).toBe(true);
+    expect(asked.content[0].text).toContain("决定 outliers 仍待定");
+    let [decision] = await readDecisions(root);
+    expect(decision).toMatchObject({ id: "outliers", status: "open", planId: plan.id, recommendation: "剔除 2.5 SD 以外" });
+
+    const approve = await handlers.get("input")!({ text: "可以", source: "interactive" }, ctx);
+    expect(approve.action).toBe("transform");
+    expect(approve.text).toContain("outliers");
+    expect((await readActiveAnalysisPlan(root))?.status).not.toBe("running");
+
+    const decided = await tools.get("psyclaw_decide").execute("t2", {
+      id: "outliers", by: "researcher", choice: "全部保留", quote: "都留着吧",
+    }, undefined, undefined, ctx);
+    expect(decided.isError).toBeUndefined();
+    [decision] = await readDecisions(root);
+    expect(decision).toMatchObject({ status: "settled", by: "researcher", choice: "全部保留", via: "text" });
+    expect(await readFile(join(root, "notes/decisions.md"), "utf8")).toContain("全部保留");
+    expect(await readFile(join(root, `analysis/plans/${plan.id}.md`), "utf8")).toContain("## Decisions");
+
+    const listed = await tools.get("psyclaw_decide").execute("t3", { action: "list" }, undefined, undefined, ctx);
+    expect(listed.content[0].text).toContain("outliers");
+
+    const refused = await tools.get("psyclaw_decide").execute("t4", { question: "Alpha", by: "analyst", choice: ".05" }, undefined, undefined, ctx);
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0].text).toContain("reason");
+
+    await handlers.get("input")!({ text: "可以", source: "interactive" }, ctx);
+    expect((await readActiveAnalysisPlan(root))?.status).toBe("running");
+  });
+});

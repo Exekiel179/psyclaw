@@ -9,8 +9,7 @@ import { formatDataAccess, loadDataAccess, redactScriptOnlyOutput, scriptOnlyBlo
 import { Type } from "typebox";
 import { isUserSkillFile, skillCommandName, withResearchSkillNote } from "../../session/skill-reference.js";
 import { markScriptOnly, parseSecretMarks, secretNote } from "../../safety/secret-marks.js";
-import { appendApproval, approvalInputDigest, assertResearchDecision, bootstrapProject, ensureProjectBinding, hasCanonicalWorkspace, resolveResearchDecision, runInstitutionalFulltext, runLiteratureReview, runExpertReview, runAnalysisDelegation, runWritingReview, runMetaAnalysis, createStageRunner, exportAcademicDocument, recordCitationUse, runParallelLiteratureResearch, runParallelPeerReview } from "../../index.js";
-import type { ResearchDecisionImpact } from "../../research/decision.js";
+import { appendApproval, approvalInputDigest, bootstrapProject, ensureProjectBinding, hasCanonicalWorkspace, runInstitutionalFulltext, runLiteratureReview, runExpertReview, runAnalysisDelegation, runWritingReview, runMetaAnalysis, createStageRunner, exportAcademicDocument, recordCitationUse, runParallelLiteratureResearch, runParallelPeerReview } from "../../index.js";
 import { parseInitArgs } from "./init-args.js";
 import { runPlanWithPi } from "../../orchestration/pi-executor.js";
 import { formatEffects, hasElevatedEffects, normalizeEffects, toolsForEffects } from "../../orchestration/effects.js";
@@ -60,7 +59,7 @@ import {
   type WakeOptionsResult,
 } from "../../wake-options/runtime.js";
 import { panelHub } from "../../panel/hub.js";
-import { appendChoiceRecord, type ChoiceRecordSource } from "../../research/choice.js";
+import { formatDecisionsBrief, openDecisions, readDecisions, recordAsked, recordSettled } from "../../research/decisions.js";
 import type { WakeOptionsAnswer } from "../../panel/hub.js";
 import {
   enabledLocalSkillPaths,
@@ -234,14 +233,6 @@ async function notifyAfterSkillChange(
 
 const activeAgentRuns = new Set<string>();
 const CORE_SKILLS = new Set(["academic-grill", "research-intake", "evidence-capture", "citation-audit", "analysis-plan"]);
-
-function findLastMatching<T>(items: readonly T[], predicate: (item: T) => boolean): T | undefined {
-  for (let index = items.length - 1; index >= 0; index -= 1) {
-    const item = items[index];
-    if (item !== undefined && predicate(item)) return item;
-  }
-  return undefined;
-}
 
 function coreSkillPath(name: string): string {
   return join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..", "skills", "core", name, "SKILL.md");
@@ -1709,7 +1700,8 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       const plan = await readActiveAnalysisPlan(ctx.cwd);
       if (plan && (plan.status === "awaiting-confirm" || plan.status === "ready" || plan.status === "reviewing")) {
         const method = plan.confirmedMethod || plan.primaryAnalysis || plan.proposedMethods[0] || "按当前方案执行";
-        const pendingChoices = (plan.analysisChoices ?? []).filter((row) => !row.selected);
+        // Open questions come from the one decision record (psyclaw_ask / psyclaw_decide).
+        const pendingChoices = await openDecisions(ctx.cwd, plan.id);
         const ritual = isPlanRitualConfirm(trimmed) || pendingChoices.length === 0;
 
         if (!ritual) {
@@ -1719,9 +1711,9 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
             : plan;
           next = await writeAnalysisPlan(ctx.cwd, next);
           const needChoices = pendingChoices.length > 0
-            ? `仍有 ${pendingChoices.length} 项子分析待选；请先逐项确认。`
+            ? `仍有 ${pendingChoices.length} 项决定待定：${pendingChoices.map((d) => d.question).join("；")}。请先逐项确认。`
             : "方法已记下。";
-          ctx.ui.notify(`${formatAnalysisPlanStatus(next)}\n${needChoices}`, "info");
+          ctx.ui.notify(`${formatAnalysisPlanStatus(next, pendingChoices.length)}\n${needChoices}`, "info");
           return {
             action: "transform",
             text: [
@@ -1730,7 +1722,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
               `User soft-acknowledged ("${trimmed}"). Do NOT run scripts yet.`,
               `Confirmed method so far: ${next.confirmedMethod ?? method}`,
               pendingChoices.length > 0
-                ? `Pending per-analysis choices: ${pendingChoices.map((row) => row.id).join(", ")}. Present the next undecided choice card and wait.`
+                ? `Open decisions in the decision record: ${pendingChoices.map((d) => `${d.id} (${d.question})`).join(", ")}. Ask the next one with psyclaw_ask (same id) and wait; if the researcher already answered in text, record it with psyclaw_decide.`
                 : "All listed choices are decided. Ask the user to approve the whole plan (a plain yes is enough).",
               "Do not start /check quick or /check full until the user explicitly agrees to open that block.",
             ].join("\n"),
@@ -1739,7 +1731,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
 
         if (pendingChoices.length > 0) {
           ctx.ui.notify(
-            `${formatAnalysisPlanStatus(plan)}\n已收到批准，但还有 ${pendingChoices.length} 项子分析未确认，请先逐项选完。`,
+            `${formatAnalysisPlanStatus(plan, pendingChoices.length)}\n已收到批准，但还有 ${pendingChoices.length} 项决定待定，请先逐项定完。`,
             "warning",
           );
           return {
@@ -1747,8 +1739,8 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
             text: [
               "/skill:analysis-plan",
               "",
-              `User approved the plan but ${pendingChoices.length} analysis choice(s) remain undecided.`,
-              "Present the next undecided choice card and wait. Do not execute.",
+              `User approved the plan but ${pendingChoices.length} decision(s) are still open: ${pendingChoices.map((d) => `${d.id} (${d.question})`).join(", ")}.`,
+              "Ask the next one with psyclaw_ask (same id) and wait. Do not execute.",
             ].join("\n"),
           };
         }
@@ -2075,7 +2067,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
             formatVerifyChecklist(await loadVerifyChecklist(ctx.cwd)),
             "/check quick <焦点>：过程核对（数据、引文是否真实存在、格式/报告要求等）。",
             "/check full <焦点>：整体验证（分析结果是否成立、引文是否合理、方法是否合理）。",
-            "人审不经斜杠命令：收尾门禁会要求 Panel「核实」或唤醒选项。",
+            "人审不经斜杠命令：收尾门禁会要求 Panel「核实」或选择框。",
           ].join("\n"),
           "info",
         );
@@ -2091,7 +2083,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           "3) 格式与报告要求：APA/三线表/必备报告字段、清单项是否齐；",
           "4) 过程产物：脚本入口、中间文件、可复现痕迹是否齐全。",
           "执行方式：派出至少两个独立审查视角（例如：数据一致性；引文存在性；格式/报告合同），各自给出发现后再合并为一份报告；标出一致项与冲突项。",
-          "不得自称已过人审。不要在用户未明确同意前自动启动本核对。人审由系统在交接/定稿门禁自动要求，经 Panel「核实」或唤醒选项完成。",
+          "不得自称已过人审。不要在用户未明确同意前自动启动本核对。人审由系统在交接/定稿门禁自动要求，经 Panel「核实」或选择框完成。",
         ].join("\n"),
         ctx.isIdle() ? {} : { deliverAs: "followUp" },
       );
@@ -2110,7 +2102,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           [
             formatVerifyChecklist(await loadVerifyChecklist(ctx.cwd)),
             "/check full <焦点>：整体验证（分析结果是否属实/成立、引文是否合理、方法是否合理）。",
-            "人审不经斜杠命令：Panel「核实」或唤醒选项。",
+            "人审不经斜杠命令：Panel「核实」或选择框。",
           ].join("\n"),
           "info",
         );
@@ -2126,7 +2118,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           "3) 方法是否合理：设计、估计目标、检验/模型选择与研究问题是否匹配；",
           "4) 解释边界：相关≠因果、探索/确证区分、过度声称。",
           "给出可核对的判断（成立 / 存疑 / 不成立）及依据；不得自称已过人审。",
-          "人审由交接/定稿门禁自动要求，经 Panel「核实」或唤醒选项完成。",
+          "人审由交接/定稿门禁自动要求，经 Panel「核实」或选择框完成。",
         ].join("\n"),
         ctx.isIdle() ? {} : { deliverAs: "followUp" },
       );
@@ -2193,7 +2185,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           ctx.ui.notify("没有活跃分析 Plan。用 /plan <目标> 创建，或在研究模式里直接说要分析什么。", "info");
           return;
         }
-        ctx.ui.notify(`${formatAnalysisPlanStatus(plan)}\n确认与执行请用自然语言；交接用 /handoff。`, "info");
+        ctx.ui.notify(`${formatAnalysisPlanStatus(plan, (await openDecisions(ctx.cwd, plan.id)).length)}\n${formatDecisionsBrief(await readDecisions(ctx.cwd))}\n确认与执行请用自然语言；交接用 /handoff。`, "info");
       } catch (error) {
         await notifyError(ctx, error);
       }
@@ -2636,140 +2628,6 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   if (typeof pi.registerTool === "function") {
   registerAnalysisRuntimeTools(pi);
   pi.registerTool({
-    name: "psyclaw_research_decision",
-    label: "Research decision",
-    description: "Request researcher input only for an unresolved substantive research trade-off. Never use this for software, formatting, missing reporting fields, recoverable errors, evidence collection, credentials, publication, or other operational authorization.",
-    parameters: Type.Object({
-      id: Type.String({ minLength: 1 }),
-      question: Type.String({ minLength: 1 }),
-      options: Type.Array(Type.Object({
-        id: Type.String({ minLength: 1 }),
-        label: Type.String({ minLength: 1 }),
-        rationale: Type.String({ minLength: 1 }),
-        consequences: Type.Array(Type.String()),
-        evidenceRefs: Type.Array(Type.String()),
-      }), { minItems: 2 }),
-      affectedAreas: Type.Array(Type.Union([
-        Type.Literal("research-question"),
-        Type.Literal("sample-treatment"),
-        Type.Literal("operationalization"),
-        Type.Literal("estimand"),
-        Type.Literal("analysis-method"),
-        Type.Literal("interpretation"),
-      ]), { minItems: 1 }),
-      evidenceCannotResolve: Type.Boolean(),
-      evidenceReviewed: Type.Array(Type.String({ minLength: 1 }), { minItems: 1 }),
-      methodsChecked: Type.Array(Type.String({ minLength: 1 }), { minItems: 1 }),
-      unresolvedReason: Type.String({ minLength: 1 }),
-      recommendation: Type.String({ minLength: 1 }),
-    }),
-    executionMode: "sequential",
-    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-      const run = await readActiveProject(ctx.cwd);
-      if (!run) {
-        return {
-          content: [{ type: "text", text: "当前目录尚未 /init，不能进入研究决策状态。请先执行 /init。" }],
-          details: { status: "general-mode" },
-          isError: true,
-        };
-      }
-      const request = {
-        schemaVersion: "psyclaw/research-decision/v1" as const,
-        id: params.id,
-        question: params.question,
-        options: params.options,
-        affectedAreas: params.affectedAreas as ResearchDecisionImpact[],
-        evidenceCannotResolve: params.evidenceCannotResolve,
-        evidenceReviewed: params.evidenceReviewed,
-        methodsChecked: params.methodsChecked,
-        unresolvedReason: params.unresolvedReason,
-        recommendation: params.recommendation,
-      };
-      try {
-        assertResearchDecision(request);
-      } catch (error) {
-        return {
-          content: [{ type: "text", text: `该事项不符合研究取舍条件：${error instanceof Error ? error.message : String(error)}。请继续检索、计算、修复，或按单独的安全授权边界处理。` }],
-          details: { status: "not-a-research-decision", runId: run.runId },
-          isError: true,
-        };
-      }
-      const eventLog = new RunEventLog(ctx.cwd, run.runId);
-      const events = await eventLog.snapshot();
-      const resolvedIds = new Set(events
-        .filter((event) => event.type === "decision-resolved" && event.researchDecisionResolution)
-        .map((event) => event.researchDecisionResolution!.decisionId));
-      const pending = findLastMatching(events, (event) =>
-        event.type === "awaiting-human" && Boolean(event.researchDecision && !resolvedIds.has(event.researchDecision.id)));
-      if (pending?.researchDecision) {
-        return {
-          content: [{ type: "text", text: `当前已有一项待研究者取舍的问题：${pending.researchDecision.question}。请先处理该问题，不能同时创建第二项。` }],
-          details: { status: "research-decision-already-pending", runId: run.runId, decisionId: pending.researchDecision.id },
-          isError: true,
-        };
-      }
-      if (events.some((event) => event.researchDecision?.id === request.id || event.researchDecisionResolution?.decisionId === request.id)) {
-        return {
-          content: [{ type: "text", text: `研究取舍编号已使用：${request.id}` }],
-          details: { status: "duplicate-research-decision", runId: run.runId, decisionId: request.id },
-          isError: true,
-        };
-      }
-      await eventLog.append({
-        type: "awaiting-human",
-        at: new Date().toISOString(),
-        researchDecision: request,
-        message: request.question,
-      });
-      return {
-        content: [{ type: "text", text: JSON.stringify({ status: "需要研究者取舍", runId: run.runId, decision: request }, null, 2) }],
-        details: { status: "awaiting-human", runId: run.runId, decisionId: request.id },
-      };
-    },
-  });
-
-  pi.registerTool({
-    name: "psyclaw_resolve_research_decision",
-    label: "Resolve research decision",
-    description: "Record the researcher's answer to the current substantive research trade-off and resume the controlled workflow. This is not an operational approval tool.",
-    parameters: Type.Object({
-      decisionId: Type.String({ minLength: 1 }),
-      selectedOption: Type.String({ minLength: 1 }),
-      rationale: Type.String({ minLength: 1 }),
-    }),
-    executionMode: "sequential",
-    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-      const run = await readActiveProject(ctx.cwd);
-      if (!run) {
-        return { content: [{ type: "text", text: "当前目录尚未 /init，没有有效的研究项目。" }], details: { status: "general-mode" }, isError: true };
-      }
-      const eventLog = new RunEventLog(ctx.cwd, run.runId);
-      const events = await eventLog.snapshot();
-      const resolvedIds = new Set(events
-        .filter((event) => event.type === "decision-resolved" && event.researchDecisionResolution)
-        .map((event) => event.researchDecisionResolution!.decisionId));
-      const pending = findLastMatching(events, (event) =>
-        event.type === "awaiting-human" && event.researchDecision?.id === params.decisionId && !resolvedIds.has(params.decisionId));
-      if (!pending?.researchDecision) {
-        return { content: [{ type: "text", text: `未找到待处理的研究取舍：${params.decisionId}` }], details: { status: "not-found", runId: run.runId }, isError: true };
-      }
-      try {
-        const resolution = resolveResearchDecision(pending.researchDecision, {
-          selectedOption: params.selectedOption,
-          rationale: params.rationale,
-        });
-        await eventLog.append({ type: "decision-resolved", at: resolution.resolvedAt, researchDecisionResolution: resolution });
-        return {
-          content: [{ type: "text", text: JSON.stringify({ status: "executing", runId: run.runId, resolution }, null, 2) }],
-          details: { status: "executing", runId: run.runId, decisionId: resolution.decisionId },
-        };
-      } catch (error) {
-        return { content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }], details: { status: "invalid-resolution", runId: run.runId }, isError: true };
-      }
-    },
-  });
-
-  pi.registerTool({
     name: "psyclaw_mcp",
     label: "MCP tools",
     description: "List and call tools from MCP servers enabled in .psyclaw/mcp/*.json. Use action=list first, then action=call with the exact server and tool names.",
@@ -3077,40 +2935,57 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   });
 
   pi.registerTool({
-    name: "psyclaw_record_choice",
-    label: "记录选择",
-    description: "记录研究者对选项的回应。结构化唤醒选项或直接文本回应都必须记录；直接回应需保留原文并填写解析后的选项。",
+    name: "psyclaw_decide",
+    label: "记录决定",
+    description: "Record a research decision in the project's one decision record (.psyclaw/decisions.jsonl; notes/decisions.md is written from it). Use it when the researcher answered in text instead of through psyclaw_ask (by=researcher, quote their words, reuse the id psyclaw_ask gave), when the materials settle a choice (by=brief, quote them), or when you settle it by a stated convention (by=analyst, give the reason). Answers given through psyclaw_ask are recorded by code; do not record them again. Call with action=list to see every decision and which are still open.",
     parameters: Type.Object({
-      prompt: Type.String({ minLength: 1, description: "当时向研究者提出的问题或选择提示" }),
-      originalResponse: Type.String({ minLength: 1, description: "研究者的原始回应，不能改写或省略" }),
-      selectedIds: Type.Array(Type.String(), { description: "解析后的选项 ID；无法明确解析时为空" }),
-      selectedLabels: Type.Array(Type.String(), { description: "解析后的选项名称" }),
-      source: Type.Union([Type.Literal("tool"), Type.Literal("free-text")]),
-      context: Type.Optional(Type.String({ description: "选择发生时的研究或任务上下文" })),
+      action: Type.Optional(Type.Union([Type.Literal("record"), Type.Literal("list")], { description: "record (default) or list" })),
+      id: Type.Optional(Type.String({ description: "The decision id (from psyclaw_ask, or an earlier record) to settle or change" })),
+      question: Type.Optional(Type.String({ description: "What was decided; required for a new decision" })),
+      by: Type.Optional(Type.Union([Type.Literal("researcher"), Type.Literal("brief"), Type.Literal("analyst")])),
+      choice: Type.Optional(Type.String({ description: "The decision itself" })),
+      quote: Type.Optional(Type.String({ description: "by=researcher: the researcher's words, unchanged; by=brief: the words in the materials" })),
+      reason: Type.Optional(Type.String({ description: "by=analyst: the convention followed and its source" })),
+      context: Type.Optional(Type.String()),
     }),
     executionMode: "sequential",
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       try {
-        const record = await appendChoiceRecord(ctx.cwd, {
-          prompt: params.prompt,
-          originalResponse: params.originalResponse,
-          selectedIds: params.selectedIds,
-          selectedLabels: params.selectedLabels,
-          source: params.source as ChoiceRecordSource,
+        if (params.action === "list") {
+          const decisions = await readDecisions(ctx.cwd);
+          return { content: [{ type: "text", text: formatDecisionsBrief(decisions) }], details: { decisions } };
+        }
+        if (!params.by || !params.choice) throw new Error("record needs by and choice");
+        const plan = await readActiveAnalysisPlan(ctx.cwd).catch(() => null);
+        const event = await recordSettled(ctx.cwd, {
+          ...(params.id === undefined ? {} : { id: params.id }),
+          ...(params.question === undefined ? {} : { question: params.question }),
+          by: params.by,
+          choice: params.choice,
+          ...(params.quote === undefined ? {} : { quote: params.quote }),
+          ...(params.reason === undefined ? {} : { reason: params.reason }),
+          via: params.by === "researcher" ? "text" : undefined,
+          ...(plan && plan.status !== "completed" ? { planId: plan.id } : {}),
           ...(params.context === undefined ? {} : { context: params.context }),
         });
-        return { content: [{ type: "text", text: JSON.stringify(record, null, 2) }], details: record };
+        const open = await openDecisions(ctx.cwd);
+        return {
+          content: [{ type: "text", text: `已记录 ${event.id}：${event.question} → ${event.choice}${open.length ? `\n还有 ${open.length} 项待定：${open.map((d) => d.id).join("、")}` : ""}` }],
+          details: { event, open: open.map((d) => d.id) },
+        };
       } catch (error) {
-        return { content: [{ type: "text", text: `选择记录失败：${error instanceof Error ? error.message : String(error)}` }], details: { status: "failed" }, isError: true };
+        return { content: [{ type: "text", text: `决定记录失败：${error instanceof Error ? error.message : String(error)}` }], details: { status: "failed" }, isError: true };
       }
     },
   });
 
   pi.registerTool({
-    name: "psyclaw_wake_options",
-    label: "唤醒选项",
-    description: "向研究者弹出结构化选择或核对清单勾选（唤醒选项）。当用户在 Panel 中交互时优先弹窗；同时在 CLI 渲染同等选项。适用于：单选/多选决策、核对清单勾选、确认下一步。不要用自由文本「请回复选项编号」替代本工具。",
+    name: "psyclaw_ask",
+    label: "询问研究者",
+    description: "Put one question to the researcher as a choice (or a checklist) in the terminal and the Panel. Code records the question and the answer in the project's decision record, so do not record it again. If the researcher does not answer here (no terminal, cancelled, timed out), the question stays open: ask in text and record their answer with psyclaw_decide using the returned id. Give a recommendation when you have one. Do not use free text like 'reply with an option number' instead of this tool.",
     parameters: Type.Object({
+      id: Type.Optional(Type.String({ description: "Stable id for this decision; reuse it to ask about the same decision again" })),
+      recommendation: Type.Optional(Type.String({ description: "The option you recommend and why, in one line" })),
       title: Type.String({ minLength: 1, description: "弹窗标题，例如「选择下一步」或「分析前核对」" }),
       prompt: Type.Optional(Type.String({ description: "可选说明文字" })),
       mode: Type.Union([Type.Literal("choice"), Type.Literal("checklist")], {
@@ -3148,13 +3023,27 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         if (wakePrompt.mode === "checklist") {
           await createWakeVerifyChecklist(ctx.cwd, wakePrompt);
         }
+        const activePlan = await readActiveAnalysisPlan(ctx.cwd).catch(() => null);
+        const planId = activePlan && activePlan.status !== "completed" ? activePlan.id : undefined;
+        const asked = await recordAsked(ctx.cwd, {
+          ...(params.id === undefined ? {} : { id: params.id }),
+          question: [wakePrompt.title, wakePrompt.prompt].filter(Boolean).join("：") || wakePrompt.title,
+          options: wakePrompt.options.map((option) => ({
+            id: option.id,
+            label: option.label,
+            ...(option.description === undefined ? {} : { description: option.description }),
+          })),
+          ...(params.recommendation === undefined ? {} : { recommendation: params.recommendation }),
+          ...(planId ? { planId } : {}),
+        });
+        const stillOpen = `决定 ${asked.id} 仍待定：研究者没有在这里作答。请用文字问研究者，然后用 psyclaw_decide（id=${asked.id}，by=researcher，quote=研究者原话）记录。`;
         const timeoutMs = Math.max(5_000, new Date(wakePrompt.expiresAt).getTime() - Date.now());
         const panelClients = panelHub.subscriberCount();
         if (ctx.hasUI) {
           ctx.ui.notify(
             panelClients > 0
-              ? `唤醒选项已推送到 Panel（${wakePrompt.title}）；CLI 也可作答`
-              : `唤醒选项：${wakePrompt.title}（Panel 未连接时仅 CLI）`,
+              ? `问题已推送到 Panel（${wakePrompt.title}）；终端里也可以作答`
+              : `请作答：${wakePrompt.title}`,
             "info",
           );
         }
@@ -3203,13 +3092,13 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
 
         if (signal?.aborted) {
           return {
-            content: [{ type: "text", text: formatWakeResult({
+            content: [{ type: "text", text: `${formatWakeResult({
               status: "cancelled",
               source: "cancel",
               selectedIds: [],
               selectedLabels: [],
               panelClients,
-            }) }],
+            })}\n${stillOpen}` }],
             details: { status: "cancelled" },
             isError: true,
           };
@@ -3235,18 +3124,28 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
 
         if (result.status !== "answered") {
           return {
-            content: [{ type: "text", text: formatWakeResult(result) }],
-            details: result,
+            content: [{ type: "text", text: `${formatWakeResult(result)}\n${stillOpen}` }],
+            details: { ...result, decisionId: asked.id },
             isError: true,
           };
         }
+        const choice = result.selectedLabels.join("; ") || (wakePrompt.mode === "checklist" ? "（一项都没勾）" : "");
+        await recordSettled(ctx.cwd, {
+          id: asked.id,
+          by: "researcher",
+          choice: [choice, result.notes].filter(Boolean).join(" — ") || "（未选择）",
+          quote: [choice, result.notes].filter(Boolean).join(" — ") || "（未选择）",
+          selectedIds: result.selectedIds,
+          via: result.source === "panel" ? "panel" : "terminal",
+          ...(planId ? { planId } : {}),
+        });
         return {
-          content: [{ type: "text", text: formatWakeResult(result) }],
-          details: result,
+          content: [{ type: "text", text: `${formatWakeResult(result)}\n已记入决定 ${asked.id}。` }],
+          details: { ...result, decisionId: asked.id },
         };
       } catch (error) {
         return {
-          content: [{ type: "text", text: `唤醒选项失败：${error instanceof Error ? error.message : String(error)}` }],
+          content: [{ type: "text", text: `询问失败：${error instanceof Error ? error.message : String(error)}` }],
           details: { status: "failed" },
           isError: true,
         };

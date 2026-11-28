@@ -36,7 +36,7 @@ export function sessionHelpDocument(): SessionHelpDocument {
       "可选：/init 或 /init <研究目标> 搭建工作区。",
       "Shift+Tab 在基础模式和研究模式之间切换。有工作区的文件夹默认进研究模式。",
       "研究模式下直接说要分析什么：逐项确认每个子分析，全部定好后回复「可以」即批准方案并开始执行。",
-      "大段 `/check quick` / `/check full` 须人先同意再开；收尾人审仍由 Panel「核实」/唤醒选项。",
+      "大段 `/check quick` / `/check full` 须人先同意再开；收尾人审仍由 Panel「核实」/选择框。",
       "人审通过后 /handoff 写入交接；直接继续文献、初稿或 /ars review。",
     ],
     commands: [
@@ -67,7 +67,7 @@ export function sessionHelpDocument(): SessionHelpDocument {
     ],
     notes: [
       "斜杠命令只有十几个：同类功能放在一个命令下，用第一个词选子功能（如 /check quick、/ars grill、/settings pet）。",
-      "/check quick = 过程性 AI 核对；/check full = 整体性 AI 验证。人审由收尾门禁自动要求（Panel/唤醒选项）。",
+      "/check quick = 过程性 AI 核对；/check full = 整体性 AI 验证。人审由收尾门禁自动要求（Panel/选择框）。",
       "analysis / academic 收尾前须人审；/handoff 与定稿会拦。",
       "ARS / Nature / 写作与 analysis-plan、academic-grill 已随 npm 包提供。",
       "完整说明见仓库 docs/使用白皮书.md。",

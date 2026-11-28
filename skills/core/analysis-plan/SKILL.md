@@ -21,18 +21,18 @@ Use this skill only in **analysis** mode. Do not start academic/ARS writing from
    - **Status**: `confirmatory` or `exploratory`; every implied test enters the multiplicity plan.
 
    Re-read the table before writing the report and state, for each implied test, the result or why it was not run. These tests are the first candidates for the "concrete new method" option on the cards below, and the table goes into the plan you submit for approval.
-2b. **Decision points and verdict rules (required, before any outcome model)** — Fill in the two tables under "Decision points" and "Verdict rules" in `analysis/plans/plan.md`.
-   - One row per analytic fork: sample and exclusion rules, coding and scoring keys, unit of analysis, groups analysed separately or pooled, model family and estimator, random effects and covariates, missing data, alpha, multiplicity family and method, criteria for support.
-   - **Settled by**: `brief`, `data`, `convention` (almost any competent analyst would choose it), `equivalent` (the options could differ in other data but give the same result in this data), or `intent` (the brief and data leave it open and reasonable analysts differ). A standing method rule or an injected method skill is a default, not a settlement: when the brief does not settle a fork that such a rule covers, the row is `intent`. Alpha, tails, multiplicity, and support rules are declarations, not questions.
-   - Intent rows go on the choice cards below. With no one to ask (unattended), make the option closest to the brief's wording primary, run the main alternative as a labelled sensitivity analysis, and report both when their conclusions differ.
-   - Verdict rules (alpha, multiplicity family and method, what counts as support) are locked before the first outcome model. A later change is a deviation: record it with its reason in the decision log.
-3. **Per-analysis choices (required)** — Do **not** dump one mega-plan and stop. For **each** analysis you propose, present a short decision card:
+2b. **Decision points and verdict rules (required, before any outcome model)** — Every analytic fork is one decision in the project's decision record. Code writes `notes/decisions.md` and the plan's Decisions section from it; do not write decision tables by hand.
+   - One decision per analytic fork: sample and exclusion rules, coding and scoring keys, unit of analysis, groups analysed separately or pooled, model family and estimator, random effects and covariates, missing data, alpha, multiplicity family and method, criteria for support.
+   - Who settles it: the brief (`psyclaw_decide` by `brief`, with the quote), a convention almost any competent analyst would choose (`psyclaw_decide` by `analyst`, with the reason), or the researcher when the brief and data leave it open and reasonable analysts differ (`psyclaw_ask`). A standing method rule or an injected method skill is a default, not a settlement: when the brief does not settle a fork that such a rule covers, ask. Alpha, tails, multiplicity, and support rules are declarations, not questions: record them by `analyst`.
+   - With no one to ask (unattended), make the option closest to the brief's wording primary, run the main alternative as a labelled sensitivity analysis, and report both when their conclusions differ.
+   - Verdict rules are locked before the first outcome model. A later change is a deviation: record it with `psyclaw_decide` (same id) and its reason.
+3. **Per-analysis choices (required)** — Do **not** dump one mega-plan and stop. For **each** analysis you propose, put one question with `psyclaw_ask` (code records the question and the answer):
    - Question (what this analysis answers)
    - Options: **first option must be a concrete new method**; you may add alternatives; put「已经足够，先执行已选」**last**, never as the default recommendation
    - Your recommendation with rationale
-   - Wait for the user to pick (or say「可以」to accept the recommendation) before adding the next analysis
+   - Wait for the user to pick (or say「可以」to accept the recommendation) before adding the next analysis. If they answer in text, record it with `psyclaw_decide` (by `researcher`, their words as the quote, the same id)
    - Soft「可以 / 确认」only settles the current card — it does **not** authorize scripts
-4. **Overall plan approval (required unless `/plan auto`)** — After every listed choice is decided, ask the user to approve the whole plan, preferably on an approval card (approve / revise one element). Once every choice is settled, a plain yes (可以 / 批准 / ok) approves the plan; while a choice is still open, a yes settles only the current card.
+4. **Overall plan approval (required unless `/plan auto`)** — After every decision is settled (none open in the record), ask the user to approve the whole plan, preferably on an approval card (approve / revise one element). Once every choice is settled, a plain yes (可以 / 批准 / ok) approves the plan; while a choice is still open, a yes settles only the current card.
 
    When the approver can only pick from options (no free text), a two-option approve/revise card leaves you guessing what to change. Submit the plan, including the hypotheses-to-models table, as:
    - `approve` — approve the plan as written
