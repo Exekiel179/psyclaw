@@ -57,3 +57,14 @@ describe("academic soft router", () => {
     expect(academic).not.toContain("Academic soft-route");
   });
 });
+
+describe("negated asks and section drafting", () => {
+  it("does not route to a task the user rules out", async () => {
+    const { resolveAcademicSoftRoute } = await import("../../src/ars/academic-router.js");
+    const text = "请根据 results/report.md 把这项研究写成论文的方法（Methods）和结果（Results）两节，放到 paper/ 下。不需要引言和讨论，不需要做文献检索。";
+    expect(resolveAcademicSoftRoute(text)?.skill).toBe("academic-paper");
+    expect(resolveAcademicSoftRoute("帮我做一次文献检索，主题是疫苗犹豫")?.skill).toBe("deep-research");
+    expect(resolveAcademicSoftRoute("写个摘要，不用润色")?.skill).toBe("academic-paper");
+    expect(resolveAcademicSoftRoute("Write the results section; no literature search needed")?.skill).toBe("academic-paper");
+  });
+});

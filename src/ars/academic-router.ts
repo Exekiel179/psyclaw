@@ -98,7 +98,7 @@ const ROUTE_RULES: readonly RouteRule[] = [
     reason: "ARS academic-paper abstract mode",
     modeHint: "abstract",
     priority: 69,
-    pattern: /\babstract\b|写摘要|摘要撰写|structured abstract|写一个.{0,12}abstract/i,
+    pattern: /\babstract\b|写.{0,3}摘要|摘要撰写|structured abstract|写一个.{0,12}abstract/i,
   },
   {
     skill: "academic-paper",
@@ -119,7 +119,7 @@ const ROUTE_RULES: readonly RouteRule[] = [
     reason: "ARS academic-paper writing / format",
     modeHint: "writing",
     priority: 50,
-    pattern: /写论文|撰写论文|manuscript(?!\s+prose)|学术写作|format convert|排版导出|转 docx|转 pdf/i,
+    pattern: /写论文|撰写论文|写成论文|论文的?(方法|结果|讨论|引言)|(方法|结果|讨论|引言)(部分|一节|两节|章节)|methods? (and results )?sections?|results? section|write (up )?the (methods|results)|manuscript(?!\s+prose)|学术写作|format convert|排版导出|转 docx|转 pdf/i,
   },
 ];
 
@@ -163,8 +163,18 @@ function matchesFor(text: string): Array<AcademicSoftRouteMatch & { index: numbe
  * rule priority. That keeps “先 A 再 B” routing to A first while still
  * surfacing B in the ranked follow-ups.
  */
+/**
+ * The text with negated asks removed ("不需要做文献检索", "no literature search"), so a task the user
+ * rules out does not pick the route.
+ */
+export function withoutNegatedAsks(text: string): string {
+  return text
+    .replace(/(?:不需要|不用|不要|无需|不必|别|免去|跳过)(?:再)?(?:做|进行|写|加)?[^，。,.;；！!？?\n]{0,16}/g, " ")
+    .replace(/\b(?:no need to|without|don't|do not|skip|no)\b[^,.;!?\n]{0,40}/gi, " ");
+}
+
 export function rankAcademicSoftRoutes(text: string, limit: number = ACADEMIC_SOFT_ROUTE_SKILLS.length): AcademicSoftRouteMatch[] {
-  const trimmed = text.trim();
+  const trimmed = withoutNegatedAsks(text).trim();
   if (!trimmed || EXPLICIT_SKILL_OR_ARS.test(trimmed) || HARD_NEGATIVE.test(trimmed)) return [];
   const bestBySkill = new Map<AcademicSoftRouteSkill, AcademicSoftRouteMatch & { index: number }>();
   for (const hit of matchesFor(trimmed)) {
