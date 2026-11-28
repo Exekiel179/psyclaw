@@ -6,7 +6,7 @@ import { isInstructionResult, isObservationEvidence, maskedPlaceholderReason, ma
 import { outputLogFooter, persistToolOutput } from "../../analysis/output-log.js";
 import { applyShellTimeout, isShellTimeout, moveTimeoutPrefix, scriptInCommand, ShellClock } from "../../analysis/shell-timeout.js";
 import { decisionPointsNotice } from "../../analysis/decision-points.js";
-import { backgroundInstallMinutes, describeRoute, installTimeoutSeconds, PackageNet, parsePipInstall, routeCommand, shellQuote, startBackgroundInstall } from "../../analysis/package-net.js";
+import { backgroundInstallMinutes, condaChannels, condaTargets, cranProfile, cranTargets, describeRoute, fastest, installTimeoutSeconds, isRInstall, PackageNet, parsePipInstall, probeSpeeds, routeCommand, routeCondaCommand, routeRCommand, shellQuote, startBackgroundInstall, type UrlSpeed } from "../../analysis/package-net.js";
 import { registerAnalysisRuntimeTools } from "../../analysis/runtime-tools.js";
 import { PSYCLAW_BASIC_PROMPT, PSYCLAW_IDENTITY_PROMPT, PSYCLAW_VERSION, PSYCLAW_WRITING_RULES } from "../../branding.js";
 import { takeWhatsNew } from "../../updates/whats-new.js";
@@ -102,7 +102,8 @@ import {
   writeAnalysisPlan,
 } from "../../analysis/plan.js";
 import { bundledCoreSkillsDir, METHOD_TOPICS, mentionsLoadedSkill, methodTopicsIn, type MethodTopic } from "../../analysis/method-rules.js";
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { validateAnalysisPlan } from "../../analysis/hooks.js";
 import {
   composeMethodInjection,
@@ -2026,6 +2027,36 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   const packageNet = new PackageNet();
   const installNotes = new Map<string, string>();
   const installsRunning = new Map<string, string>(); // package set -> log path
+  // R (CRAN) and conda installs: same idea as pip/uv, the fastest route for this command only.
+  const speedCache = new Map<string, { at: number; best: UrlSpeed | undefined }>();
+  const bestRoute = async (key: string, targets: { route: string; base: string; url: string }[]): Promise<UrlSpeed | undefined> => {
+    const hit = speedCache.get(key);
+    if (hit && Date.now() - hit.at < 30 * 60_000) return hit.best;
+    const best = fastest(await probeSpeeds(targets).catch(() => []));
+    speedCache.set(key, { at: Date.now(), best });
+    return best;
+  };
+  async function routeOtherInstall(ctx: Pick<ExtensionCommandContext, "ui">, toolCallId: string, input: { command?: unknown }, command: string): Promise<void> {
+    if (typeof input.command !== "string") return;
+    if (isRInstall(command)) {
+      ctx.ui.notify("装包前测速：CRAN 和国内镜像…", "info");
+      const best = await bestRoute("cran", cranTargets());
+      if (!best || /cloud\.r-project\.org/.test(best.base) && !best.direct) return;
+      const profile = join(tmpdir(), `psyclaw-cran-${best.base.replace(/[^a-z0-9]+/gi, "_")}.R`);
+      writeFileSync(profile, cranProfile(best.base), "utf8");
+      input.command = routeRCommand(command, best, profile);
+      installNotes.set(toolCallId, `[psyclaw] 这次 R 装包走的是 ${best.route}（${best.base}，实测 ${best.kb_s} KB/s；只对这条命令生效，你的 .Rprofile 照常读取）。`);
+      return;
+    }
+    const channels = condaChannels(command);
+    if (channels.length) {
+      ctx.ui.notify("装包前测速：conda 频道和国内镜像…", "info");
+      const best = await bestRoute(`conda:${channels[0]}`, condaTargets(channels[0]!));
+      if (!best || /anaconda\.org/.test(best.base) && !best.direct) return;
+      input.command = /anaconda\.org/.test(best.base) ? `unset HTTPS_PROXY HTTP_PROXY https_proxy http_proxy ALL_PROXY all_proxy; ${command}` : routeCondaCommand(command, best);
+      installNotes.set(toolCallId, `[psyclaw] 这次 conda 装包走的是 ${best.route}（实测 ${best.kb_s} KB/s；只对这条命令生效，频道不变）。`);
+    }
+  }
   // Package installs: measure PyPI and mirrors once, run this command through the fastest route,
   // and ask the researcher first when it would still be slow. No global pip/uv config is written.
   async function routePackageInstall(
@@ -2112,6 +2143,8 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     if (install && commandText) {
       const routed = await routePackageInstall(ctx, event.toolCallId, event.input as { command?: unknown; timeout?: unknown }, commandText, install);
       if (routed) return routed;
+    } else if (event.toolName === "bash" && commandText) {
+      await routeOtherInstall(ctx, event.toolCallId, event.input as { command?: unknown }, commandText);
     }
     try {
       const access = await loadDataAccess(ctx.cwd);

@@ -76,3 +76,26 @@ describe("background install", () => {
     expect(shellQuote("it's")).toBe(`'it'\\''s'`);
   });
 });
+
+describe("R and conda routes", () => {
+  it("recognises R installs without their own repos and rewrites through a profile", async () => {
+    const { isRInstall, routeRCommand, cranProfile } = await import("../../src/analysis/package-net.js");
+    expect(isRInstall(`Rscript -e 'install.packages("lme4")'`)).toBe(true);
+    expect(isRInstall(`Rscript -e 'BiocManager::install("limma")'`)).toBe(true);
+    expect(isRInstall(`Rscript -e 'install.packages("lme4", repos="https://cloud.r-project.org")'`)).toBe(false);
+    expect(isRInstall("Rscript results/analysis.R")).toBe(false);
+    const route = { route: "tuna (direct)", base: "https://mirrors.tuna.tsinghua.edu.cn/CRAN", direct: true, kb_s: 2640 };
+    expect(routeRCommand(`Rscript -e 'install.packages("lme4")'`, route, "/tmp/p.R")).toBe(`unset HTTPS_PROXY HTTP_PROXY https_proxy http_proxy ALL_PROXY all_proxy; export R_PROFILE_USER=/tmp/p.R; Rscript -e 'install.packages("lme4")'`);
+    expect(cranProfile(route.base)).toContain('source("~/.Rprofile")');
+    expect(cranProfile(route.base)).toContain(`r["CRAN"] <- "${route.base}"`);
+  });
+
+  it("swaps only the named mirrored conda channels, keeping the channel", async () => {
+    const { condaChannels, routeCondaCommand } = await import("../../src/analysis/package-net.js");
+    const cmd = "conda install -y -c conda-forge mne";
+    expect(condaChannels(cmd)).toEqual(["conda-forge"]);
+    expect(condaChannels("conda install numpy")).toEqual([]);
+    expect(condaChannels("conda install --override-channels -c conda-forge mne")).toEqual([]);
+    expect(routeCondaCommand(cmd, { route: "tuna", base: "x", direct: false, kb_s: 2700 })).toBe("conda install -y -c https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/conda-forge mne");
+  });
+});

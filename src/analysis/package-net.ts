@@ -203,3 +203,98 @@ export function startBackgroundInstall(
 export function shellQuote(text: string): string {
   return `'${text.replace(/'/g, `'\\''`)}'`;
 }
+
+// --- R and conda ---------------------------------------------------------------------------
+
+export const CRAN_MIRRORS = [
+  { route: "cran", base: "https://cloud.r-project.org" },
+  { route: "tuna", base: "https://mirrors.tuna.tsinghua.edu.cn/CRAN" },
+  { route: "ustc", base: "https://mirrors.ustc.edu.cn/CRAN" },
+  { route: "aliyun", base: "https://mirrors.aliyun.com/CRAN" },
+] as const;
+const CRAN_PROBE_PATH = "/src/base/R-4/R-4.4.0.tar.gz";
+
+export const CONDA_MIRRORS: Record<string, { official: string; mirror: string }> = {
+  "conda-forge": { official: "https://conda.anaconda.org/conda-forge", mirror: "https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/conda-forge" },
+  bioconda: { official: "https://conda.anaconda.org/bioconda", mirror: "https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/bioconda" },
+};
+const CONDA_PROBE_PATH = "/noarch/repodata.json";
+
+export interface UrlSpeed {
+  route: string;
+  base: string;
+  direct: boolean;
+  kb_s: number | null;
+}
+
+/** KB/s for the first ~1 MB of each URL, through the proxy and (when one is set) directly. */
+export async function probeSpeeds(targets: readonly { route: string; base: string; url: string }[], env: NodeJS.ProcessEnv = process.env): Promise<UrlSpeed[]> {
+  const proxy = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"].some((k) => env[k]);
+  const jobs = targets.flatMap((t) => (proxy ? [false, true] : [false]).map((direct) => ({ ...t, direct })));
+  return Promise.all(jobs.map((job) => new Promise<UrlSpeed>((resolve) => {
+    const args = ["-s", "-L", "-r", "0-999999", "-o", "/dev/null", "-w", "%{speed_download} %{size_download}", "--max-time", "10", ...(job.direct ? ["--noproxy", "*"] : []), job.url];
+    execFile("curl", args, { timeout: 15_000 }, (_error, stdout) => {
+      const [speed, size] = String(stdout ?? "").trim().split(/\s+/).map(Number);
+      const ok = Number.isFinite(speed) && Number.isFinite(size) && (size ?? 0) >= 64 * 1024;
+      resolve({ route: `${job.route}${job.direct ? " (direct)" : proxy ? " (proxy)" : ""}`, base: job.base, direct: job.direct, kb_s: ok ? Math.round((speed ?? 0) / 1024) : null });
+    });
+  })));
+}
+
+export function fastest(speeds: readonly UrlSpeed[]): UrlSpeed | undefined {
+  return [...speeds].filter((s) => s.kb_s).sort((a, b) => (b.kb_s ?? 0) - (a.kb_s ?? 0))[0];
+}
+
+const R_INSTALL = /\b(?:Rscript|R)\b[^\n]*?(?:install\.packages|BiocManager::install|remotes::install_\w+|pak::pkg_install)\s*\(/;
+
+/** An R install command that does not pick its own repository. */
+export function isRInstall(command: string): boolean {
+  return R_INSTALL.test(command) && !/\brepos\s*=/.test(command) && !/R_PROFILE_USER=/.test(command);
+}
+
+/** R profile that keeps the user's own ~/.Rprofile and then points CRAN at `base`. */
+export function cranProfile(base: string): string {
+  return [
+    'if (file.exists("~/.Rprofile")) source("~/.Rprofile")',
+    `local({ r <- getOption("repos"); r["CRAN"] <- "${base}"; options(repos = r) })`,
+    "",
+  ].join("\n");
+}
+
+/** The R command run with CRAN at `route` (this command only). */
+export function routeRCommand(command: string, route: UrlSpeed, profilePath: string): string {
+  const prefix = [route.direct ? `unset ${PROXY_VARS}` : "", `export R_PROFILE_USER=${profilePath}`].filter(Boolean);
+  return `${prefix.join("; ")}; ${command}`;
+}
+
+const CONDA_INSTALL = /\b(?:conda|mamba|micromamba)\s+(?:install|create|env\s+create)\b/;
+
+/** The channels a conda install names that have a mirror (conda-forge, bioconda). */
+export function condaChannels(command: string): string[] {
+  if (!CONDA_INSTALL.test(command) || /--override-channels/.test(command)) return [];
+  const found = new Set<string>();
+  for (const m of command.matchAll(/(?:-c|--channel)[=\s]+(\S+)/g)) if (m[1] && m[1] in CONDA_MIRRORS) found.add(m[1]);
+  return [...found];
+}
+
+/** The conda command with each named mirrored channel pointed at its mirror (this command only). */
+export function routeCondaCommand(command: string, route: UrlSpeed): string {
+  let out = command;
+  for (const [name, urls] of Object.entries(CONDA_MIRRORS)) {
+    out = out.replace(new RegExp(`((?:-c|--channel)[=\\s]+)${name}(?=\\s|$)`, "g"), `$1${urls.mirror}`);
+  }
+  return route.direct ? `unset ${PROXY_VARS}; ${out}` : out;
+}
+
+export function cranTargets(): { route: string; base: string; url: string }[] {
+  return CRAN_MIRRORS.map((m) => ({ route: m.route, base: m.base, url: `${m.base}${CRAN_PROBE_PATH}` }));
+}
+
+export function condaTargets(channel: string): { route: string; base: string; url: string }[] {
+  const urls = CONDA_MIRRORS[channel];
+  if (!urls) return [];
+  return [
+    { route: "anaconda.org", base: urls.official, url: `${urls.official}${CONDA_PROBE_PATH}` },
+    { route: "tuna", base: urls.mirror, url: `${urls.mirror}${CONDA_PROBE_PATH}` },
+  ];
+}

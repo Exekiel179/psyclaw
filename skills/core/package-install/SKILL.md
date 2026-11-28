@@ -32,13 +32,4 @@ To check sizes or speeds by hand: `python3 <this skill's directory>/pkgnet.py --
 
 ## 4. R and conda
 
-- R: test the speed first, then use a mirror for that call only:
-
-  ```bash
-  curl -s -o /dev/null -r 0-999999 -w '%{speed_download}\n' --max-time 12 https://cloud.r-project.org/src/base/R-4/R-4.4.0.tar.gz
-  curl -s -o /dev/null -r 0-999999 -w '%{speed_download}\n' --max-time 12 https://mirrors.tuna.tsinghua.edu.cn/CRAN/src/base/R-4/R-4.4.0.tar.gz
-  ```
-
-  then `install.packages("pkg", repos = "https://mirrors.tuna.tsinghua.edu.cn/CRAN/")` when the mirror is faster.
-- conda: `conda install -c https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/conda-forge pkg` for that command only.
-- Ask the researcher first when the install would take more than 5 minutes.
+PsyClaw routes these too. An `install.packages()` / `BiocManager::install()` call without its own `repos=` runs with CRAN at the fastest of cloud.r-project.org and the tuna, ustc and aliyun mirrors (your ~/.Rprofile is still read). A `conda`/`mamba install` that names `-c conda-forge` or `-c bioconda` uses that channel's mirror when it is faster; the channel itself does not change. Ask the researcher first when an install would take more than 5 minutes.
