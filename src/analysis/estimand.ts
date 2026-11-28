@@ -310,7 +310,8 @@ export function renderSpec(s: Spec): string {
     lines.push(`## ${id} (${e.rq})${e.waived ? " — waived" : ""}`, "", `What is estimated: ${e.quantity}`, "", `Table shell: ${e.shell}`, "",
       `Confirmed by the researcher: ${e.confirmed_at ?? "not yet"}${stale(e) ? " — RESULT NEEDS RECOMPUTING" : ""}`, "", "| Choice | Value | Settled by |", "|---|---|---|");
     for (const n of ATTRS) {
-      const a = e.attrs[n];
+      const a = e.attrs?.[n];
+      if (!a) continue;
       const by = a.undecided ? "analyst's recommendation (the researcher chose something else twice without saying what)" : a.by === "brief" ? `brief: "${a.quote}"` : a.by === "researcher" ? (a.card ? `researcher (confirmation ${a.card})` : `researcher: "${a.quote}"`) : a.by === "analyst" ? `analyst: ${a.reason}` : "open";
       lines.push(`| ${n} | ${cell(a.value)} | ${cell(by)} |`);
     }
@@ -325,7 +326,7 @@ export function renderSpec(s: Spec): string {
 
 export const ESTIMAND_PROMPT = [
   "## PsyClaw mode: analysis (估计量说明书)",
-  "This mode organises a data analysis around one specification of estimands (analysis/spec.json, written only through psyclaw_spec).",
+  "This mode organises a data analysis around one specification of estimands (analysis/spec.json, written only through psyclaw_spec). Every analysis goes through it, whatever deliverables the request lists: analysis scripts run only after the estimands are written and confirmed, and the deliverables the request names come at the end.",
   "1. Read the request, the materials and the data. If the researcher has not said how they want each research question analysed, ask them once, in chat, for their plan, and wait for the answer.",
   "2. Write the specification with psyclaw_spec action=write: one estimand for each quantity the study reports (several per research question if needed). Each estimand has rq (the label from the brief, such as RQ2 or H1), quantity (what is estimated, in research language), shell (the table to be reported: rows, columns, what each cell holds, numbers left blank) and eight attributes: " + ATTRS.map((n) => `${n} (${ATTR_HELP[n]})`).join("; ") + ".",
   "   Each attribute says who settles it: by \"brief\" with the exact quote; by \"researcher\" with the exact quote of their words; by \"analyst\" when a standard convention settles it, with options (your choice and the alternatives) and a reason; by \"open\" when the researcher should decide, with options and the one you recommend.",

@@ -1472,6 +1472,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   const estimandRqs = (cwd: string, ctx: { sessionManager?: unknown }) => researchQuestionLabels(`${materialsText(cwd)}\n${userTexts(ctx)}`);
   const estimandReport = (cwd: string) => (existsSync(join(cwd, "results", "report.md")) ? "results/report.md" : "analysis/report.md");
   let estimandNudges = 0;
+  let estimandWorkStarted = false;
   // Skills seen in the last system prompt; psyclaw_skill finds and loads from it.
   let skillRegistry: RegisteredSkill[] = [];
   // Research stage (analyst / writer) chosen by routing; it picks the research prompt section.
@@ -1624,7 +1625,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   if (!legacyTestApi && typeof pi.on === "function") pi.on("agent_end", async (event, ctx) => {
     // Analysis mode end gate: once a specification exists, list what is missing (at most 6 times).
     try {
-      if (restoreSessionMode(ctx?.sessionManager) === "estimand" && ctx?.cwd && existsSync(join(ctx.cwd, SPEC_JSON)) && estimandNudges < 6) {
+      if (restoreSessionMode(ctx?.sessionManager) === "estimand" && ctx?.cwd && (estimandWorkStarted || existsSync(join(ctx.cwd, SPEC_JSON))) && estimandNudges < 6) {
         const left = estimandGaps(ctx.cwd, loadSpec(ctx.cwd), estimandRqs(ctx.cwd, ctx), estimandReport(ctx.cwd));
         if (left.length) {
           estimandNudges += 1;
@@ -2173,9 +2174,19 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     moveTimeoutPrefix(event.toolName, event.input);
     applyShellTimeout(event.toolName, event.input);
     const script = event.toolName === "bash" && commandText ? scriptInCommand(commandText) : undefined;
+    const currentMode = restoreSessionMode(ctx.sessionManager);
+    if (currentMode === "estimand" && ["bash", "write", "edit"].includes(event.toolName)) estimandWorkStarted = true;
     if (script) {
       const refusal = await confirmatoryRunGate(ctx, script);
       if (refusal) return { block: true, reason: refusal };
+      // Analysis mode: analysis scripts wait until at least one estimand is confirmed (exploration still runs).
+      if (currentMode === "estimand" && !/explor|eda|profile|check|inspect|codebook/i.test(script)) {
+        const spec = loadSpec(ctx.cwd);
+        const confirmed = spec ? Object.values(spec.estimands).some((e) => e.confirmed_at) : false;
+        if (!confirmed) {
+          return { block: true, reason: `[psyclaw] Analysis mode: write the estimands with psyclaw_spec action=write and confirm them with action=confirm before running analysis scripts such as ${script}. Exploration scripts (explore, eda, profile, check in the name) can run now.` };
+        }
+      }
       scriptRuns.add(event.toolCallId);
     }
     shellClock.start(event.toolName, event.toolCallId, commandText);
