@@ -48,7 +48,7 @@ describe("stats intent router", () => {
     const text = formatAnalysisPlanTakeover("跑一下回归分析");
     expect(text.startsWith("/skill:analysis-plan")).toBe(true);
     expect(text).toContain("跑一下回归分析");
-    expect(text).toContain("reproducible script");
+    expect(text).toContain("one module per step");
     expect(text).toContain("/plan");
     expect(text).toContain("a plain yes");
     expect(text).not.toContain("我已审阅并批准本方案");

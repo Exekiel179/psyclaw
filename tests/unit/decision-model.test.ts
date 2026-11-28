@@ -1,0 +1,86 @@
+import { describe, expect, it } from "vitest";
+import { createServer } from "node:http";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DecisionModel } from "../../src/router/decision-model.js";
+import { mentionsLoadedSkill } from "../../src/analysis/method-rules.js";
+import { resolveStatsIntent } from "../../src/analysis/stats-router.js";
+import { bootstrapProject } from "../../src/project/bootstrap.js";
+import { createAnalysisPlan, readActiveAnalysisPlan, writeAnalysisPlan } from "../../src/analysis/plan.js";
+
+describe("decision model client", () => {
+  it("is off unless the URL is loopback, and returns null on failure", async () => {
+    expect(new DecisionModel(undefined).enabled).toBe(false);
+    expect(new DecisionModel("http://example.com:8090").enabled).toBe(false);
+    const failing = new DecisionModel("http://127.0.0.1:8090", async () => { throw new Error("down"); });
+    expect(failing.enabled).toBe(true);
+    expect(await failing.ask("route", {}, {})).toBeNull();
+    expect(failing.log.at(-1)?.error).toBe("down");
+  });
+
+  it("applies the confidence gates", () => {
+    expect(DecisionModel.confident({ type: "choice", choice: "analysis", confidence: 0.95 })).toBe("analysis");
+    expect(DecisionModel.confident({ type: "choice", choice: "analysis", confidence: 0.7 })).toBeUndefined();
+    expect(DecisionModel.yesNo({ type: "noul", noul: 0.93 })).toBe(true);
+    expect(DecisionModel.yesNo({ type: "noul", noul: 0.05 })).toBe(false);
+    expect(DecisionModel.yesNo({ type: "noul", noul: 0.5 })).toBeUndefined();
+  });
+});
+
+describe("skill-name mentions (regex fallback)", () => {
+  it("does not treat a plain word that is also a skill name as a mention (11-28 run 72)", () => {
+    const names = ["share", "review", "goal", "mne-erp", "kami"];
+    expect(mentionsLoadedSkill("whether they would share it", names)).toBe(false);
+    expect(mentionsLoadedSkill("my goal is to test H1", names)).toBe(false);
+    expect(mentionsLoadedSkill("use the review skill", names)).toBe(true);
+    expect(mentionsLoadedSkill("/skill:share now", names)).toBe(true);
+    expect(mentionsLoadedSkill("做 mne-erp 分析", names)).toBe(true);
+    const brief = "Your job is to analyse the data and write up the results. Respondents rated whether they would share it.";
+    expect(resolveStatsIntent(brief, { userSkillNames: names })).not.toBeNull();
+  });
+});
+
+describe("extension with the decision model on", () => {
+  it("routes by the model and reads a 'yes, but' reply as a revision", async () => {
+    const replies: Record<string, unknown> = {};
+    const server = createServer((req, res) => {
+      let body = "";
+      req.on("data", (d) => { body += d; });
+      req.on("end", () => {
+        const q = Object.keys(JSON.parse(body).questions);
+        const answers = Object.fromEntries(q.map((k) => [k, replies[k]]));
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ answers }));
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+    const port = (server.address() as { port: number }).port;
+    process.env.PSYCLAW_DECIDER_URL = `http://127.0.0.1:${port}`;
+    try {
+      const { default: extension } = await import("../../src/adapters/pi/extension.js");
+      const handlers = new Map<string, (event: any, ctx: any) => Promise<any>>();
+      extension({ registerCommand() {}, registerTool() {}, appendEntry() {}, on(n: string, h: any) { if (n === "input" && handlers.has("input")) handlers.set("input2", h); else handlers.set(n, h); } } as any);
+      const root = await mkdtemp(join(tmpdir(), "psyclaw-decider-"));
+      await bootstrapProject({ root, goal: "x", paradigm: "experimental" });
+      const ctx = { cwd: root, hasUI: true, ui: { notify() {}, select: async () => undefined }, sessionManager: { getBranch: () => [{ type: "custom", customType: "psyclaw-session-mode", data: { mode: "research" } }] } };
+      const input = handlers.get("input2")!;
+
+      replies.route = { type: "choice", choice: "analysis", confidence: 0.97 };
+      replies.writing_skill = { type: "choice", choice: "academic-paper", confidence: 0.2 };
+      const routed = await input({ text: "Here are the survey files; tell me whether the treatment moved intent.", source: "interactive" }, ctx);
+      expect(routed?.text).toContain("/skill:analysis-plan");
+
+      replies.route = { type: "choice", choice: "other", confidence: 0.98 };
+      expect(await input({ text: "分析一下这个文件夹为什么这么大", source: "interactive" }, ctx)).toBeUndefined();
+
+      await writeAnalysisPlan(root, { ...createAnalysisPlan({ goal: "x" }), status: "awaiting-confirm" });
+      replies.meaning = { type: "choice", choice: "revise", confidence: 0.95 };
+      await input({ text: "可以，但把协变量去掉", source: "interactive" }, ctx);
+      expect((await readActiveAnalysisPlan(root))?.status).toBe("awaiting-confirm");
+    } finally {
+      delete process.env.PSYCLAW_DECIDER_URL;
+      server.close();
+    }
+  });
+});

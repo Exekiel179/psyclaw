@@ -41,13 +41,15 @@ Use this skill only in **analysis** mode. Do not start academic/ARS writing from
    If a revise option is chosen, apply that alternative and resubmit the same card once. Do not ask open follow-up questions about what to change.
 5. **Auto mode** — If the researcher ran `/plan auto`, proceed without ritual, but every report/script summary must state **「未经人审批」**.
 6. **Crosscheck / verify (human-gated)** — Do **not** start `/check quick` or `/check full` automatically. After scripts (or before a costly pass), ask whether to open that block; only run it after an explicit yes. Skipping must mark **「未经核对」**.
-7. **Execute: check as you go, then one script**
+7. **Execute: decoupled steps, checked as you go**
    - If the researcher named a tool ("用 MNE MCP", a package, a backend), use it.
    - If an MCP server is configured that can run this analysis (`psyclaw_mcp action=list`: e.g. MNE for EEG/MEG/fNIRS, a stats backend), use it: work in its session, which keeps data in memory between calls. Fall back to local scripts only when no configured MCP fits or it fails.
    - Without a fitting MCP, still work one step at a time and look at each result before the next step: run short exploration scripts on saved intermediate files.
    - Check each step, not only whether it ran: which criterion removed trials, whether projections are active, whether the whitened baseline is near 1 and why not, whether a peak sits where the modality predicts, whether an effect is large enough to matter.
-   - When a step works, add it to the script (`analysis/scripts/` or the path the researcher named). Each step saves its result to disk (`.fif`, `.npy`, `.csv`, `.json`) and reuses it when present, so a change to step 8 does not recompute steps 1–7.
-   - Do not debug by re-running the whole script after each fix. Run the finished script in full once to confirm it reproduces (twice at most).
+   - Keep the pipeline decoupled: one module per step (load, prepare, each analysis, figures, export) under `analysis/scripts/` (or the path the researcher named), plus a thin entrypoint that runs them in order. Do not put everything in one script.
+   - Every module runs on its own: it reads its inputs from the files the previous step saved (`.fif`, `.npy`, `.csv`, `.parquet`, `.json`) and writes its outputs to disk. No state passes in memory between modules, so a module can be run, checked and fixed by itself (for example `python analysis/scripts/s06_roi.py`).
+   - When a step has a problem, fix that module and rerun only that module (and the modules after it that read its output). Never rerun from step 1 to test a fix.
+   - Run the whole pipeline through the entrypoint once at the end to confirm it reproduces (twice at most).
 8. **Handoff** — Update `analysis/HANDOFF.md` before academic mode. Final Panel「核实」remains required for completion.
 
 ## Volume rule

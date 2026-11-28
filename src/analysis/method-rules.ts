@@ -66,16 +66,29 @@ export function methodTopicsIn(text: string): MethodTopic[] {
 }
 
 /** True when the message names a loaded skill as a whole word (not inside another word such as "semester"). */
+/**
+ * Whether the text explicitly names one of the user's skills. A plain English word that happens to
+ * be a skill name ("share", "review", "goal") is not a mention: the name must be written as a
+ * command or code (`/skill:x`, `$x`, `` `x` ``), sit next to the word skill/技能, or be a
+ * distinctive name (with a hyphen, underscore or digit, such as mne-erp).
+ */
 export function mentionsLoadedSkill(text: string, names: readonly string[]): boolean {
   const lower = text.toLocaleLowerCase();
   const wordChar = /[a-z0-9_-]/;
   return names.some((name) => {
     const token = name.trim().toLocaleLowerCase();
     if (token.length < 2) return false;
+    const distinctive = /[-_0-9]/.test(token);
     for (let at = lower.indexOf(token); at !== -1; at = lower.indexOf(token, at + 1)) {
       const before = at === 0 ? "" : lower[at - 1]!;
       const after = lower[at + token.length] ?? "";
-      if (!wordChar.test(before) && !wordChar.test(after)) return true;
+      if (wordChar.test(before) || wordChar.test(after)) continue;
+      if (distinctive) return true;
+      const left = lower.slice(Math.max(0, at - 12), at);
+      const right = lower.slice(at + token.length, at + token.length + 12);
+      if (/(?:\/skill:|\$|`)$/.test(left) || right.startsWith("`")) return true;
+      if (/(?:skill|技能)\s*[:：]?\s*$/.test(left) || /^\s*(?:skill|技能)/.test(right)) return true;
+      if (/(?:用|使用|调用|use|using|run)\s*$/.test(left)) return true;
     }
     return false;
   });

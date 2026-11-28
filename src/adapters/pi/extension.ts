@@ -1,5 +1,6 @@
 import { createEditToolDefinition, DefaultPackageManager, getAgentDir, SettingsManager, type ExtensionAPI, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { withArgRepair } from "./arg-repair.js";
+import { APPROVAL_QUESTION, ASK_RESEARCHER_QUESTION, DecisionModel, ROUTE_QUESTION, WRITING_SKILL_QUESTION } from "../../router/decision-model.js";
 import { isInstructionResult, isObservationEvidence, maskedPlaceholderReason, maskHeavyParts, maskToolObservationsStable, observationSettledLimit } from "./observation-mask.js";
 import { outputLogFooter, persistToolOutput } from "../../analysis/output-log.js";
 import { applyShellTimeout, isShellTimeout, moveTimeoutPrefix, scriptInCommand, ShellClock } from "../../analysis/shell-timeout.js";
@@ -89,6 +90,7 @@ import {
   rankAcademicSoftRoutes,
   resolveAcademicSoftRoute,
 } from "../../ars/academic-router.js";
+import type { AcademicSoftRouteSkill } from "../../ars/academic-router.js";
 import {
   advanceAnalysisPlan,
   createAnalysisPlan,
@@ -1447,6 +1449,8 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     } as Parameters<typeof register>[0]);
   }
   const runtimeMcps = new RuntimeMcpRegistry();
+  // Optional small decision model (PSYCLAW_DECIDER_URL); every use below falls back to the regex rule.
+  const decider = new DecisionModel();
   let arsModeEditor: ArsModeEditor | undefined;
   let arsUiContext: { sessionManager: Parameters<typeof isArsPiActive>[0]; isIdle: () => boolean; hasUI: boolean; ui: { setStatus: (key: string, text: string | undefined) => void } } | undefined;
   let sessionMode: PsyClawSessionMode = startingSessionMode(false);
@@ -1715,7 +1719,16 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
 
     // Plan confirmations (0.34): each card settles its own choice; once every choice is settled, a plain yes
     // (「可以」「批准」) or the old approval sentence approves the whole plan. No typed ritual is required.
-    if (mode === "research" && (isPlanRitualConfirm(trimmed) || isNaturalPlanConfirm(trimmed))) {
+    let approves = isPlanRitualConfirm(trimmed) || isNaturalPlanConfirm(trimmed);
+    if (mode === "research" && decider.enabled && trimmed.length <= 400 && !isPlanRitualConfirm(trimmed)) {
+      const pending = await readActiveAnalysisPlan(ctx.cwd).catch(() => null);
+      if (pending && ["awaiting-confirm", "ready", "reviewing", "clarifying", "drafting"].includes(pending.status)) {
+        const answers = await decider.ask("plan-approval", { reply: trimmed }, { meaning: APPROVAL_QUESTION });
+        const meaning = DecisionModel.confident(answers?.meaning);
+        if (meaning) approves = meaning === "approve";
+      }
+    }
+    if (mode === "research" && approves) {
       const plan = await readActiveAnalysisPlan(ctx.cwd);
       if (plan && (plan.status === "clarifying" || plan.status === "drafting")) {
         // A yes before the plan was submitted: nothing to approve yet.
@@ -1799,8 +1812,18 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     if (mode === "basic") return;
     // Analysis first: a data-analysis request that also asks for figures or a write-up is still an
     // analysis (resolveStatsIntent already steps aside for writing-dominant requests such as 写论文).
-    const wantsStats = Boolean(resolveStatsIntent(trimmed));
-    const wantsAcademic = !wantsStats && Boolean(resolveAcademicSoftRoute(trimmed));
+    // The decision model routes when it is on and confident; otherwise the regex rules do.
+    let routed: { route: string; skill?: AcademicSoftRouteSkill } | undefined;
+    if (decider.enabled && !/^\//.test(trimmed)) {
+      const answers = await decider.ask("route", { message: trimmed.slice(0, 6_000) }, { route: ROUTE_QUESTION, writing_skill: WRITING_SKILL_QUESTION });
+      const route = DecisionModel.confident(answers?.route);
+      if (route) {
+        const skill = DecisionModel.confident(answers?.writing_skill, 0.6) as AcademicSoftRouteSkill | undefined;
+        routed = { route, ...(skill ? { skill } : {}) };
+      }
+    }
+    const wantsStats = routed ? routed.route === "analysis" : Boolean(resolveStatsIntent(trimmed));
+    const wantsAcademic = routed ? routed.route === "writing" : !wantsStats && Boolean(resolveAcademicSoftRoute(trimmed));
     if ((wantsStats || wantsAcademic) && !(await readActiveProject(ctx.cwd))) {
       if (await hasCanonicalWorkspace(ctx.cwd)) {
         // Heal binding silently — prior /init layout already present.
@@ -1831,7 +1854,9 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     }
 
     if (wantsAcademic) {
-      const match = resolveAcademicSoftRoute(event.text);
+      const match = routed?.skill
+        ? { skill: routed.skill, reason: "decision model", priority: 0 }
+        : resolveAcademicSoftRoute(event.text) ?? (routed ? { skill: "academic-paper" as AcademicSoftRouteSkill, reason: "decision model (writing)", priority: 0 } : null);
       if (!match) return;
       const ranked = rankAcademicSoftRoutes(event.text, 3);
       return {
@@ -1842,7 +1867,9 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     {
       const userSkills = await userSkillsOutsideScriptOnly(ctx.cwd).catch(() => []);
       const userSkillNames = userSkills.map((skill) => skill.name);
-      const match = resolveStatsIntent(event.text, { userSkillNames });
+      const match = routed
+        ? (routed.route === "analysis" ? { kind: "stats-analysis" as const, reason: "decision model", topics: methodTopicsIn(event.text) } : null)
+        : resolveStatsIntent(event.text, { userSkillNames });
       const namesUserSkill = mentionsLoadedSkill(event.text, userSkillNames);
       // The task often lives in a document the message names ("Read BRIEF.md"), not in the message itself.
       const documents = namesUserSkill
@@ -3181,8 +3208,17 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           ...(params.context === undefined ? {} : { context: params.context }),
         });
         const open = await openDecisions(ctx.cwd);
+        // Only ever escalates: a decision the analyst settled that the model judges intent-dependent
+        // gets a note to ask the researcher. It never cancels a question.
+        let escalate = "";
+        if (params.by === "analyst" && decider.enabled) {
+          const answers = await decider.ask("ask-researcher", { question: event.question, choice: event.choice, reason: params.reason ?? "" }, { intent: ASK_RESEARCHER_QUESTION });
+          if (DecisionModel.yesNo(answers?.intent) === true) {
+            escalate = `\n[psyclaw] 这一项看起来取决于研究者的意图，不是惯例：请用 psyclaw_ask 问研究者（id ${event.id}），给出你的推荐。`;
+          }
+        }
         return {
-          content: [{ type: "text", text: `已记录 ${event.id}：${event.question} → ${event.choice}${open.length ? `\n还有 ${open.length} 项待定：${open.map((d) => d.id).join("、")}` : ""}` }],
+          content: [{ type: "text", text: `已记录 ${event.id}：${event.question} → ${event.choice}${open.length ? `\n还有 ${open.length} 项待定：${open.map((d) => d.id).join("、")}` : ""}${escalate}` }],
           details: { event, open: open.map((d) => d.id) },
         };
       } catch (error) {
