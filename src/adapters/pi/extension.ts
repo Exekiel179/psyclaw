@@ -7,6 +7,7 @@ import { PSYCLAW_VERSION } from "../../branding.js";
 import { takeWhatsNew } from "../../updates/whats-new.js";
 import { formatDataAccess, loadDataAccess, redactScriptOnlyOutput, scriptOnlyBlock, setDataAccess, type DataAccessLevel } from "../../safety/data-access.js";
 import { Type } from "typebox";
+import { isUserSkillFile, skillCommandName, withResearchSkillNote } from "../../session/skill-reference.js";
 import { appendApproval, approvalInputDigest, assertResearchDecision, bootstrapProject, ensureProjectBinding, hasCanonicalWorkspace, resolveResearchDecision, runInstitutionalFulltext, runLiteratureReview, runExpertReview, runAnalysisDelegation, runWritingReview, runMetaAnalysis, createStageRunner, exportAcademicDocument, recordCitationUse, runParallelLiteratureResearch, runParallelPeerReview } from "../../index.js";
 import type { ResearchDecisionImpact } from "../../research/decision.js";
 import { parseInitArgs } from "./init-args.js";
@@ -1658,6 +1659,12 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
 
     const mode = arsModeEditor?.getMode() ?? restoreSessionMode(ctx.sessionManager);
     const trimmed = event.text.trim();
+    // Research mode: a user-installed skill opened with /skill:<name> is reference material (skill-reference.ts).
+    const named = mode === "research" ? skillCommandName(trimmed) : undefined;
+    if (named) {
+      const local = await enabledLocalSkillPaths(ctx.cwd, { excludedNames: coreSkillNames() }).catch(() => undefined);
+      if (local?.loaded.some((skill) => skill.name === named)) return { action: "transform", text: withResearchSkillNote(event.text) };
+    }
     // A direct user statement is a valid human-review route when Panel is unavailable.
     // Do not infer approval from assistant output, quoted text, or a question about verification.
     if (/^我(?:已核验|已核实|已审阅并确认|核验了)(?:分析报告|论文定稿)?[。！!]?$/u.test(trimmed)) {
@@ -1935,6 +1942,19 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
             content[index] = { ...part, text: `${part.text}\n${footer}` };
             changed = true;
             break;
+          }
+        }
+      }
+      // Research mode: reading a user-installed skill's SKILL.md gets the reference-material note.
+      if (sessionMode === "research" && event.toolName === "read" && !event.isError) {
+        const path = String((event.input as { path?: unknown } | undefined)?.path ?? "");
+        if (/SKILL\.md$/i.test(path)) {
+          const local = await enabledLocalSkillPaths(ctx.cwd, { excludedNames: coreSkillNames() }).catch(() => undefined);
+          const at = content.map((part) => part.type).lastIndexOf("text");
+          const part = content[at];
+          if (local && isUserSkillFile(ctx.cwd, path, local.paths) && part?.type === "text") {
+            content[at] = { ...part, text: withResearchSkillNote(part.text) };
+            changed = true;
           }
         }
       }

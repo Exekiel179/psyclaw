@@ -50,7 +50,6 @@ export * from "./panel/projection.js";
 export * from "./panel/server.js";
 export * from "./skills/contracts.js";
 export * from "./skills/preflight.js";
-export * from "./skills/registry.js";
 export * from "./skills/recommended.js";
 export * from "./skills/biosignal-pack.js";
 export * from "./skills/user-skills.js";
