@@ -51,3 +51,13 @@ describe("analysis (estimand) specification", () => {
     expect(gaps(root, s, ["RQ2"], "analysis/report.md")).toEqual([]);
   });
 });
+
+describe("report check", () => {
+  it("accepts a tiny p value reported as < .001", async () => {
+    const { inReport, reportNumbers } = await import("../../src/analysis/estimand.js");
+    const text = "The difference was -0.169 (95% CI -0.205 to -0.133), p < .001.";
+    expect(inReport("9.398816444707764e-9", reportNumbers(text), text)).toBe(true);
+    expect(inReport("0.0004", reportNumbers("p = .02"), "p = .02")).toBe(false);
+    expect(inReport("-0.1692044", reportNumbers(text), text)).toBe(true);
+  });
+});

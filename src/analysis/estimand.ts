@@ -246,8 +246,12 @@ export function reportNumbers(text: string): { v: number; d: number }[] {
 }
 
 /** Whether a recorded value appears in the text, rounded to the text's decimals; sign ignored. */
-export function inReport(value: string, nums: { v: number; d: number }[]): boolean {
-  const m = String(value).match(NUM);
+export function inReport(value: string, nums: { v: number; d: number }[], text = ""): boolean {
+  const raw = String(value).trim();
+  const full = Number(raw.replace(/[−–]/g, "-"));
+  // A tiny p value is reported as "< .001" (or < 0.001 / < .0001).
+  if (Number.isFinite(full) && Math.abs(full) > 0 && Math.abs(full) < 0.001 && /<\s*0?\.0{2,3}1\b/.test(text)) return true;
+  const m = raw.match(NUM);
   if (!m) return true;
   const v = Math.abs(toNum(m[0]));
   return nums.some((n) => Math.abs(Math.abs(n.v) - Number(v.toFixed(n.d))) < 1e-9);
@@ -255,6 +259,7 @@ export function inReport(value: string, nums: { v: number; d: number }[]): boole
 
 export function numbersIn(v: unknown): string[] {
   if (typeof v === "number") return Number.isFinite(v) ? [String(v)] : [];
+  if (typeof v === "string" && /^[-−–]?\d*\.?\d+e[-+]?\d+$/i.test(v.trim())) return [v.trim()];
   if (typeof v === "string") return [...v.matchAll(NUM)].map((m) => m[0]);
   if (Array.isArray(v)) return v.flatMap(numbersIn);
   if (v && typeof v === "object") return Object.values(v).flatMap(numbersIn);
@@ -294,9 +299,10 @@ export function gaps(cwd: string, s: Spec | undefined, rqs: string[], reportPath
   const rep = join(cwd, reportPath);
   if (!existsSync(rep)) out.push(`Write ${reportPath} with every recorded number.`);
   else {
-    const nums = reportNumbers(readFileSync(rep, "utf8"));
+    const reportText = readFileSync(rep, "utf8");
+    const nums = reportNumbers(reportText);
     const absent = Object.entries(s.estimands).filter(([, e]) => e.result && !e.waived)
-      .flatMap(([id, e]) => numbersIn(e.result!.values).filter((v) => !inReport(v, nums)).map((v) => `${id} ${v}`));
+      .flatMap(([id, e]) => numbersIn(e.result!.values).filter((v) => !inReport(v, nums, reportText)).map((v) => `${id} ${v}`));
     if (absent.length) out.push(`${reportPath} lacks these recorded numbers: ${absent.slice(0, 12).join(", ")}${absent.length > 12 ? ", ..." : ""}.`);
   }
   return out;
@@ -329,7 +335,7 @@ export const ESTIMAND_PROMPT = [
   "This mode organises a data analysis around one specification of estimands (analysis/spec.json, written only through psyclaw_spec). Every analysis goes through it, whatever deliverables the request lists: analysis scripts run only after the estimands are written and confirmed, and the deliverables the request names come at the end.",
   "1. Read the request, the materials and the data. If the researcher has not said how they want each research question analysed, ask them once, in chat, for their plan, and wait for the answer.",
   "2. Write the specification with psyclaw_spec action=write: one estimand for each quantity the study reports (several per research question if needed). Each estimand has rq (the label from the brief, such as RQ2 or H1), quantity (what is estimated, in research language), shell (the table to be reported: rows, columns, what each cell holds, numbers left blank) and eight attributes: " + ATTRS.map((n) => `${n} (${ATTR_HELP[n]})`).join("; ") + ".",
-  "   Each attribute says who settles it: by \"brief\" with the exact quote; by \"researcher\" with the exact quote of their words; by \"analyst\" when a standard convention settles it, with options (your choice and the alternatives) and a reason; by \"open\" when the researcher should decide, with options and the one you recommend.",
+  "   Use by \"brief\" for every attribute the brief or materials state (population, contrast, outcome wording, planned tests), with the exact quote; ask only about what they leave open. Each attribute says who settles it: by \"brief\" with the exact quote; by \"researcher\" with the exact quote of their words; by \"analyst\" when a standard convention settles it, with options (your choice and the alternatives) and a reason; by \"open\" when the researcher should decide, with options and the one you recommend.",
   "   List separately the analysis choices that the researcher should decide, and give the options for each. Options must be real alternatives used in the field for this kind of data, not variations of the same choice.",
   "   Report everything a reader could want: put in the shell every level of detail commonly reported for this kind of data. Reporting more needs no one's approval.",
   "3. Confirm each estimand with psyclaw_spec action=confirm, one at a time. Code shows the researcher every choice not fixed by the brief or their own words, with your recommendation, and writes their answers into the specification.",
