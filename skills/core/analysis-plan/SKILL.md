@@ -11,6 +11,7 @@ Use this skill only in **analysis** mode. Do not start academic/ARS writing from
 ## Stages
 
 1. **Clarify + light EDA** — Inspect `data/clean` once; write a compact profile. Ask only high-value clarifying questions.
+   - No clear research question (no stated question, hypothesis, outcome or comparison)? Do not build a plan yet. Ask with `psyclaw_ask`: brainstorm 2-4 answerable questions from the data (recommended when there is none yet), grill a rough idea one point at a time, or a short exploratory profile only. For the first two, load `academic-grill` with `psyclaw_skill` and follow it; come back to stage 2 once a question is chosen.
 2. **From hypotheses to models (required table)** — Before the cards, fill in the table under "Hypotheses to models" in `analysis/plans/plan.md` (the workspace template already has its header; keep the columns), one row per hypothesis and one per exploratory variable:
 
    | ID | Scope as worded | Outcome | Focal term | Implied tests | Status |

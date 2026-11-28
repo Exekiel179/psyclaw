@@ -90,7 +90,7 @@ export function sessionModePrompt(mode: PsyClawSessionMode, stage?: ResearchStag
     "## PsyClaw mode: research",
     "PsyClaw's research architecture: conversation, data analysis and academic work in one place. Read the request and follow the matching workflow below; do not ask the user to switch modes for analysis or writing.",
     "Skills and MCP servers are available. In research mode a skill is reference material: use its methods and knowledge, but the workflow here (choice cards, plan approval, verify gates) and the researcher's decisions take precedence over any process the skill describes.",
-    "If the request is vague without a clear research question, you may suggest /ars grill; if the user seems short on ideas, /ars brainstorm.",
+    "If a request to analyse data or write a paper has no clear research question (no stated question, hypothesis, outcome or comparison), do not plan or analyse yet. Ask with psyclaw_ask how to start: brainstorm 2-4 answerable questions from the data (recommended when they have no question yet), grill their rough idea one point at a time, or a short exploratory profile only. For brainstorm or grill, load academic-grill with psyclaw_skill and follow it. /ars brainstorm and /ars grill start the same directly.",
     "",
   ];
   const analysis = [

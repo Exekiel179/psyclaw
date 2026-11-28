@@ -2210,7 +2210,8 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           ctx.ui.notify(
             [
               `已检测到既有工作区，无需重新建仓：${project.id}`,
-              "规范目录与 psyclaw.md 已存在；跨会话可直接继续 analysis / academic。",
+              "规范目录与 psyclaw.md 已存在；跨会话可直接继续分析或写作。",
+              "还没想好研究问题？/ars brainstorm 一起想问题；/ars grill 把想法逐条问清楚。",
               "当前为研究模式；Shift+Tab 切换基础模式 / 研究模式。输入 /help 查看速览。",
             ].join("\n"),
             "info",
@@ -2223,6 +2224,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
             "已创建 data/raw|clean|secret、analysis/、literature/、paper/、psyclaw.md、.psyclaw/",
             "data/secret 默认 script-only：模型不能直接读内容，分析脚本可以打开。/secret 可改级别或指定其他文件。",
             "研究模式：分析、写作、审稿都在同一个对话里，按你说的事走对应流程。",
+            "还没想好研究问题？/ars brainstorm 从数据里一起想几个可做的问题；/ars grill 把一个初步想法逐条问清楚。直接说“想用这份数据写文章”也会先走这一步。",
             "Shift+Tab：基础模式 / 研究模式 · Thinking：Ctrl+Shift+T · /help 查看速览。",
           ].join("\n"),
           "info",
