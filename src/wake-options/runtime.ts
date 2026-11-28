@@ -123,3 +123,29 @@ export function labelsFor(prompt: WakeOptionsPrompt, ids: string[]): string[] {
   const map = new Map(prompt.options.map((item) => [item.id, item.label]));
   return ids.map((id) => map.get(id) ?? id);
 }
+
+/**
+ * Index of the option the recommendation names (by id, by label, or by its number such as
+ * "1" / "选项1" / "A"), so the cursor starts there and Enter picks the recommendation. 0 when none.
+ */
+export function recommendedOptionIndex(options: readonly { id: string; label: string }[], recommendation: string | undefined): number {
+  const rec = recommendation?.trim().toLocaleLowerCase();
+  if (!rec) return 0;
+  const byId = options.findIndex((o) => rec === o.id.toLocaleLowerCase() || rec.startsWith(`${o.id.toLocaleLowerCase()}`) && !/[a-z0-9_-]/.test(rec[o.id.length] ?? ""));
+  if (byId >= 0) return byId;
+  const byLabel = options.findIndex((o) => {
+    const label = o.label.trim().toLocaleLowerCase();
+    return label.length >= 2 && (rec.includes(label) || label.includes(rec));
+  });
+  if (byLabel >= 0) return byLabel;
+  const num = /^(?:推荐\s*[:：]?\s*)?(?:选项|option\s*)?([1-9]|[a-h])(?=$|[\s.、:：）)｜|])/i.exec(rec)?.[1];
+  if (num) {
+    const n = /\d/.test(num) ? Number(num) - 1 : num.toLocaleLowerCase().charCodeAt(0) - 97;
+    if (n >= 0 && n < options.length) return n;
+  }
+  const byLabelPrefix = options.findIndex((o) => {
+    const head = o.label.trim().toLocaleLowerCase().split(/[\s:：｜|]/)[0] ?? "";
+    return head.length >= 2 && rec.startsWith(head);
+  });
+  return byLabelPrefix >= 0 ? byLabelPrefix : 0;
+}

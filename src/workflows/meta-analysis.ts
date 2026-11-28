@@ -156,7 +156,7 @@ export interface MetaAnalysisOptions {
  */
 export async function runMetaAnalysis(root: string, options: MetaAnalysisOptions): Promise<WorkflowResult> {
   const runner = options.runner ?? createStageRunner();
-  const project = await readProject(root);
+  await readProject(root); // fails early when the project is missing
   const gates: GateResult[] = [];
 
   const studies = await runner.stage(

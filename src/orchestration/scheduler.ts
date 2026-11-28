@@ -184,37 +184,6 @@ function validateTaskDeclarations(task: TaskNode, diagnostics: PlanDiagnostic[])
   return paths;
 }
 
-function validateCrossTaskPaths(
-  tasks: readonly TaskNode[],
-  pathByTask: ReadonlyMap<string, TaskPaths>,
-  diagnostics: PlanDiagnostic[],
-): void {
-  for (let leftIndex = 0; leftIndex < tasks.length; leftIndex += 1) {
-    const leftTask = tasks[leftIndex];
-    if (!leftTask) continue;
-    const leftPaths = pathByTask.get(leftTask.id);
-    if (!leftPaths) continue;
-    for (const rightTask of tasks.slice(leftIndex + 1)) {
-      const rightPaths = pathByTask.get(rightTask.id);
-      if (!rightPaths) continue;
-      let reported = false;
-      for (const left of leftPaths.all) {
-        for (const right of rightPaths.all) {
-          if (!pathsOverlap(left.normalized, right.normalized)) continue;
-          addDiagnostic(diagnostics, {
-            taskId: leftTask.id,
-            severity: "block",
-            reason: `task path conflict with ${rightTask.id}: ${left.kind} ${left.raw} overlaps ${right.kind} ${right.raw}`,
-          });
-          reported = true;
-          break;
-        }
-        if (reported) break;
-      }
-    }
-  }
-}
-
 export function validatePlan(plan: Plan): PlanDiagnostic[] {
   const diagnostics: PlanDiagnostic[] = [];
   if (typeof plan !== "object" || plan === null) {

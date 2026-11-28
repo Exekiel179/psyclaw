@@ -27,7 +27,6 @@ import { isSkillRuntimeArtifactDir, shouldSkipSkillInstallAsset } from "./instal
 
 const execFileAsync = promisify(execFile);
 const INSTALL_MANIFEST = "psyclaw-install.json";
-const SHA256_RE = /^[a-f0-9]{40}$/i;
 const CONTENT_SHA256_RE = /^[a-f0-9]{64}$/i;
 const CORE_SKILLS = new Set([
   "academic-grill",

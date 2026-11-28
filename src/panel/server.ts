@@ -2138,7 +2138,7 @@ export function createPanelServer(root: string, options: PanelServerOptions = {}
           : (modelId ? [{ id: modelId, name: modelId }] : (preset?.models ?? []));
         const apiKey = typeof body.apiKey === "string" ? body.apiKey : undefined;
         if (!id || !name || !baseUrl || models.length === 0) throw new Error("id, name, baseUrl and at least one model are required");
-        const result = await saveProviderConfig({
+        await saveProviderConfig({
           id,
           name,
           baseUrl,

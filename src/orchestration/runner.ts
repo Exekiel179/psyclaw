@@ -550,10 +550,6 @@ export class BoundedOrchestrator {
     return new Set<Effect>(effective);
   }
 
-  private taskAllowsWrite(task: TaskNode): boolean {
-    return this.allowedEffects(task).has("write");
-  }
-
   private taskIsReadOnly(task: TaskNode): boolean {
     return [...this.allowedEffects(task)].every((effect) => effect === "read");
   }

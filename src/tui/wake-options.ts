@@ -29,12 +29,15 @@ export class WakeOptionsComponent {
     private readonly theme: Theme,
     private readonly keybindings: KeybindingsManager,
     private readonly done: (result: WakeOptionsUiResult) => void,
+    initialIndex = 0,
   ) {
+    if (initialIndex > 0 && initialIndex < this.items.length) this.selectedIndex = initialIndex;
     for (const item of items) {
       if (item.checked) this.checked.add(item.id);
     }
-    if (mode === "choice" && this.checked.size === 0 && items[0]) {
-      this.checked.add(items[0].id);
+    const start = items[this.selectedIndex] ?? items[0];
+    if (mode === "choice" && this.checked.size === 0 && start) {
+      this.checked.add(start.id);
     }
   }
 

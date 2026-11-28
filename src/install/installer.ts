@@ -319,11 +319,6 @@ async function releaseLedger(ledger: InstallLedger | undefined, key: string): Pr
   if (ledger?.release !== undefined) await ledger.release(key).catch(() => undefined);
 }
 
-async function recordLedger(ledger: InstallLedger | undefined, key: string): Promise<void> {
-  await ledger?.record(key);
-  if (ledger !== undefined && ledger.reserve === undefined) fallbackReservations.get(ledger)?.delete(key);
-}
-
 function protectedPath(path: string): boolean {
   const pieces = path.replaceAll("\\", "/").split("/").filter(Boolean).map((part) => part.toLowerCase());
   const normalized = pieces.join("/");

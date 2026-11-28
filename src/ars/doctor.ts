@@ -37,7 +37,6 @@ export async function buildArsDoctorReport(input: ArsDoctorInput): Promise<strin
   const hasMultiAgentTool = [...tools].some((name) =>
     name.includes("ars_multi_agent") || name.includes("multi_agent") || name.includes("multi-agent"));
   const hasAgentsCommand = commands.has("agents") || commands.has("create-subagent");
-  const hasAnalysisHooks = true; // PsyClaw ships declarative analysis hooks + /create hook
   const hasToolCallGate = input.projectActive === true;
 
   const pythonInvocation = await resolvePython();

@@ -48,6 +48,7 @@ import {
   labelsFor,
   waitForPanelWakeAnswer,
   type WakeOptionsResult,
+  recommendedOptionIndex,
 } from "../../wake-options/runtime.js";
 import { panelHub } from "../../panel/hub.js";
 import { formatMcpListing, unwrapMcpResult } from "../../integrations/mcp-format.js";
@@ -3398,6 +3399,8 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
             theme,
             keybindings,
             done,
+            // Start on the recommended option, so Enter takes the recommendation.
+            recommendedOptionIndex(wakePrompt.options, params.recommendation),
           ), { overlay: true });
           if (!uiResult || (uiResult as { type?: string }).type === "cancel") {
             return { promptId: wakePrompt.id, selectedIds: [], source: "cancel", raced: "cli" };
