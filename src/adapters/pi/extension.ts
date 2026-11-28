@@ -3534,15 +3534,22 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       try {
         // An approval card is one decision: approve, or revise one element. Never a checklist.
         const approveOption = params.options.find((option) => /^approve$/i.test(option.id) || /^(批准|approve)\b/i.test(option.label));
+        // A single choice always ends with "write my own": the researcher's plan may not be among the options.
+        const mode = approveOption ? "choice" : params.mode;
+        const OWN = "__own";
+        const withOwn = mode === "choice" && !params.options.some((option) => option.id === OWN);
         const wakePrompt = buildWakePrompt({
           title: params.title,
-          mode: approveOption ? "choice" : params.mode,
-          options: params.options.map((option) => ({
-            id: option.id,
-            label: option.label,
-            ...(option.description === undefined ? {} : { description: option.description }),
-            ...(option.checked === undefined ? {} : { checked: option.checked }),
-          })),
+          mode,
+          options: [
+            ...params.options.map((option) => ({
+              id: option.id,
+              label: option.label,
+              ...(option.description === undefined ? {} : { description: option.description }),
+              ...(option.checked === undefined ? {} : { checked: option.checked }),
+            })),
+            ...(withOwn ? [{ id: OWN, label: "别的做法（我来写）" }] : []),
+          ],
           // Show the recommendation in the box itself (the record keeps it as a separate field).
           ...(params.prompt === undefined && params.recommendation === undefined ? {} : {
             prompt: [params.prompt, params.recommendation ? `推荐：${params.recommendation}` : undefined].filter(Boolean).join("\n"),
@@ -3659,6 +3666,22 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         if (result.status !== "answered") {
           return {
             content: [{ type: "text", text: `${formatWakeResult(result)}\n${stillOpen}` }],
+            details: { ...result, decisionId: asked.id },
+            isError: true,
+          };
+        }
+        // "Write my own": ask for the researcher's words and record them as their answer.
+        if (result.selectedIds.includes(OWN)) {
+          const own = ctx.hasUI ? (await ctx.ui.input(`${wakePrompt.title}：写明你要的做法`, "", { timeout: 300_000 }))?.trim() : "";
+          if (own) {
+            await recordSettled(ctx.cwd, { id: asked.id, by: "researcher", choice: own, quote: own, via: "terminal", ...(planId ? { planId } : {}) });
+            return {
+              content: [{ type: "text", text: `研究者没有选列出的选项，写的是：「${own}」\n已记入决定 ${asked.id}。照研究者的原话做；原话没说清的地方再问。` }],
+              details: { ...result, decisionId: asked.id, own },
+            };
+          }
+          return {
+            content: [{ type: "text", text: `研究者选了"别的做法"但没有写内容。决定 ${asked.id} 仍待定：用文字问研究者想怎么做，再用 psyclaw_decide（by=researcher）记录。` }],
             details: { ...result, decisionId: asked.id },
             isError: true,
           };

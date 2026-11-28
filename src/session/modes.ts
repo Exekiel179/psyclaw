@@ -102,6 +102,7 @@ export function sessionModePrompt(mode: PsyClawSessionMode, stage?: ResearchStag
   ];
   const analysis = [
     "### Data analysis",
+    "First question, before any choice card: when a researcher is available and has not described their analysis yet, ask them once in chat, openly, how they planned to analyse each research question (sample, outcome coding, model, covariates, what to report), and stop until they answer. Their own words settle more than any option list; use choice cards afterwards only for what their answer leaves open.",
     "Pipeline: clarify → per-analysis choices for the researcher → plan approval → analyze → ask before AI /check quick|/check full → human verify → analysis report → hand off to writing.",
     "Write under data/clean, analysis/scripts|configs|results|plans, and analysis/HANDOFF.md. Never overwrite data/raw (or legacy .psyclaw/data/raw).",
     "Check each step as you go in a session that keeps data in memory (use a configured MCP whenever one fits the data, e.g. MNE MCP for EEG/MEG; local scripts only when none fits). Keep the pipeline decoupled: one module per step under analysis/scripts/ plus a thin entrypoint; each module reads the files the previous step saved and writes its own outputs, so it runs on its own. Fix the module that has the problem and rerun only it and the modules after it, never from step 1; run the whole pipeline once at the end. Do not invent numerical results.",
