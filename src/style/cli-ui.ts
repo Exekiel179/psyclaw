@@ -70,6 +70,7 @@ export function formatCliUsage(): string {
     "",
     cmd("/init", "[goal]", c.white("初始化研究项目工作区")),
     cmd("/plan", "[goal]", c.white("查看或新建分析方案（自然语言确认）")),
+    cmd("/secret", "[file|off file]", c.white("数据文件只许脚本读；消息里写 @文件:s 也可以")),
     cmd("/handoff", "", c.white("人审通过后写入分析交接")),
     cmd("/crosscheck", "[focus]", c.white("过程性 AI 核对：数据/引文真实性/格式")),
     cmd("/verify", "[focus]", c.white("整体性 AI 验证：结果成立性、引文与方法")),

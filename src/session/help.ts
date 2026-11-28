@@ -41,6 +41,7 @@ export function sessionHelpDocument(): SessionHelpDocument {
     ],
     commands: [
       { group: "研究", cmd: "/init [目标]", blurb: "初始化项目；尾随文本为研究目标" },
+      { group: "研究", cmd: "/secret [文件]", blurb: "数据文件只许脚本读（模型读不到内容）；消息里写 @文件:s 同样有效，输入框里会换成红色" },
       { group: "研究", cmd: "/plan [目标]", blurb: "查看或新建分析方案；子项确认 + 仪式批准句" },
       { group: "研究", cmd: "/handoff", blurb: "人审通过后写入 analysis/HANDOFF.md" },
       { group: "研究", cmd: "/crosscheck [焦点]", blurb: "过程性 AI 核对：数据/引文真实性/格式" },

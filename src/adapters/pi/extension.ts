@@ -8,6 +8,7 @@ import { takeWhatsNew } from "../../updates/whats-new.js";
 import { formatDataAccess, loadDataAccess, redactScriptOnlyOutput, scriptOnlyBlock, setDataAccess, type DataAccessLevel } from "../../safety/data-access.js";
 import { Type } from "typebox";
 import { isUserSkillFile, skillCommandName, withResearchSkillNote } from "../../session/skill-reference.js";
+import { markScriptOnly, parseSecretMarks, secretNote } from "../../safety/secret-marks.js";
 import { appendApproval, approvalInputDigest, assertResearchDecision, bootstrapProject, ensureProjectBinding, hasCanonicalWorkspace, resolveResearchDecision, runInstitutionalFulltext, runLiteratureReview, runExpertReview, runAnalysisDelegation, runWritingReview, runMetaAnalysis, createStageRunner, exportAcademicDocument, recordCitationUse, runParallelLiteratureResearch, runParallelPeerReview } from "../../index.js";
 import type { ResearchDecisionImpact } from "../../research/decision.js";
 import { parseInitArgs } from "./init-args.js";
@@ -1616,6 +1617,8 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     ctx.ui.setEditorComponent((tui, theme, keybindings) => {
       const editor = new ArsModeEditor(tui, theme, keybindings);
       arsModeEditor = editor;
+      editor.cwd = ctx.cwd;
+      void loadDataAccess(ctx.cwd).then((loaded) => { editor.secretEntries = loaded.entries; }).catch(() => undefined);
       editor.onModeChange = (mode) => {
         sessionMode = mode;
         ctx.ui.setStatus("mode", MODE_STATUS[mode]);
@@ -1634,6 +1637,22 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       ctx.ui.setStatus("ars", undefined);
       return editor;
     });
+  });
+  const refreshEditorSecrets = async (cwd: string) => {
+    if (!arsModeEditor) return;
+    try { arsModeEditor.secretEntries = (await loadDataAccess(cwd)).entries; } catch { /* keep the old list */ }
+  };
+  // `@path:s` in a message marks that file script-only before anything else sees the message (secret-marks.ts).
+  // Pi chains input handlers, so the main handler below receives the cleaned text.
+  if (!legacyTestApi && typeof pi.on === "function") pi.on("input", async (event, ctx) => {
+    if (event.source === "extension") return;
+    const marks = parseSecretMarks(event.text);
+    if (!marks.paths.length) return;
+    const result = await markScriptOnly(ctx.cwd, marks.paths);
+    if (result.marked.length) ctx.ui.notify(`已设为只许脚本读（模型不能读内容，分析脚本可以打开）：${result.marked.join("、")}`, "info");
+    for (const failed of result.failed) ctx.ui.notify(`没能标记 ${failed.path}：${failed.reason}`, "warning");
+    await refreshEditorSecrets(ctx.cwd);
+    return { action: "transform", text: result.marked.length ? `${marks.text}\n\n${secretNote(result.marked)}` : marks.text };
   });
   if (!legacyTestApi && typeof pi.on === "function") pi.on("input", async (event, ctx) => {
     if (event.source === "extension") return;
@@ -2013,6 +2032,34 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       }
     },
   });
+  pi.registerCommand("secret", {
+    description: "把数据文件设为只许脚本读（模型读不到内容，分析脚本可以打开）；也可以在消息里写 @文件:s",
+    handler: async (args, ctx) => {
+      try {
+        const parts = args.trim().split(/\s+/).filter(Boolean);
+        if (parts.length === 0) {
+          const loaded = await loadDataAccess(ctx.cwd);
+          const secret = loaded.entries.filter((entry) => entry.access === "script-only").map((entry) => entry.path);
+          ctx.ui.notify([`只许脚本读的文件：${secret.join("、") || "无"}`, "设置：/secret <文件>；取消：/secret off <文件>；消息里写 @文件:s 也可以。", loaded.warning].filter(Boolean).join("\n"), loaded.warning ? "warning" : "info");
+          return;
+        }
+        if (parts[0] === "off") {
+          const targets = parts.slice(1).map((p) => p.replace(/^@/, "").replace(/:s$/, ""));
+          if (!targets.length) { ctx.ui.notify("用法：/secret off <文件>", "error"); return; }
+          for (const target of targets) await setDataAccess(ctx.cwd, target, "full");
+          await refreshEditorSecrets(ctx.cwd);
+          ctx.ui.notify(`已取消只许脚本读：${targets.join("、")}`, "info");
+          return;
+        }
+        const result = await markScriptOnly(ctx.cwd, parts.map((p) => p.replace(/^@/, "").replace(/:s$/, "")));
+        await refreshEditorSecrets(ctx.cwd);
+        if (result.marked.length) ctx.ui.notify(`已设为只许脚本读：${result.marked.join("、")}`, "info");
+        for (const failed of result.failed) ctx.ui.notify(`没能标记 ${failed.path}：${failed.reason}`, "warning");
+      } catch (error) {
+        await notifyError(ctx, error);
+      }
+    },
+  });
   pi.registerCommand("data-access", {
     description: "查看或设置文件展示级别（full 或 script-only）",
     handler: async (args, ctx) => {
@@ -2029,6 +2076,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           return;
         }
         const entries = await setDataAccess(ctx.cwd, parts.slice(1, -1).join(" "), access);
+        await refreshEditorSecrets(ctx.cwd);
         ctx.ui.notify(formatDataAccess(entries), "info");
       } catch (error) {
         await notifyError(ctx, error);

@@ -1,4 +1,6 @@
 import { spawn } from "node:child_process";
+import { loadDataAccess } from "./safety/data-access.js";
+import { guardCliFileArgs } from "./safety/secret-marks.js";
 import { readFile } from "node:fs/promises";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { homedir } from "node:os";
@@ -223,7 +225,14 @@ export async function launchChat(options: ChatLaunchOptions = {}): Promise<numbe
   if (options.continuouslyWork === true) {
     process.stderr.write(`${c.red(continuouslyWorkWarningText())}\n\n`);
   }
-  const args = [...prepared.baseArgs, ...(options.args ?? [])];
+  // Pi inlines `@file` arguments into the first message: keep script-only files out (secret-marks.ts).
+  const guarded = await guardCliFileArgs(prepared.cwd, options.args ?? [], (await loadDataAccess(prepared.cwd)).entries);
+  if (guarded.refused.length) {
+    process.stderr.write(`${c.red(`这些文件只许脚本读，不能用 @ 直接放进对话：${guarded.refused.join("、")}。在消息里写文件路径即可，分析脚本可以打开它。`)}\n`);
+    return 2;
+  }
+  if (guarded.marked.length) process.stderr.write(`已设为只许脚本读（没有放进对话）：${guarded.marked.join("、")}\n`);
+  const args = [...prepared.baseArgs, ...guarded.args];
   return new Promise<number>((resolve, reject) => {
     const child = (options.spawnProcess ?? spawn)(process.execPath, [...prepared.nodeArgvPrefix, ...args], {
       cwd: prepared.cwd,

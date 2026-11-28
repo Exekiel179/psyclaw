@@ -1,5 +1,7 @@
 import { CustomEditor } from "@earendil-works/pi-coding-agent";
 import type { EditorOptions, EditorTheme, TUI } from "@earendil-works/pi-tui";
+import type { DataAccessEntry } from "../safety/data-access.js";
+import { paintSecretMentions } from "../safety/secret-marks.js";
 import {
   MODE_BORDER,
   MODE_STATUS,
@@ -32,6 +34,9 @@ export class ArsModeEditor extends CustomEditor {
   private mode: PsyClawSessionMode = "basic";
   private borderPaintedMode: PsyClawSessionMode = "basic";
   onModeChange?: (mode: PsyClawSessionMode) => void;
+  /** Script-only files (from .psyclaw/data-access.json); their @mentions are painted in the secret colour. */
+  secretEntries: readonly DataAccessEntry[] = [];
+  cwd: string | undefined;
   onCycleMode?: () => void;
 
   constructor(tui: TUI, theme: EditorTheme, keybindings: KeybindingsLike, options?: EditorOptions) {
@@ -78,6 +83,10 @@ export class ArsModeEditor extends CustomEditor {
     }
     super.handleInput(data);
     this.paintBorder();
+  }
+
+  override render(width: number): string[] {
+    return super.render(width).map((line) => paintSecretMentions(line, this.secretEntries, this.cwd));
   }
 
   override setText(text: string): void {

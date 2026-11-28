@@ -20,7 +20,7 @@ describe("Pi extension contract", () => {
     // research surface: /verify and /model stay reachable for the CLI/simple
     // hosts, while UI-gated research commands (agents/grill/...) are not
     // registered at all.
-    expect([...commands.keys()]).toEqual(["exit", "init", "data-access", "crosscheck", "verify", "help", "plan", "handoff", "model"]);
+    expect([...commands.keys()]).toEqual(["exit", "init", "secret", "data-access", "crosscheck", "verify", "help", "plan", "handoff", "model"]);
   });
 
   it("registers the full research command surface on a modern Pi API", () => {
@@ -31,7 +31,7 @@ describe("Pi extension contract", () => {
     } as any;
     extension(api);
     expect(commands).toEqual([
-      "exit", "init", "data-access", "crosscheck", "verify", "help", "plan", "handoff", "grill", "brainstorm", "review", "loop",
+      "exit", "init", "secret", "data-access", "crosscheck", "verify", "help", "plan", "handoff", "grill", "brainstorm", "review", "loop",
       "create-skill", "create-hook", "create-rule", "create-subagent",
       "skill", "skill-preference", "biosignal", "ars", "plugin", "mcp", "provider", "pet", "telemetry", "agents",
     ]);
