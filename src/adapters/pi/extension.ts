@@ -1,5 +1,6 @@
 import { createEditToolDefinition, DefaultPackageManager, getAgentDir, SettingsManager, type ExtensionAPI, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { withArgRepair } from "./arg-repair.js";
+import { applyAnswers, ATTR_ZH, cardItems, cardText, gaps as estimandGaps, loadSpec, MAX_CONFIRMS, materialsText, recordResult, researchQuestionLabels, saveSpec, SPEC_JSON, SPEC_MD, stale as estimandStale, writeSpec, type Answer } from "../../analysis/estimand.js";
 import { APPROVAL_QUESTION, ASK_RESEARCHER_QUESTION, DecisionModel, HAS_QUESTION_QUESTION, ROUTE_QUESTION, WRITING_SKILL_QUESTION } from "../../router/decision-model.js";
 import { lacksResearchQuestion } from "../../analysis/stats-router.js";
 import { isInstructionResult, isObservationEvidence, maskedPlaceholderReason, maskHeavyParts, maskToolObservationsStable, observationSettledLimit } from "./observation-mask.js";
@@ -1456,6 +1457,21 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   const runtimeMcps = new RuntimeMcpRegistry();
   // Optional small decision model (PSYCLAW_DECIDER_URL); every use below falls back to the regex rule.
   const decider = new DecisionModel();
+  // --- analysis (estimand) mode ------------------------------------------------------------
+  const userTexts = (ctx: { sessionManager?: unknown }): string => {
+    try {
+      const branch = (ctx.sessionManager as { getBranch?: () => unknown[] } | undefined)?.getBranch?.() ?? [];
+      return branch.map((entry) => {
+        const m = (entry as { message?: { role?: string; content?: unknown } }).message;
+        if (m?.role !== "user") return "";
+        const c = m.content;
+        return typeof c === "string" ? c : Array.isArray(c) ? c.map((x) => (x as { text?: string }).text ?? "").join("\n") : "";
+      }).join("\n");
+    } catch { return ""; }
+  };
+  const estimandRqs = (cwd: string, ctx: { sessionManager?: unknown }) => researchQuestionLabels(`${materialsText(cwd)}\n${userTexts(ctx)}`);
+  const estimandReport = (cwd: string) => (existsSync(join(cwd, "results", "report.md")) ? "results/report.md" : "analysis/report.md");
+  let estimandNudges = 0;
   // Skills seen in the last system prompt; psyclaw_skill finds and loads from it.
   let skillRegistry: RegisteredSkill[] = [];
   // Research stage (analyst / writer) chosen by routing; it picks the research prompt section.
@@ -1509,16 +1525,24 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
 
   // Tools only the research workflow uses; basic mode hides them (Pi's own tools, skills,
   // MCP and the choice box stay). Other active tools, such as ones added on the command line, are kept.
-  const RESEARCH_ONLY_TOOLS = ["psyclaw_workbench", "psyclaw_data_profile", "psyclaw_read_results", "psyclaw_recall_output", "psyclaw_plan", "psyclaw_cite", "psyclaw_ars_multi_agent", "psyclaw_ensure_pdf_engine"];
-  let researchToolsAvailable: string[] | undefined;
+  // Tools each mode leaves out. basic: only Pi's tools, skills, MCP and the choice box. research: the
+  // research workflow, no estimand tool. analysis (estimand): data tools and psyclaw_spec, no research
+  // workflow tools. Other active tools, such as ones added on the command line, are kept.
+  const MANAGED_TOOLS = ["psyclaw_workbench", "psyclaw_data_profile", "psyclaw_read_results", "psyclaw_recall_output", "psyclaw_plan", "psyclaw_cite", "psyclaw_ars_multi_agent", "psyclaw_ensure_pdf_engine", "psyclaw_spec"];
+  const MODE_TOOLS: Record<PsyClawSessionMode, string[]> = {
+    basic: [],
+    research: MANAGED_TOOLS.filter((name) => name !== "psyclaw_spec"),
+    estimand: ["psyclaw_data_profile", "psyclaw_read_results", "psyclaw_recall_output", "psyclaw_spec"],
+  };
+  let managedAvailable: string[] | undefined;
   const syncModeTools = (mode: PsyClawSessionMode) => {
     const api = pi as { getActiveTools?: () => string[]; setActiveTools?: (names: string[]) => void };
     if (typeof api.getActiveTools !== "function" || typeof api.setActiveTools !== "function") return;
     try {
       const active = api.getActiveTools();
-      researchToolsAvailable ??= RESEARCH_ONLY_TOOLS.filter((name) => active.includes(name));
-      const rest = active.filter((name) => !RESEARCH_ONLY_TOOLS.includes(name));
-      const next = mode === "basic" ? rest : [...rest, ...researchToolsAvailable];
+      managedAvailable ??= MANAGED_TOOLS.filter((name) => active.includes(name));
+      const rest = active.filter((name) => !MANAGED_TOOLS.includes(name));
+      const next = [...rest, ...managedAvailable.filter((name) => MODE_TOOLS[mode].includes(name))];
       if (next.length !== active.length || next.some((name) => !active.includes(name))) api.setActiveTools(next);
     } catch { /* session not ready: the next switch applies it */ }
   };
@@ -1598,6 +1622,16 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     }
   });
   if (!legacyTestApi && typeof pi.on === "function") pi.on("agent_end", async (event, ctx) => {
+    // Analysis mode end gate: once a specification exists, list what is missing (at most 6 times).
+    try {
+      if (restoreSessionMode(ctx?.sessionManager) === "estimand" && ctx?.cwd && existsSync(join(ctx.cwd, SPEC_JSON)) && estimandNudges < 6) {
+        const left = estimandGaps(ctx.cwd, loadSpec(ctx.cwd), estimandRqs(ctx.cwd, ctx), estimandReport(ctx.cwd));
+        if (left.length) {
+          estimandNudges += 1;
+          pi.sendUserMessage(`[psyclaw] The analysis is not finished yet:\n- ${left.join("\n- ")}`, { deliverAs: "followUp" });
+        }
+      }
+    } catch { /* the gate never blocks the turn's bookkeeping */ }
     const fallback = ctxProviderModel(ctx);
     finishAgentSpan(llmTurnSpan, piTurnSpanAttributes(fallback));
     llmTurnSpan = undefined;
@@ -1630,7 +1664,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         })}`,
       };
     }
-    if (restored !== "research") {
+    if (restored === "basic") {
       // Basic mode: Pi with a three-line prompt in place of the research identity prompt; skills by first sentence.
       return { systemPrompt: `${registry(event.systemPrompt.replace(PSYCLAW_IDENTITY_PROMPT, PSYCLAW_BASIC_PROMPT))}\n\n${modeBlock}` };
     }
@@ -1849,7 +1883,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       }
     }
 
-    if (mode === "basic") return;
+    if (mode !== "research") return;
     // Analysis first: a data-analysis request that also asks for figures or a write-up is still an
     // analysis (resolveStatsIntent already steps aside for writing-dominant requests such as 写论文).
     // The decision model routes when it is on and confident; otherwise the regex rules do.
@@ -2130,6 +2164,12 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     }
     const placeholder = maskedPlaceholderReason(event.toolName, event.input);
     if (placeholder) return { block: true, reason: placeholder };
+    // analysis/spec.json and spec.md are written by code only (psyclaw_spec).
+    const specPath = /analysis\/spec\.(json|md)/;
+    const writesSpec = (event.toolName === "write" || event.toolName === "edit")
+      ? specPath.test(String((event.input as { path?: unknown })?.path ?? ""))
+      : event.toolName === "bash" && specPath.test(commandText ?? "") && /(>|\btee\b|\bsed\s+-i|\bmv\b|\bcp\b|\brm\b|open\([^)]*["']w)/.test(commandText ?? "");
+    if (writesSpec) return { block: true, reason: `${SPEC_JSON} and ${SPEC_MD} are written by code; use psyclaw_spec.` };
     moveTimeoutPrefix(event.toolName, event.input);
     applyShellTimeout(event.toolName, event.input);
     const script = event.toolName === "bash" && commandText ? scriptInCommand(commandText) : undefined;
@@ -3239,6 +3279,88 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           content: [{ type: "text", text: `Institutional full-text planning failed: ${error instanceof Error ? error.message : String(error)}` }],
           details: { status: "failed" },
         };
+      }
+    },
+  });
+
+
+  pi.registerTool({
+    name: "psyclaw_spec",
+    label: "估计量说明书",
+    description: "The analysis specification (analysis mode): analysis/spec.json, one estimand per quantity the study reports. action=write: estimands {E1: {rq, quantity, shell, attrs: {population, outcome, contrast, summary, model, adjustment, missing, interval}}}, each attribute {value, by: brief|researcher, quote} or {by: analyst|open, options: [...], recommended: <number>, reason}; estimands not given are kept, null removes one without a result. action=confirm id=E1: code shows the researcher every choice not fixed by the brief or their words and records the answers. action=record id, values, evidence_file: the numbers of a confirmed estimand and the output file that holds them. action=waive id, reason. action=status: what is still missing.",
+    parameters: Type.Object({
+      action: Type.Union([Type.Literal("write"), Type.Literal("confirm"), Type.Literal("record"), Type.Literal("waive"), Type.Literal("status")]),
+      estimands: Type.Optional(Type.Object({}, { additionalProperties: true })),
+      id: Type.Optional(Type.String()),
+      values: Type.Optional(Type.Object({}, { additionalProperties: true })),
+      evidence_file: Type.Optional(Type.String()),
+      reason: Type.Optional(Type.String()),
+    }),
+    executionMode: "sequential",
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      const out = (text: string, isError = false) => ({ content: [{ type: "text" as const, text }], details: undefined, ...(isError ? { isError: true as const } : {}) });
+      try {
+        const cwd = ctx.cwd;
+        if (params.action === "write") {
+          return out(writeSpec(cwd, params.estimands, estimandRqs(cwd, ctx), `${materialsText(cwd)}\n${userTexts(ctx)}`, userTexts(ctx)));
+        }
+        if (params.action === "status") {
+          const left = estimandGaps(cwd, loadSpec(cwd), estimandRqs(cwd, ctx), estimandReport(cwd));
+          return out(left.length ? `Still missing:\n- ${left.join("\n- ")}` : "The specification is complete: every estimand confirmed and recorded, and the report holds every number.");
+        }
+        const s = loadSpec(cwd);
+        const id = String(params.id ?? "").trim();
+        const e = s?.estimands[id];
+        if (!s || !e) throw new Error(`No estimand ${id || "(id missing)"}. Write the specification with action=write first.`);
+        if (params.action === "waive") {
+          if (String(params.reason ?? "").trim().length < 12) throw new Error("Give the reason it cannot be computed.");
+          e.waived = String(params.reason).trim();
+          saveSpec(cwd, s);
+          return out(`Waived ${id}.`);
+        }
+        if (params.action === "record") {
+          const msg = recordResult(cwd, s, id, params.values, String(params.evidence_file ?? ""));
+          saveSpec(cwd, s);
+          return out(msg);
+        }
+        // confirm: one choice box per open item, recommendation first so Enter takes it.
+        if (e.confirmed_at && !estimandStale(e)) return out(`${id} is already confirmed.`);
+        if ((e.confirms ?? 0) >= MAX_CONFIRMS) throw new Error(`${id} was already put to the researcher ${MAX_CONFIRMS} times. Use your recommendation for what is still open (by "analyst" with the reason "the researcher did not choose") and go on.`);
+        const items = cardItems(e);
+        if (!ctx.hasUI) {
+          return out(`No terminal to show the confirmation. Ask the researcher in chat, then write their answers with action=write (by "researcher", their words as the quote):\n${cardText(id, e, items)}`, true);
+        }
+        const card = `C${s.cards + 1}`;
+        const answers: Answer[] = [];
+        for (const it of items) {
+          const title = it.attr === "report"
+            ? `${id}（${e.rq}）报告：${e.shell}`
+            : `${id}（${e.rq}）${e.quantity}\n${ATTR_ZH[it.attr]}：选一项（第一项是推荐）`;
+          const order = it.attr === "report" ? [0] : [it.recommended - 1, ...it.options.map((_o, i) => i).filter((i) => i !== it.recommended - 1)];
+          const labels = order.map((i, k) => `${it.options[i]}${k === 0 ? "（推荐）" : ""}`);
+          const other = it.attr === "report" ? "还要补报别的（我来写）" : "别的做法（我来写）";
+          const picked = await ctx.ui.select(title, [...labels, other], { timeout: 300_000 });
+          if (picked === undefined) { answers.push({ kind: "none" }); continue; }
+          if (picked === other) {
+            const text = (await ctx.ui.input(`${id} ${it.attr === "report" ? "还要报告什么" : ATTR_ZH[it.attr]}：写明你要的做法`, "", { timeout: 300_000 }))?.trim() ?? "";
+            answers.push({ kind: "other", text });
+            continue;
+          }
+          answers.push({ kind: "option", index: order[labels.indexOf(picked)]! });
+        }
+        s.cards += 1;
+        e.confirms = (e.confirms ?? 0) + 1;
+        const notes = applyAnswers(s, id, card, items, answers);
+        saveSpec(cwd, s);
+        for (const [i, it] of items.entries()) {
+          const a = answers[i];
+          if (it.attr === "report" || !a || a.kind === "none") continue;
+          const choice = a.kind === "option" ? it.options[a.index]! : a.text || "（别的，没写明）";
+          await recordSettled(cwd, { id: `${id}.${it.attr}`, question: `${id} ${ATTR_ZH[it.attr]}`, by: "researcher", choice, quote: choice, via: "terminal" }).catch(() => undefined);
+        }
+        return out(notes.join("\n"));
+      } catch (error) {
+        return out(error instanceof Error ? error.message : String(error), true);
       }
     },
   });

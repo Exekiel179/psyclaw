@@ -10,11 +10,13 @@ import { ARS_MODE_STATUS, enterArsModeEditorText, isArsModeEditorText } from "..
 import { defaultVerifyChecklist, formatVerifyChecklist } from "../../src/verify/checklist.js";
 
 describe("session modes", () => {
-  it("toggles basic ↔ research and labels both in the footer", () => {
+  it("cycles basic → research → analysis → basic and labels each in the footer", () => {
     expect(nextSessionMode("basic")).toBe("research");
-    expect(nextSessionMode("research")).toBe("basic");
+    expect(nextSessionMode("research")).toBe("estimand");
+    expect(nextSessionMode("estimand")).toBe("basic");
     expect(MODE_STATUS.basic).toBe("基础");
     expect(MODE_STATUS.research).toBe("研究");
+    expect(MODE_STATUS.estimand).toBe("分析");
     expect(ARS_MODE_STATUS).toBe("academic");
   });
 
