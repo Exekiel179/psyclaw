@@ -1,6 +1,7 @@
 import { createEditToolDefinition, DefaultPackageManager, getAgentDir, SettingsManager, type ExtensionAPI, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { withArgRepair } from "./arg-repair.js";
-import { APPROVAL_QUESTION, ASK_RESEARCHER_QUESTION, DecisionModel, ROUTE_QUESTION, WRITING_SKILL_QUESTION } from "../../router/decision-model.js";
+import { APPROVAL_QUESTION, ASK_RESEARCHER_QUESTION, DecisionModel, HAS_QUESTION_QUESTION, ROUTE_QUESTION, WRITING_SKILL_QUESTION } from "../../router/decision-model.js";
+import { lacksResearchQuestion } from "../../analysis/stats-router.js";
 import { isInstructionResult, isObservationEvidence, maskedPlaceholderReason, maskHeavyParts, maskToolObservationsStable, observationSettledLimit } from "./observation-mask.js";
 import { outputLogFooter, persistToolOutput } from "../../analysis/output-log.js";
 import { applyShellTimeout, isShellTimeout, moveTimeoutPrefix, scriptInCommand, ShellClock } from "../../analysis/shell-timeout.js";
@@ -1849,6 +1850,26 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     const wantsStats = routed ? routed.route === "analysis" : Boolean(resolveStatsIntent(trimmed));
     const wantsAcademic = routed ? routed.route === "writing" : !wantsStats && Boolean(resolveAcademicSoftRoute(trimmed));
     if (mode === "research" && (wantsStats || wantsAcademic)) setStage(ctx.sessionManager, wantsStats ? "analysis" : "writing");
+    // No research question yet: start with academic-grill (brainstorm questions from the data, or grill
+    // a rough idea) before any plan or writing.
+    if (mode === "research" && trimmed.length <= 2_000) {
+      let noQuestion = lacksResearchQuestion(trimmed);
+      if (decider.enabled && (wantsStats || wantsAcademic || noQuestion)) {
+        const answers = await decider.ask("has-question", { message: trimmed }, { has_question: HAS_QUESTION_QUESTION });
+        const has = DecisionModel.yesNo(answers?.has_question);
+        if (has !== undefined) noQuestion = !has;
+      }
+      if (noQuestion) {
+        return {
+          action: "transform",
+          text: invokeSkill("academic-grill", [
+            "The researcher has no research question yet. Follow academic-grill: look at the available data or materials once, then propose 2-4 answerable questions with psyclaw_ask (recommend one), or, if they already have a rough idea, grill it one point at a time. Do not build an analysis plan or write until a question is chosen.",
+            "User request:",
+            trimmed,
+          ].join("\n"), skillLoaded(branchOf(ctx), "academic-grill")),
+        };
+      }
+    }
     if ((wantsStats || wantsAcademic) && !(await readActiveProject(ctx.cwd))) {
       if (await hasCanonicalWorkspace(ctx.cwd)) {
         // Heal binding silently — prior /init layout already present.

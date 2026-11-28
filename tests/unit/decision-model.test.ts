@@ -84,3 +84,12 @@ describe("extension with the decision model on", () => {
     }
   });
 });
+
+describe("no research question yet", () => {
+  it("recognises the wish without a question", async () => {
+    const { lacksResearchQuestion } = await import("../../src/analysis/stats-router.js");
+    expect(lacksResearchQuestion("想用它写篇文章，但还没想好具体研究什么问题")).toBe(true);
+    expect(lacksResearchQuestion("I have survey data but not sure what to study")).toBe(true);
+    expect(lacksResearchQuestion("比较两组的反应时有没有差异")).toBe(false);
+  });
+});

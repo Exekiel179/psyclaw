@@ -144,3 +144,8 @@ export const ASK_RESEARCHER_QUESTION: DeciderQuestion = {
   instructions:
     "The analyst settled this analysis decision without asking the researcher. Does it depend on the researcher's intent (sample or exclusion rules, how a variable is coded or scored, missing-data handling, model specification, inference or decision rules such as alpha or an equivalence bound), rather than following from the materials or from a settled convention?",
 };
+
+export const HAS_QUESTION_QUESTION: DeciderQuestion = {
+  type: "noul",
+  instructions: "Does this message state a specific research question, hypothesis, outcome or comparison to study (not just a dataset or a wish to write a paper)?",
+};

@@ -53,3 +53,10 @@ export function formatAnalysisPlanTakeover(userText: string, methodBlock?: strin
 }
 
 /** System-prompt contract for analysis sticky mode. */
+
+/** "I have data / want a paper but no question yet" (regex fallback for the decision model). */
+const NO_QUESTION = /没想好|还没(有)?想好|不知道(该|要)?(做|研究|分析)什么|没有(具体的?)?(研究)?问题|能(做|研究)(些)?什么|有什么(可以|能)(做|研究)|想不出(研究)?问题|what (can|should|could) i (study|analy[sz]e|research|look at)|(no|without a) (clear |specific )?(research )?question( yet)?|not sure what to (study|analy[sz]e|research)/i;
+
+export function lacksResearchQuestion(text: string): boolean {
+  return NO_QUESTION.test(text.trim());
+}
