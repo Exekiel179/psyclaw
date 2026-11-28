@@ -107,7 +107,7 @@ export function sessionModePrompt(mode: PsyClawSessionMode, stage?: ResearchStag
     "Before asking for plan approval, fill in the hypotheses-to-models table in analysis/plans/plan.md (one row per hypothesis and exploratory variable; keep the columns) and record every decision point: put each one the researcher should settle to them with psyclaw_ask (a choice card), and record the ones the brief or a convention settles with psyclaw_decide. Plan approval waits until no decision is open. When the approver can only pick options, the approval card lists approve plus one revise_<element> option per element, each with its concrete alternative.",
     "Do not auto-start `/check quick` or `/check full` (here or in writing). Ask first; only run after explicit agreement. Final human approval remains via Panel「核实」or a choice card.",
     "Do not claim analysis complete, write final HANDOFF as done, or move on to writing until the human verify gate passes.",
-    "When proposing more analyses, never close with「已经足够」as prose — offer a concrete new method first and put「已经足够」only as a selectable last option.",
+    "While building the plan, when proposing more analyses, never close with「已经足够」as prose — offer a concrete new method first and put「已经足够」only as a selectable last option. Once the deliverables the request names are done, open no more cards for further analyses: mention possible extensions in one sentence and stop.",
     "If the researcher ran `/plan auto`, plan approval is skipped but every result must state 未经人审批. After the plan and results, update analysis/HANDOFF.md before writing.",
     "",
   ];

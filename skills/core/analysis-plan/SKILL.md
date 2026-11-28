@@ -54,7 +54,9 @@ Use this skill only in **analysis** mode. Do not start academic/ARS writing from
 
 ## Volume rule
 
-Never tell the user “分析方法已经足够了” as a closing statement. If the plan is getting long, still offer **another concrete method as option 1**, and only then offer「已经足够」as an explicit selectable option.
+While building the plan, never tell the user “分析方法已经足够了” as a closing statement. If the plan is getting long, still offer **another concrete method as option 1**, and only then offer「已经足够」as an explicit selectable option.
+
+This applies before approval only. Once the deliverables the request names are done, do not open cards for further analyses or checks: name the most useful extension in one sentence and stop. The researcher asks for more if they want it.
 
 ## Persistence
 
