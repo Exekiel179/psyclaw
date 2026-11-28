@@ -1472,6 +1472,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   const estimandRqs = (cwd: string, ctx: { sessionManager?: unknown }) => researchQuestionLabels(`${materialsText(cwd)}\n${userTexts(ctx)}`);
   const estimandReport = (cwd: string) => (existsSync(join(cwd, "results", "report.md")) ? "results/report.md" : "analysis/report.md");
   let estimandNudges = 0;
+  let planSubmitTries = 0;
   let estimandWorkStarted = false;
   // Skills seen in the last system prompt; psyclaw_skill finds and loads from it.
   let skillRegistry: RegisteredSkill[] = [];
@@ -3406,6 +3407,23 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         }
         if (plan.status === "running") {
           return { content: [{ type: "text", text: `方案 ${plan.id} 已批准并在执行。要改方案，先把改动告诉研究者；改了的决定用 psyclaw_decide 记录（同一个 id）。` }], details: { planId: plan.id, status: plan.status }, isError: true };
+        }
+        // Decision coverage: each research question needs its analysis choices settled before the plan
+        // goes to the researcher (the 11-29 PI run asked 4 cards for 5 RQs and scored lowest).
+        // Asked twice already: let it through, with the gap stated.
+        const labels = researchQuestionLabels(`${materialsText(ctx.cwd)}\n${userTexts(ctx)}`);
+        if (labels.length > 0) {
+          const recorded = await readDecisions(ctx.cwd).catch(() => []);
+          const text = (d: unknown) => JSON.stringify(d).toUpperCase().replace(/\s+/g, "");
+          const thin = labels.filter((label) => recorded.filter((d) => text(d).includes(label) || /ALLRQ|EVERYRQ|所有研究问题|全部研究问题/.test(text(d))).length < 3);
+          planSubmitTries += 1;
+          if (thin.length > 0 && planSubmitTries <= 2) {
+            return { content: [{ type: "text", text: [
+              `方案还没提交：这些研究问题记下的决定少于 3 项：${thin.join("、")}。`,
+              "For each of them, go through population (sample, exclusions, subgroups), outcome coding, contrast, summary measure, model, covariates and reference groups, missing data, and intervals / multiplicity.",
+              "Ask the researcher with psyclaw_ask about every one the brief leaves open, and record conventions with psyclaw_decide (by analyst, with the reason). Put the research-question label (e.g. RQ2) in each question. Then submit again.",
+            ].join("\n") }], details: { planId: plan.id, status: plan.status, thin }, isError: true };
+          }
         }
         plan = advanceAnalysisPlan(plan, {
           type: "draft",

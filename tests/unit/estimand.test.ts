@@ -61,3 +61,11 @@ describe("report check", () => {
     expect(inReport("-0.1692044", reportNumbers(text), text)).toBe(true);
   });
 });
+
+describe("research question labels", () => {
+  it("numbers an unlabelled research-question list", async () => {
+    const { researchQuestionLabels } = await import("../../src/analysis/estimand.js");
+    expect(researchQuestionLabels("## Research questions\n\n1. What share...\n2. Does X lower Y?\n\n## Analysis\n3. not a question")).toEqual(["RQ1", "RQ2"]);
+    expect(researchQuestionLabels("We test H1 and H2a.")).toEqual(["H1", "H2A"]);
+  });
+});

@@ -110,6 +110,12 @@ export function researchQuestionLabels(text: string): string[] {
     const label = m[1]!.toUpperCase().replace(/\s+/g, "");
     if (!seen.includes(label)) seen.push(label);
   }
+  if (seen.length) return seen;
+  // No labels: a "Research questions" / "研究问题" / "Hypotheses" section with a numbered list → RQ1..RQn.
+  const section = /^#{1,4}\s*(?:research questions?|研究问题|hypothes[ie]s|假设)[^\n]*\n([\s\S]*?)(?=^#{1,4}\s|$(?![\s\S]))/im.exec(text);
+  if (!section) return seen;
+  const items = [...section[1]!.matchAll(/^\s*(\d{1,2})[.)、]\s+\S/gm)].map((m) => Number(m[1]));
+  for (const n of items) if (!seen.includes(`RQ${n}`)) seen.push(`RQ${n}`);
   return seen;
 }
 
