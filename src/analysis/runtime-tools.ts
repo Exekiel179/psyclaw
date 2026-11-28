@@ -3,41 +3,24 @@
  * summary. Statistical procedures stay in the R/Python script.
  */
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
-import { constants } from "node:fs";
-import { access, lstat, mkdir, readFile, readdir, realpath, writeFile } from "node:fs/promises";
-import { basename, isAbsolute, relative, resolve } from "node:path";
+import { lstat, mkdir, readFile, readdir, realpath, writeFile } from "node:fs/promises";
+import { isAbsolute, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { sha256File } from "../core/hash.js";
 import { requirePython } from "../platform/python.js";
-import { decisionPointsNotice } from "./decision-points.js";
 import { recallToolOutput } from "./output-log.js";
 
 const execFileAsync = promisify(execFile);
 
 const PROFILE_SCRIPT = "analysis/scripts/psyclaw_profile_data.py";
 const LOOKUP_SCRIPT = "analysis/scripts/psyclaw_codebook_lookup.py";
-const RUN_RECEIPT = "analysis/results/psyclaw-run-receipt.json";
-const RUN_LOG = "analysis/results/psyclaw-run.log";
-const RECEIPT_VERSION = "psyclaw/analysis-run/v1";
-const ENTRY_CANDIDATES = [
-  "analysis/scripts/run_all.R",
-  "analysis/scripts/run_all.py",
-  "results/analysis.R",
-  "results/analysis.py",
-  "analysis.R",
-  "analysis.py",
-] as const;
 const RESULT_ROOTS = ["analysis/results", "results/tables", "results"] as const;
 const PROFILE_COLUMN_CAP = 40;
 const LOOKUP_MATCH_CAP = 60;
 const RESULT_FILE_CAP = 3;
 const RESULT_LINE_CAP = 40;
 const RESULT_CHAR_CAP = 4_000;
-const RUN_TAIL_CHARS = 4_000;
-const DEFAULT_RUN_TIMEOUT_MS = 600_000;
 
 const PROFILE_SOURCE = `import csv, json, sys
 from pathlib import Path
@@ -106,44 +89,6 @@ export type CommandRunner = (
   args: readonly string[],
   options: { cwd: string; timeoutMs: number },
 ) => Promise<CommandResult>;
-
-interface RunReceipt {
-  schemaVersion: typeof RECEIPT_VERSION;
-  entrypoint: string;
-  scriptDigest: string;
-  exitCode: number;
-  log: string;
-  tail: string;
-  args?: string[];
-  interpreter?: string;
-}
-
-const INTERPRETER_FILE = ".psyclaw/run-interpreter.json";
-const INTERPRETER_NAME = /^(?:python(?:\d+(?:\.\d+)*)?|Rscript)(?:\.exe)?$/i;
-
-/**
- * An interpreter the researcher's environment uses (e.g. the MNE MCP's own Python). Only an
- * absolute path to an existing python or Rscript binary is accepted.
- */
-export async function checkInterpreter(path: string): Promise<string> {
-  if (!isAbsolute(path)) throw new Error(`interpreter must be an absolute path, got ${path}`);
-  if (!INTERPRETER_NAME.test(basename(path))) throw new Error(`interpreter must be a python or Rscript binary, got ${basename(path)}`);
-  try {
-    await access(path, constants.X_OK);
-  } catch {
-    throw new Error(`interpreter not found or not executable: ${path}`);
-  }
-  return path;
-}
-
-async function rememberedInterpreter(root: string): Promise<string | undefined> {
-  try {
-    const value = (JSON.parse(await readFile(resolve(root, INTERPRETER_FILE), "utf8")) as { python?: unknown }).python;
-    return typeof value === "string" ? await checkInterpreter(value).catch(() => undefined) : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 function toolText(text: string, isError = false): { content: [{ type: "text"; text: string }]; details: undefined; isError?: true } {
   return { content: [{ type: "text", text }], details: undefined, ...(isError ? { isError: true as const } : {}) };
@@ -280,136 +225,6 @@ export async function profileDataset(
   return formatProfile(file.relativePath, payload);
 }
 
-async function scriptDigest(root: string, entryRelative: string): Promise<string> {
-  const files = new Set<string>([entryRelative]);
-  const underScripts = entryRelative.startsWith("analysis/scripts/") || entryRelative.startsWith("analysis/configs/");
-  if (underScripts) {
-    for (const dir of ["analysis/scripts", "analysis/configs"]) {
-      await collectScripts(resolve(root, dir), root, files);
-    }
-  }
-  const parts: string[] = [];
-  for (const rel of [...files].sort()) {
-    parts.push(`${rel}\0${await sha256File(resolve(root, rel))}`);
-  }
-  return createHash("sha256").update(parts.join("\n"), "utf8").digest("hex");
-}
-
-async function collectScripts(dir: string, root: string, files: Set<string>): Promise<void> {
-  let entries;
-  try {
-    entries = await readdir(dir, { withFileTypes: true });
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
-    throw error;
-  }
-  for (const entry of entries) {
-    if (entry.isSymbolicLink() || entry.name === "node_modules") continue;
-    const absolute = resolve(dir, entry.name);
-    if (entry.isDirectory()) {
-      await collectScripts(absolute, root, files);
-      continue;
-    }
-    if (/\.(r|py)$/i.test(entry.name)) files.add(relative(root, absolute).replaceAll("\\", "/"));
-  }
-}
-
-async function findEntrypoint(root: string, requested?: string): Promise<string> {
-  if (requested?.trim()) {
-    const file = await resolveProjectRead(root, requested.trim());
-    if (!/\.(r|py)$/i.test(file.relativePath)) throw new Error("Analysis entrypoint must be an R or Python script.");
-    return file.relativePath;
-  }
-  for (const candidate of ENTRY_CANDIDATES) {
-    try {
-      const stat = await lstat(resolve(root, candidate));
-      if (stat.isFile() && !stat.isSymbolicLink()) return candidate;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
-  }
-  throw new Error(`No analysis entrypoint found. Looked for ${ENTRY_CANDIDATES.join(", ")}.`);
-}
-
-function commandFor(entrypoint: string): { command: string; args: string[] } | undefined {
-  if (/\.r$/i.test(entrypoint)) return { command: "Rscript", args: [entrypoint] };
-  return undefined;
-}
-
-async function readReceipt(root: string): Promise<RunReceipt | undefined> {
-  try {
-    const parsed = JSON.parse(await readFile(resolve(root, RUN_RECEIPT), "utf8")) as RunReceipt;
-    if (parsed.schemaVersion !== RECEIPT_VERSION || typeof parsed.scriptDigest !== "string") return undefined;
-    return parsed;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    return undefined;
-  }
-}
-
-export async function runAnalysisEntrypoint(
-  root: string,
-  options: { entrypoint?: string; force?: boolean; timeoutMs?: number; run?: CommandRunner; args?: readonly string[]; interpreter?: string } = {},
-): Promise<string> {
-  const entrypoint = await findEntrypoint(root, options.entrypoint);
-  const digest = await scriptDigest(root, entrypoint);
-  const previous = await readReceipt(root);
-  const args = [...(options.args ?? [])];
-  const isPython = /\.py$/i.test(entrypoint);
-  // A named interpreter is remembered for this project, so later Python runs use it by default.
-  let interpreter = options.interpreter ? await checkInterpreter(options.interpreter) : undefined;
-  if (interpreter && isPython && /^python/i.test(basename(interpreter))) {
-    await mkdir(resolve(root, ".psyclaw"), { recursive: true });
-    await writeFile(resolve(root, INTERPRETER_FILE), JSON.stringify({ python: interpreter }, null, 2), "utf8");
-  }
-  if (!interpreter && isPython) interpreter = await rememberedInterpreter(root);
-  const sameCall = previous?.entrypoint === entrypoint
-    && JSON.stringify(previous.args ?? []) === JSON.stringify(args)
-    && (previous.interpreter ?? "") === (interpreter ?? "");
-  if (!options.force && sameCall && previous?.scriptDigest === digest && previous.exitCode === 0) {
-    return [
-      `Cached run of ${entrypoint}`,
-      "Script tree is unchanged since the last successful run, so it was not executed again.",
-      `Log: ${previous.log}`,
-      "Use psyclaw_read_results for a saved table.",
-      previous.tail,
-    ].join("\n");
-  }
-  const timeoutMs = options.timeoutMs ?? DEFAULT_RUN_TIMEOUT_MS;
-  const runner = options.run ?? defaultRunner;
-  let result: CommandResult;
-  if (isPython) {
-    const python = interpreter ? { command: interpreter, prefixArgs: [] as string[] } : await requirePython();
-    result = await runner(python.command, [...python.prefixArgs, entrypoint, ...args], { cwd: root, timeoutMs });
-  } else {
-    const spec = commandFor(entrypoint);
-    if (!spec) throw new Error("Analysis entrypoint must be an R or Python script.");
-    result = await runner(interpreter ?? spec.command, [...spec.args, ...args], { cwd: root, timeoutMs });
-  }
-  const combined = [result.stdout, result.stderr].filter(Boolean).join("\n");
-  const tail = combined.length > RUN_TAIL_CHARS ? combined.slice(combined.length - RUN_TAIL_CHARS) : combined;
-  await mkdir(resolve(root, "analysis/results"), { recursive: true });
-  await writeFile(resolve(root, RUN_LOG), combined, "utf8");
-  const receipt: RunReceipt = {
-    schemaVersion: RECEIPT_VERSION,
-    entrypoint,
-    scriptDigest: digest,
-    exitCode: result.exitCode,
-    log: RUN_LOG,
-    tail,
-    ...(args.length ? { args } : {}),
-    ...(interpreter ? { interpreter } : {}),
-  };
-  await writeFile(resolve(root, RUN_RECEIPT), JSON.stringify(receipt, null, 2), "utf8");
-  const shown = [entrypoint, ...args].join(" ");
-  const using = interpreter ? ` with ${interpreter}` : "";
-  const header = result.exitCode === 0
-    ? `Ran ${shown}${using}`
-    : `Ran ${shown}${using} (exit ${result.exitCode})`;
-  const notice = await decisionPointsNotice(root);
-  return [header, "Values below are script output, not numbers computed by PsyClaw.", `Log: ${RUN_LOG}`, tail || "(no output)", ...(notice ? ["", notice] : [])].join("\n");
-}
-
 function resultScore(relativePath: string): number {
   const name = relativePath.toLowerCase();
   let score = 0;
@@ -466,10 +281,7 @@ export async function readAnalysisResults(root: string, requested?: string): Pro
   return blocks.join("\n");
 }
 
-/** Returns a refusal message when a run must wait (for example, the analysis plan is not approved yet). */
-export type AnalysisRunGate = (ctx: { cwd: string; hasUI?: boolean; sessionManager?: unknown }, entrypoint: string | undefined) => Promise<string | undefined>;
-
-export function registerAnalysisRuntimeTools(pi: ExtensionAPI, options: { runGate?: AnalysisRunGate } = {}): void {
+export function registerAnalysisRuntimeTools(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "psyclaw_data_profile",
     label: "Profile dataset",
@@ -482,33 +294,6 @@ export function registerAnalysisRuntimeTools(pi: ExtensionAPI, options: { runGat
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       try {
         return toolText(await profileDataset(ctx.cwd, params.path, params.query ? { query: params.query } : {}));
-      } catch (error) {
-        return toolText(error instanceof Error ? error.message : String(error), true);
-      }
-    },
-  });
-
-  pi.registerTool({
-    name: "psyclaw_run_analysis",
-    label: "Run analysis entrypoint",
-    description: "Run one project R or Python script, an exploration script or the full pipeline, and return the tail of its output; the whole output is saved to analysis/results/psyclaw-run.log. Defaults to analysis/scripts/run_all.R, results/analysis.R, or results/analysis.py when present. If the script tree is unchanged and the last run of that script succeeded, returns the saved tail without executing again. Pass force=true only after the script changed or the last run failed. Use this instead of running scripts through bash. When the packages live in another environment (e.g. the MNE MCP's Python), pass that interpreter once; later Python runs in this project reuse it.",
-    parameters: Type.Object({
-      entrypoint: Type.Optional(Type.String({ description: "Project-relative R or Python script, for example analysis/scripts/explore_codebook.py. Omit to use the default entrypoint." })),
-      args: Type.Optional(Type.Array(Type.String(), { description: "Arguments for the script, for example [\"--steps\", \"8\"]." })),
-      interpreter: Type.Optional(Type.String({ description: "Absolute path to the python or Rscript to use, for example /Users/me/.local/share/uv/tools/mne-mcp/bin/python. Remembered for this project." })),
-      force: Type.Optional(Type.Boolean({ description: "Run again even when the script tree is unchanged." })),
-    }),
-    executionMode: "sequential",
-    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-      try {
-        const refusal = options.runGate ? await options.runGate(ctx, params.entrypoint) : undefined;
-        if (refusal) return toolText(refusal, true);
-        return toolText(await runAnalysisEntrypoint(ctx.cwd, {
-          ...(params.entrypoint ? { entrypoint: params.entrypoint } : {}),
-          ...(params.force ? { force: true } : {}),
-          ...(params.args?.length ? { args: params.args } : {}),
-          ...(params.interpreter ? { interpreter: params.interpreter } : {}),
-        }));
       } catch (error) {
         return toolText(error instanceof Error ? error.message : String(error), true);
       }

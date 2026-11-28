@@ -7,7 +7,6 @@ import {
   profileDataset,
   readAnalysisResults,
   registerAnalysisRuntimeTools,
-  runAnalysisEntrypoint,
   type CommandResult,
   type CommandRunner,
 } from "../../src/analysis/runtime-tools.js";
@@ -95,35 +94,6 @@ describe("analysis runtime tools", () => {
     await expect(profileDataset(root, "../wave.csv", { python: { command: "python3" }, run: async () => ({ stdout: "", stderr: "", exitCode: 0 }) })).rejects.toThrow(/escapes project root/);
   });
 
-  it("runs an entrypoint once and reuses the saved output when scripts are unchanged", async () => {
-    const root = await project();
-    await mkdir(join(root, "analysis/scripts"), { recursive: true });
-    await writeFile(join(root, "analysis/scripts/run_all.R"), "source('40.R')\n", "utf8");
-    await writeFile(join(root, "analysis/scripts/40.R"), "cat(0.051)\n", "utf8");
-    const calls: string[] = [];
-    const run = runner({ exitCode: 0, stdout: "p = .010\n", stderr: "" }, calls);
-    const first = await runAnalysisEntrypoint(root, { run });
-    const second = await runAnalysisEntrypoint(root, { run });
-    expect(first).toContain("Ran analysis/scripts/run_all.R");
-    expect(first).toContain("p = .010");
-    expect(second).toContain("Cached run");
-    expect(calls).toEqual(["Rscript analysis/scripts/run_all.R"]);
-  });
-
-  it("reruns when a sourced script in the same tree changes", async () => {
-    const root = await project();
-    await mkdir(join(root, "analysis/scripts"), { recursive: true });
-    await writeFile(join(root, "analysis/scripts/run_all.R"), "source('40.R')\n", "utf8");
-    await writeFile(join(root, "analysis/scripts/40.R"), "cat(1)\n", "utf8");
-    const calls: string[] = [];
-    const run = runner({ exitCode: 0, stdout: "ok\n", stderr: "" }, calls);
-    await runAnalysisEntrypoint(root, { run });
-    await writeFile(join(root, "analysis/scripts/40.R"), "cat(2)\n", "utf8");
-    const again = await runAnalysisEntrypoint(root, { run });
-    expect(again).toContain("Ran analysis/scripts/run_all.R");
-    expect(calls).toHaveLength(2);
-  });
-
   it("previews the confirmatory table and leaves the rest of a long file unread", async () => {
     const root = await project();
     await mkdir(join(root, "results/tables"), { recursive: true });
@@ -137,19 +107,20 @@ describe("analysis runtime tools", () => {
     expect(text).not.toContain("notes.md");
   });
 
-  it("registers the three research execution tools and points analysis mode at them", () => {
+  it("registers the research execution tools and points analysis mode at them", () => {
     const names: string[] = [];
     registerAnalysisRuntimeTools({
       registerTool(definition: { name: string }) {
         names.push(definition.name);
       },
     } as ExtensionAPI);
-    expect(names).toEqual(["psyclaw_data_profile", "psyclaw_run_analysis", "psyclaw_read_results", "psyclaw_recall_output"]);
+    expect(names).toEqual(["psyclaw_data_profile", "psyclaw_read_results", "psyclaw_recall_output"]);
     // Pi only exposes tools named in --tools, so a registered tool missing here is never callable.
     expect(FULL_AGENT_TOOLS.split(",")).toEqual(expect.arrayContaining(names));
     const prompt = sessionModePrompt("analysis");
     expect(prompt).toContain("psyclaw_data_profile");
-    expect(prompt).toContain("psyclaw_run_analysis");
+    expect(prompt).not.toContain("psyclaw_run_analysis");
+    expect(prompt).toContain("Run project scripts with bash");
     expect(prompt).toContain("psyclaw_read_results");
     expect(prompt).toContain("Edit scripts with edit or write");
   });

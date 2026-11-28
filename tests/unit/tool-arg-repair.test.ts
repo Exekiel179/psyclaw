@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { mkdtemp, writeFile, mkdir, readFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { parseStringified, repairToolArgs, withArgRepair } from "../../src/adapters/pi/arg-repair.js";
 import { maskedPlaceholderReason, MASK_MARK } from "../../src/adapters/pi/observation-mask.js";
 import { moveTimeoutPrefix } from "../../src/analysis/shell-timeout.js";
-import { runAnalysisEntrypoint } from "../../src/analysis/runtime-tools.js";
 
 const askSchema = {
   type: "object",
@@ -67,31 +63,5 @@ describe("timeout prefix", () => {
     expect(short).toEqual({ command: "python x.py", timeout: 120 });
     const none: Record<string, unknown> = { command: "echo timeout 5 seconds" };
     expect(moveTimeoutPrefix("bash", none)).toBe(false);
-  });
-});
-
-describe("psyclaw_run_analysis interpreter and args", () => {
-  it("passes args, uses and remembers the named interpreter, and keys the cache on both", async () => {
-    const root = await mkdtemp(join(tmpdir(), "psyclaw-run-"));
-    await mkdir(join(root, "analysis"), { recursive: true });
-    await writeFile(join(root, "analysis", "meg_pipeline.py"), "print('hi')\n");
-    const calls: Array<{ command: string; args: readonly string[] }> = [];
-    const run = async (command: string, args: readonly string[]) => { calls.push({ command, args }); return { stdout: "ok", stderr: "", exitCode: 0 }; };
-    const python = process.execPath.replace(/node$/, "node"); // any executable; name is checked below
-    await expect(runAnalysisEntrypoint(root, { entrypoint: "analysis/meg_pipeline.py", interpreter: python, run })).rejects.toThrow(/python or Rscript/);
-
-    const fake = join(root, "bin", "python3");
-    await mkdir(join(root, "bin"));
-    await writeFile(fake, "#!/bin/sh\n", { mode: 0o755 });
-    const first = await runAnalysisEntrypoint(root, { entrypoint: "analysis/meg_pipeline.py", interpreter: fake, args: ["--steps", "8"], run });
-    expect(first).toContain(`Ran analysis/meg_pipeline.py --steps 8 with ${fake}`);
-    expect(calls.at(-1)).toEqual({ command: fake, args: ["analysis/meg_pipeline.py", "--steps", "8"] });
-    expect(JSON.parse(await readFile(join(root, ".psyclaw", "run-interpreter.json"), "utf8"))).toEqual({ python: fake });
-
-    const again = await runAnalysisEntrypoint(root, { entrypoint: "analysis/meg_pipeline.py", args: ["--steps", "8"], run });
-    expect(again).toContain("Cached run");
-    await runAnalysisEntrypoint(root, { entrypoint: "analysis/meg_pipeline.py", args: ["--steps", "7"], run });
-    expect(calls.at(-1)).toEqual({ command: fake, args: ["analysis/meg_pipeline.py", "--steps", "7"] });
-    expect(calls).toHaveLength(2);
   });
 });

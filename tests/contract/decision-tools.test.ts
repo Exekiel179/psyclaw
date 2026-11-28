@@ -116,11 +116,12 @@ describe("decision tools", () => {
     const early = await handlers.get("input")!({ text: "可以", source: "interactive" }, ctx);
     expect(early.text).toContain("has not been submitted yet");
 
-    const refused = await tools.get("psyclaw_run_analysis").execute("r1", {}, undefined, undefined, ctx);
-    expect(refused.isError).toBe(true);
-    expect(refused.content[0].text).toContain("还没批准");
-    const explore = await tools.get("psyclaw_run_analysis").execute("r2", { entrypoint: "analysis/scripts/explore_data.py" }, undefined, undefined, ctx);
-    expect(explore.content[0].text).not.toContain("还没批准");
+    const runScript = (id: string, command: string) => handlers.get("tool_call")!({ toolName: "bash", toolCallId: id, input: { command } }, ctx);
+    const refused = await runScript("r1", "python3 analysis/scripts/run_all.py");
+    expect(refused).toMatchObject({ block: true });
+    expect(refused.reason).toContain("还没批准");
+    expect(await runScript("r2", "python3 analysis/scripts/explore_data.py")).toBeUndefined();
+    expect(await runScript("r2b", "ls analysis")).toBeUndefined();
 
     const submitted = await tools.get("psyclaw_plan").execute("p1", {
       action: "submit", primaryOutcome: "rt", primaryAnalysis: "Welch t test", missingDataPlan: "listwise", multiplicityPlan: "single test", exclusionCriteria: "none",
@@ -130,7 +131,6 @@ describe("decision tools", () => {
 
     await handlers.get("input")!({ text: "可以", source: "interactive" }, ctx);
     expect((await readActiveAnalysisPlan(root))?.status).toBe("running");
-    const allowed = await tools.get("psyclaw_run_analysis").execute("r3", {}, undefined, undefined, ctx);
-    expect(allowed.content[0].text).not.toContain("还没批准");
+    expect(await runScript("r3", "python3 analysis/scripts/run_all.py")).toBeUndefined();
   });
 });

@@ -33,7 +33,6 @@ type ObservationMaskOptions = Partial<typeof OBSERVATION_MASK>;
 
 export const OBSERVATION_EVIDENCE_TOOLS = new Set([
   "psyclaw_data_profile",
-  "psyclaw_run_analysis",
   "psyclaw_read_results",
   "psyclaw_recall_output",
 ]);

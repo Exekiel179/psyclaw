@@ -2,7 +2,8 @@ import { createEditToolDefinition, DefaultPackageManager, getAgentDir, SettingsM
 import { withArgRepair } from "./arg-repair.js";
 import { isInstructionResult, isObservationEvidence, maskedPlaceholderReason, maskHeavyParts, maskToolObservationsStable, observationSettledLimit } from "./observation-mask.js";
 import { outputLogFooter, persistToolOutput } from "../../analysis/output-log.js";
-import { applyShellTimeout, isShellTimeout, moveTimeoutPrefix, ShellClock } from "../../analysis/shell-timeout.js";
+import { applyShellTimeout, isShellTimeout, moveTimeoutPrefix, scriptInCommand, ShellClock } from "../../analysis/shell-timeout.js";
+import { decisionPointsNotice } from "../../analysis/decision-points.js";
 import { backgroundInstallMinutes, describeRoute, installTimeoutSeconds, PackageNet, parsePipInstall, routeCommand, shellQuote, startBackgroundInstall } from "../../analysis/package-net.js";
 import { registerAnalysisRuntimeTools } from "../../analysis/runtime-tools.js";
 import { PSYCLAW_VERSION, PSYCLAW_WRITING_RULES } from "../../branding.js";
@@ -1900,6 +1901,28 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   });
   let dataAccessWarningShown = false;
   const shellClock = new ShellClock();
+  // Research mode: running a project script waits for plan approval. Exploration scripts
+  // (explore/eda/profile/check/inspect/codebook in the name) still run; unattended runs are not gated.
+  async function confirmatoryRunGate(
+    ctx: { cwd: string; hasUI?: boolean; sessionManager?: unknown },
+    script: string,
+  ): Promise<string | undefined> {
+    const mode = ctx.sessionManager ? restoreSessionMode(ctx.sessionManager as Parameters<typeof restoreSessionMode>[0]) : sessionMode;
+    if (mode !== "research" || ctx.hasUI !== true) return undefined;
+    if (/explor|eda|profile|check|inspect|codebook/i.test(script)) return undefined;
+    const plan = await readActiveAnalysisPlan(ctx.cwd).catch(() => null);
+    if (!plan || plan.status === "running" || plan.status === "completed" || (plan.approvalMode ?? "human") === "auto") return undefined;
+    const open = await openDecisions(ctx.cwd, plan.id);
+    return [
+      `方案 ${plan.id} 还没批准（状态：${plan.status}），${script} 这类正式分析脚本先不跑。`,
+      plan.status === "clarifying" || plan.status === "drafting"
+        ? "先用 psyclaw_plan action=submit 提交方案（主要结果、主分析、缺失值、多重比较、排除标准）。"
+        : "",
+      open.length ? `还有 ${open.length} 项决定待定：${open.map((d) => `${d.id}（${d.question}）`).join("；")}，用 psyclaw_ask 问研究者。` : "",
+      "全部定好后请研究者回复「可以」批准方案。探索性脚本（文件名含 explore、eda、profile、check、inspect）可以照常跑。",
+    ].filter(Boolean).join("\n");
+  }
+  const scriptRuns = new Set<string>(); // tool calls that ran a project script, for the decision-points notice
   const packageNet = new PackageNet();
   const installNotes = new Map<string, string>();
   const installsRunning = new Map<string, string>(); // package set -> log path
@@ -1978,6 +2001,12 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     if (placeholder) return { block: true, reason: placeholder };
     moveTimeoutPrefix(event.toolName, event.input);
     applyShellTimeout(event.toolName, event.input);
+    const script = event.toolName === "bash" && commandText ? scriptInCommand(commandText) : undefined;
+    if (script) {
+      const refusal = await confirmatoryRunGate(ctx, script);
+      if (refusal) return { block: true, reason: refusal };
+      scriptRuns.add(event.toolCallId);
+    }
     shellClock.start(event.toolName, event.toolCallId, commandText);
     const install = event.toolName === "bash" && commandText ? parsePipInstall(commandText) : undefined;
     if (install && commandText) {
@@ -2047,7 +2076,9 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       }
       const installNote = installNotes.get(event.toolCallId);
       installNotes.delete(event.toolCallId);
-      const timing = [installNote, shellClock.finish(event.toolCallId)].filter(Boolean).join("\n") || undefined;
+      const ranScript = scriptRuns.delete(event.toolCallId);
+      const decisionNote = ranScript ? await decisionPointsNotice(ctx.cwd).catch(() => undefined) : undefined;
+      const timing = [installNote, shellClock.finish(event.toolCallId), decisionNote].filter(Boolean).join("\n") || undefined;
       const lastText = content.map((part) => part.type).lastIndexOf("text");
       const last = content[lastText];
       if (timing && last?.type === "text") {
@@ -2745,26 +2776,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   });
 
   if (typeof pi.registerTool === "function") {
-  // Research mode: the confirmatory run (the default or run_all entrypoint) waits for plan approval.
-  // Exploration scripts (explore/eda/profile/check in the name) still run; unattended runs are not gated.
-  registerAnalysisRuntimeTools(pi, {
-    runGate: async (ctx, entrypoint) => {
-      const mode = ctx.sessionManager ? restoreSessionMode(ctx.sessionManager as Parameters<typeof restoreSessionMode>[0]) : sessionMode;
-      if (mode !== "research" || ctx.hasUI !== true) return undefined;
-      if (entrypoint && /explor|eda|profile|check|inspect|codebook/i.test(entrypoint)) return undefined;
-      const plan = await readActiveAnalysisPlan(ctx.cwd).catch(() => null);
-      if (!plan || plan.status === "running" || plan.status === "completed" || (plan.approvalMode ?? "human") === "auto") return undefined;
-      const open = await openDecisions(ctx.cwd, plan.id);
-      return [
-        `方案 ${plan.id} 还没批准（状态：${plan.status}），正式分析先不跑。`,
-        plan.status === "clarifying" || plan.status === "drafting"
-          ? "先用 psyclaw_plan action=submit 提交方案（主要结果、主分析、缺失值、多重比较、排除标准）。"
-          : "",
-        open.length ? `还有 ${open.length} 项决定待定：${open.map((d) => `${d.id}（${d.question}）`).join("；")}，用 psyclaw_ask 问研究者。` : "",
-        "全部定好后请研究者回复「可以」批准方案。探索性脚本（文件名含 explore、eda、profile、check）可以照常跑。",
-      ].filter(Boolean).join("\n");
-    },
-  });
+  registerAnalysisRuntimeTools(pi);
   pi.registerTool({
     name: "psyclaw_mcp",
     label: "MCP tools",
@@ -3080,7 +3092,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "psyclaw_plan",
     label: "分析方案",
-    description: "The analysis plan for this project (research mode). action=submit records the proposal (primary outcome, primary analysis, methods, missing data, multiplicity, exclusions) and puts it up for the researcher's approval; the researcher approves with a plain yes once no decision is open. action=status shows the plan, its open decisions and what is missing. The confirmatory run (psyclaw_run_analysis on the default or run_all entrypoint) waits until the plan is approved.",
+    description: "The analysis plan for this project (research mode). action=submit records the proposal (primary outcome, primary analysis, methods, missing data, multiplicity, exclusions) and puts it up for the researcher's approval; the researcher approves with a plain yes once no decision is open. action=status shows the plan, its open decisions and what is missing. Running project scripts (other than explore/eda/profile/check ones) waits until the plan is approved.",
     parameters: Type.Object({
       action: Type.Union([Type.Literal("submit"), Type.Literal("status")]),
       goal: Type.Optional(Type.String({ description: "Research goal; used when no plan exists yet" })),

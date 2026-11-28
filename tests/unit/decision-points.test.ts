@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { checkDecisions, decisionPointsNotice } from "../../src/analysis/decision-points.js";
-import { runAnalysisEntrypoint } from "../../src/analysis/runtime-tools.js";
 import { defaultAnalysisPlan } from "../../src/project/workspace.js";
 import { readDecisions, recordAsked, recordSettled } from "../../src/research/decisions.js";
 
@@ -21,18 +20,15 @@ describe("decision check", () => {
     expect(findings).toEqual([]);
   });
 
-  it("adds a non-blocking check to a fresh run only while decisions are missing", async () => {
+  it("gives a non-blocking check (appended after a script run) only while decisions are missing", async () => {
     const root = await mkdtemp(join(tmpdir(), "psyclaw-decision-points-"));
     await mkdir(join(root, "analysis/scripts"), { recursive: true });
     await mkdir(join(root, "analysis/plans"), { recursive: true });
     await writeFile(join(root, "analysis/scripts/run_all.R"), "cat(1)\n", "utf8");
     expect(await decisionPointsNotice(root)).toBeUndefined();
     await writeFile(join(root, "analysis/plans/plan.md"), defaultAnalysisPlan(), "utf8");
-    const run = async () => ({ exitCode: 0, stdout: "ok\n", stderr: "" });
-    const first = await runAnalysisEntrypoint(root, { run });
-    expect(first).toContain("Decision check (notes/decisions.md), not a blocker");
+    expect(await decisionPointsNotice(root)).toContain("Decision check (notes/decisions.md), not a blocker");
     await recordSettled(root, { question: "Alpha level", by: "analyst", choice: ".05 two-sided", reason: "convention" });
-    const second = await runAnalysisEntrypoint(root, { run, force: true });
-    expect(second).not.toContain("Decision check");
+    expect(await decisionPointsNotice(root)).toBeUndefined();
   });
 });

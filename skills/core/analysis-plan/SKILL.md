@@ -44,7 +44,7 @@ Use this skill only in **analysis** mode. Do not start academic/ARS writing from
 7. **Execute: check as you go, then one script**
    - If the researcher named a tool ("用 MNE MCP", a package, a backend), use it.
    - If an MCP server is configured that can run this analysis (`psyclaw_mcp action=list`: e.g. MNE for EEG/MEG/fNIRS, a stats backend), use it: work in its session, which keeps data in memory between calls. Fall back to local scripts only when no configured MCP fits or it fails.
-   - Without a fitting MCP, still work one step at a time and look at each result before the next step: run short exploration scripts with psyclaw_run_analysis on saved intermediate files.
+   - Without a fitting MCP, still work one step at a time and look at each result before the next step: run short exploration scripts on saved intermediate files.
    - Check each step, not only whether it ran: which criterion removed trials, whether projections are active, whether the whitened baseline is near 1 and why not, whether a peak sits where the modality predicts, whether an effect is large enough to matter.
    - When a step works, add it to the script (`analysis/scripts/` or the path the researcher named). Each step saves its result to disk (`.fif`, `.npy`, `.csv`, `.json`) and reuses it when present, so a change to step 8 does not recompute steps 1–7.
    - Do not debug by re-running the whole script after each fix. Run the finished script in full once to confirm it reproduces (twice at most).
