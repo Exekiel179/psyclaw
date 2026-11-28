@@ -83,6 +83,24 @@ export class ShellClock {
     return this.started.get(toolCallId)?.install ? INSTALL_TIMEOUT_HINT : SHELL_TIMEOUT_HINT;
   }
 
+  private lastBudgetNote = Number.NEGATIVE_INFINITY;
+
+  /**
+   * With a time budget, a one-line reminder of the minutes left, at most every 3 minutes (every
+   * minute in the last quarter). Undefined without a budget or when not due.
+   */
+  budgetNote(): string | undefined {
+    if (this.budgetMinutes === undefined) return undefined;
+    const now = this.now();
+    const left = this.budgetMinutes - (now - this.origin) / 60_000;
+    const every = left <= this.budgetMinutes / 4 ? 60_000 : 3 * 60_000;
+    if (now - this.lastBudgetNote < every) return undefined;
+    this.lastBudgetNote = now;
+    return left > 0
+      ? `[psyclaw] About ${Math.max(0, Math.round(left))} of ${this.budgetMinutes} budget minutes remain.${left <= this.budgetMinutes / 4 ? " Finish the deliverables now; leave extras out." : ""}`
+      : `[psyclaw] The ${this.budgetMinutes}-minute budget is used up. Save what you have and summarise.`;
+  }
+
   /** A note for the tool result, or undefined when the command was quick. */
   finish(toolCallId: string): string | undefined {
     const entry = this.started.get(toolCallId);

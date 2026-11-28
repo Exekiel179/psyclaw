@@ -53,3 +53,22 @@ describe("shell clock", () => {
     expect(clock.finish("t2")).toContain("About 60 of 90 budget minutes remain.");
   });
 });
+
+describe("budget reminders", () => {
+  it("reminds every 3 minutes, every minute in the last quarter, and not without a budget", () => {
+    let t = 0;
+    const clock = new ShellClock(() => t, 20);
+    expect(clock.budgetNote()).toMatch(/About 20 of 20/);
+    t += 60_000;
+    expect(clock.budgetNote()).toBeUndefined();
+    t += 2 * 60_000;
+    expect(clock.budgetNote()).toMatch(/About 17 of 20/);
+    t = 16 * 60_000;
+    expect(clock.budgetNote()).toMatch(/About 4 of 20.*Finish the deliverables/);
+    t += 60_000;
+    expect(clock.budgetNote()).toMatch(/About 3 of 20/);
+    t = 21 * 60_000;
+    expect(clock.budgetNote()).toMatch(/used up/);
+    expect(new ShellClock(() => 0, undefined).budgetNote()).toBeUndefined();
+  });
+});

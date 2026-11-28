@@ -2165,7 +2165,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       installNotes.delete(event.toolCallId);
       const ranScript = scriptRuns.delete(event.toolCallId);
       const decisionNote = ranScript ? await decisionPointsNotice(ctx.cwd).catch(() => undefined) : undefined;
-      const timing = [installNote, shellClock.finish(event.toolCallId), decisionNote].filter(Boolean).join("\n") || undefined;
+      const timing = [installNote, shellClock.finish(event.toolCallId), decisionNote, shellClock.budgetNote()].filter(Boolean).join("\n") || undefined;
       const lastText = content.map((part) => part.type).lastIndexOf("text");
       const last = content[lastText];
       if (timing && last?.type === "text") {
