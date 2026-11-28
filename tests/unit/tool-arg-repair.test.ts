@@ -65,3 +65,11 @@ describe("timeout prefix", () => {
     expect(moveTimeoutPrefix("bash", none)).toBe(false);
   });
 });
+
+describe("junk after a property name", () => {
+  it("renames the key to the property (11-29 psyclaw_ask)", () => {
+    const args: Record<string, unknown> = { title: "下一步", 'recommendation" string="true': "1 稳健性包" };
+    repairToolArgs(args, { properties: { title: { type: "string" }, recommendation: { type: "string" } } });
+    expect(args).toEqual({ title: "下一步", recommendation: "1 稳健性包" });
+  });
+});

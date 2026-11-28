@@ -103,6 +103,16 @@ export function repairToolArgs(args: unknown, schema: unknown): unknown {
   const properties = (schema as JsonSchema | undefined)?.properties;
   if (!properties) return args;
   const record = args as Record<string, unknown>;
+  // A key with serialisation junk after a real property name (11-29: `recommendation" string="true`)
+  // is renamed to that property when the call did not also send it.
+  for (const key of Object.keys(record)) {
+    if (key in properties) continue;
+    const target = Object.keys(properties).find((name) => key.startsWith(name) && /^[^A-Za-z0-9_]/.test(key.slice(name.length)));
+    if (target && record[target] === undefined) {
+      record[target] = record[key];
+      delete record[key];
+    }
+  }
   for (const [key, value] of Object.entries(record)) {
     if (typeof value !== "string" || !wantsStructured(properties[key])) continue;
     const parsed = parseStringified(value);
