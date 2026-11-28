@@ -12,7 +12,7 @@ export interface StatsIntentMatch {
   topics: MethodTopic[];
 }
 
-const STATS_INTENT = /统计|分析数据|数据分析|跑(一下)?(检验|回归|方差|anova|相关)|t\s*检验|方差分析|回归分析|中介|调节|SEM|因子(分析)?|生存分析|功效|样本量|描述统计|探索性|EDA|analysis plan|统计方案|帮我分析|看一下(这个)?数据|dataset|csv|\.sav\b|独立样本|配对样本|重复测量|混合设计|多层(模型|线性)|meta[- ]?analysis|元分析|分析(一下)?(这|那)?(份|个|些|组)?(数据|结果|变量)|(做|跑)(个|一个|一下)?(正式|统计|数据)?分析|正式分析|(有没有|是否有|是否存在)(显著)?(的)?(差异|差别|区别|效应|关系|相关)|差异(是否|大不大)?显著|显著(性|吗|不显著)|(能不能|能否|是否)(显著)?预测|预测.{0,12}(吗|么)|比较.{0,16}(组|条件|被试)|(两|三|多|各)组.{0,10}(差异|差别|比较)|相关(性|分析|系数)|检验|效应量|回归|方差|\.xlsx\b|\.dta\b|\.rds\b|\.fif\b|\bstatistic|\bregression|\bANOVA\b|\bt-test\b|analy[sz]e (this|the|my) data/i;
+const STATS_INTENT = /统计|分析数据|数据分析|跑(一下)?(检验|回归|方差|anova|相关)|t\s*检验|方差分析|回归分析|中介|调节|SEM|因子(分析)?|生存分析|功效|样本量|描述统计|探索性|EDA|analysis plan|统计方案|帮我分析|看一下(这个)?数据|dataset|csv|\.sav\b|独立样本|配对样本|重复测量|混合设计|多层(模型|线性)|meta[- ]?analysis|元分析|分析(一下)?(这|那)?(份|个|些|组)?(数据|结果|变量)|(做|跑)(个|一个|一下)?(正式|统计|数据)?分析|正式分析|(有没有|是否有|是否存在)(显著)?(的)?(差异|差别|区别|效应|关系|相关)|差异(是否|大不大)?显著|显著(性|吗|不显著)|(能不能|能否|是否)(显著)?预测|预测.{0,12}(吗|么)|比较.{0,16}(组|条件|被试)|(两|三|多|各)组.{0,10}(差异|差别|比较)|相关(性|分析|系数)|检验|效应量|回归|方差|\.xlsx\b|\.dta\b|\.rds\b|\.fif\b|\bstatistic|\bregression|\bANOVA\b|\bt-test\b|analy[sz]e (this|the|my) data|分析.{0,30}(数据|脑电|脑磁|信号|量表|问卷)|\b(EEG|MEG|ERP|fNIRS|MNE|fMRI)\b/i;
 
 const EXPLICIT_SKIP = /^\/(?:skill:|plan\b|ars(?:-|\b)|init\b|check\b|create\b|secret\b|prefs\b|mcp\b|agents\b|provider\b|panel\b|help\b)/i;
 

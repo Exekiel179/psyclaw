@@ -1782,8 +1782,10 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     }
 
     if (mode === "basic") return;
-    const wantsAcademic = Boolean(resolveAcademicSoftRoute(trimmed));
-    const wantsStats = !wantsAcademic && Boolean(resolveStatsIntent(trimmed));
+    // Analysis first: a data-analysis request that also asks for figures or a write-up is still an
+    // analysis (resolveStatsIntent already steps aside for writing-dominant requests such as 写论文).
+    const wantsStats = Boolean(resolveStatsIntent(trimmed));
+    const wantsAcademic = !wantsStats && Boolean(resolveAcademicSoftRoute(trimmed));
     if ((wantsStats || wantsAcademic) && !(await readActiveProject(ctx.cwd))) {
       if (await hasCanonicalWorkspace(ctx.cwd)) {
         // Heal binding silently — prior /init layout already present.

@@ -97,3 +97,13 @@ describe("skill discovery", () => {
     expect(names).not.toContain("docs");
   });
 });
+
+describe("routing", () => {
+  it("treats an analysis request that asks for figures as analysis, and a writing request as writing", async () => {
+    const { resolveStatsIntent } = await import("../../src/analysis/stats-router.js");
+    const task = "请用 MNE MCP 分析 MNE 官方 sample 数据集中的脑磁（MEG）数据，作为教材实例，一步一步完成，每一步都要出图并解释。要求：所有图保存到 outputs/meg/。";
+    expect(resolveStatsIntent(task)).toBeTruthy();
+    expect(resolveAcademicSoftRoute(task)).toBeTruthy(); // both match; the input hook gives analysis priority
+    expect(resolveStatsIntent("帮我写论文的引言")).toBeNull();
+  });
+});
