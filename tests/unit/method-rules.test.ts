@@ -78,7 +78,8 @@ describe("method topic detection", () => {
   });
 
   it("matches a skill name only as a whole word", () => {
-    expect(mentionsLoadedSkill("run the analysis plan", ["analysis"])).toBe(true);
+    expect(mentionsLoadedSkill("run the analysis plan", ["analysis"])).toBe(false); // a plain word, not a named skill
+    expect(mentionsLoadedSkill("use analysis skill", ["analysis"])).toBe(true);
     expect(mentionsLoadedSkill("semester data 数据分析", ["sem"])).toBe(false);
     expect(mentionsLoadedSkill("用sem做路径分析", ["sem"])).toBe(true);
     expect(mentionsLoadedSkill("my-moderation-v2 rules", ["my-moderation"])).toBe(false);
