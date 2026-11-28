@@ -13,7 +13,7 @@ export interface StatsIntentMatch {
 
 const STATS_INTENT = /统计|分析数据|数据分析|跑(一下)?(检验|回归|方差|anova|相关)|t\s*检验|方差分析|回归分析|中介|调节|SEM|因子(分析)?|生存分析|功效|样本量|描述统计|探索性|EDA|analysis plan|统计方案|帮我分析|看一下(这个)?数据|dataset|csv|\.sav\b|独立样本|配对样本|重复测量|混合设计|多层(模型|线性)|meta[- ]?analysis|元分析/i;
 
-const EXPLICIT_SKIP = /^\/(?:skill:|plan\b|ars(?:-|\b)|init\b|verify\b|grill\b|review\b|loop\b|mcp\b|agents\b|provider\b|panel\b|help\b)/i;
+const EXPLICIT_SKIP = /^\/(?:skill:|plan\b|ars(?:-|\b)|init\b|check\b|create\b|secret\b|prefs\b|mcp\b|agents\b|provider\b|panel\b|help\b)/i;
 
 /** Academic writing intents should not steal analysis-plan takeover. */
 const ACADEMIC_DOMINANT = /写论文|成稿|审稿|文献综述|润色终稿|\/ars-|academic-paper|同行评审/i;

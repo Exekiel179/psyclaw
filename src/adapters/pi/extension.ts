@@ -1797,9 +1797,11 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         );
         if (choice === "取消") return { action: "handled" };
         if (choice === "在这里建立（推荐）") {
-          return { action: "transform", text: `/init\n\n（用户选择先初始化，完成后再继续：${trimmed}）` };
-        }
-        if (choice !== undefined) ctx.ui.notify("继续本次请求；需要时可以用 /init 建立工作区。", "info");
+          // Build it here, then carry on with this same request (no /init text sent to the model).
+          const project = await bootstrapProject({ root: ctx.cwd });
+          applySessionMode("research");
+          ctx.ui.notify(`已建立研究工作区：${project.id}。继续处理你的请求。`, "info");
+        } else if (choice !== undefined) ctx.ui.notify("继续本次请求；需要时可以用 /init 建立工作区。", "info");
       }
     }
 
@@ -2579,7 +2581,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         return;
       }
       if (action !== "on" && action !== "off") {
-        ctx.ui.notify("请使用 /settings pet，或 /settings pet on|off", "error");
+        ctx.ui.notify("请使用 /prefs pet，或 /prefs pet on|off", "error");
         return;
       }
       await setPetPreference(action === "on");
@@ -2595,14 +2597,14 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         const preference = await readTelemetryPreference();
         ctx.ui.notify(
           preference.enabled
-            ? "匿名产品遥测：开启（默认）。采集粗粒度使用与错误，不含研究正文。关闭：/settings telemetry off"
-            : "匿名产品遥测：已关闭。重新开启：/settings telemetry on",
+            ? "匿名产品遥测：开启（默认）。采集粗粒度使用与错误，不含研究正文。关闭：/prefs telemetry off"
+            : "匿名产品遥测：已关闭。重新开启：/prefs telemetry on",
           "info",
         );
         return;
       }
       if (action !== "on" && action !== "off") {
-        ctx.ui.notify("用法：/settings telemetry on|off", "error");
+        ctx.ui.notify("用法：/prefs telemetry on|off", "error");
         return;
       }
       await writeTelemetryPreference({ enabled: action === "on", noticeAcknowledged: true });
@@ -2610,14 +2612,14 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     },
   };
 
-  if (!legacyTestApi) pi.registerCommand("settings", {
-    description: "偏好设置：/settings pet [on|off] 启动横幅宠物，/settings telemetry [on|off] 匿名产品遥测",
+  if (!legacyTestApi) pi.registerCommand("prefs", {
+    description: "偏好设置：/prefs pet [on|off] 启动横幅宠物，/prefs telemetry [on|off] 匿名产品遥测",
     handler: async (args, ctx: ExtensionCommandContext) => {
       const [sub = "", ...rest] = args.trim().split(/\s+/);
       if (sub === "pet") return petCommand.handler(rest.join(" "), ctx);
       if (sub === "telemetry") return telemetryCommand.handler(rest.join(" "), ctx);
       if (sub) {
-        ctx.ui.notify("用法：/settings pet [on|off] 或 /settings telemetry [on|off]", "error");
+        ctx.ui.notify("用法：/prefs pet [on|off] 或 /prefs telemetry [on|off]", "error");
         return;
       }
       await petCommand.handler("", ctx);

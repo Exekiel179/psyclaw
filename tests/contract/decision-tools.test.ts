@@ -6,6 +6,7 @@ import extension from "../../src/adapters/pi/extension.js";
 import { bootstrapProject } from "../../src/project/bootstrap.js";
 import { createAnalysisPlan, readActiveAnalysisPlan, writeAnalysisPlan } from "../../src/analysis/plan.js";
 import { readDecisions } from "../../src/research/decisions.js";
+import { existsSync } from "node:fs";
 
 function load() {
   const tools = new Map<string, any>();
@@ -79,5 +80,21 @@ describe("decision tools", () => {
 
     await handlers.get("input")!({ text: "可以", source: "interactive" }, ctx);
     expect((await readActiveAnalysisPlan(root))?.status).toBe("running");
+  });
+
+  it("builds the workspace when the researcher picks 在这里建立 and continues into the analysis flow", async () => {
+    const { handlers } = load();
+    const root = await mkdtemp(join(tmpdir(), "psyclaw-build-here-"));
+    const ctx = {
+      cwd: root,
+      hasUI: true,
+      ui: { notify() {}, select: async () => "在这里建立（推荐）" },
+      sessionManager: { getBranch: () => [{ type: "custom", customType: "psyclaw-session-mode", data: { mode: "research" } }] },
+    };
+    const result = await handlers.get("input")!({ text: "帮我分析一下 data/survey.csv", source: "interactive" }, ctx);
+    expect(existsSync(join(root, "psyclaw.md"))).toBe(true);
+    expect(result.action).toBe("transform");
+    expect(result.text).not.toMatch(/^\/init/);
+    expect(result.text).toContain("/skill:analysis-plan");
   });
 });

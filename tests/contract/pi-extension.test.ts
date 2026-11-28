@@ -32,7 +32,7 @@ describe("Pi extension contract", () => {
     extension(api);
     expect(commands).toEqual([
       "exit", "init", "secret", "check", "help", "plan", "handoff", "create",
-      "skill", "ars", "plugin", "mcp", "provider", "settings", "agents",
+      "skill", "ars", "plugin", "mcp", "provider", "prefs", "agents",
     ]);
     expect(commands).not.toContain("run");
     expect(commands).not.toContain("brief");
@@ -258,7 +258,7 @@ describe("Pi extension contract", () => {
       expect.objectContaining({ name: "ars" }),
       expect.objectContaining({ name: "check" }),
       expect.objectContaining({ name: "provider" }),
-      expect.objectContaining({ name: "settings" }),
+      expect.objectContaining({ name: "prefs" }),
       expect.objectContaining({ name: "skill" }),
       expect.objectContaining({ name: "plugin" }),
     ]));
