@@ -47,8 +47,8 @@ describe("data access display levels", () => {
     expect(scriptOnlyBlock("bash", { command: `python3 analysis/scripts/cat.py ${secret}` }, defaults)).toBeUndefined();
     expect(scriptOnlyBlock("bash", { command: `Rscript analysis/scripts/run_all.R ${secret}` }, defaults)).toBeUndefined();
     expect(scriptOnlyBlock("bash", { command: "Rscript analysis/scripts/run_all.R && cat data/secret/scores.csv" }, defaults)).toContain("script-only");
-    expect(scriptOnlyBlock("edit", { path: ".psyclaw/data-access.json" }, defaults)).toContain("/data-access");
-    expect(scriptOnlyBlock("bash", { command: "printf full > .psyclaw/data-access.json" }, defaults)).toContain("/data-access");
+    expect(scriptOnlyBlock("edit", { path: ".psyclaw/data-access.json" }, defaults)).toContain("/secret");
+    expect(scriptOnlyBlock("bash", { command: "printf full > .psyclaw/data-access.json" }, defaults)).toContain("/secret");
     expect(scriptOnlyBlock("read", { path: ".psyclaw/data-access.json" }, defaults)).toBeUndefined();
     expect(scriptOnlyBlock("read", { path: ".psyclaw/cache/tool-output/call.txt" }, defaults)).toContain("psyclaw_recall_output");
     expect(scriptOnlyBlock("psyclaw_recall_output", { path: ".psyclaw/cache/tool-output/call.txt" }, defaults)).toBeUndefined();
@@ -81,6 +81,6 @@ describe("data access display levels", () => {
 
   it("tells analysis mode that data/secret is script-only", () => {
     expect(sessionModePrompt("analysis")).toContain("data/secret is script-only");
-    expect(sessionModePrompt("analysis")).toContain("/data-access");
+    expect(sessionModePrompt("analysis")).toContain("/secret");
   });
 });

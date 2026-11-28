@@ -61,8 +61,8 @@ describe("stats intent router", () => {
     expect(research).toContain("/plan");
     expect(research).not.toContain("我已审阅并批准本方案");
     expect(analysisSoftRoutePrompt()).toContain("analysis-plan");
-    expect(research).toContain("/grill");
-    expect(research).toContain("/brainstorm");
+    expect(research).toContain("/ars grill");
+    expect(research).toContain("/ars brainstorm");
     expect(sessionModePrompt("basic")).not.toContain("Analysis soft-route");
   });
 });

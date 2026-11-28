@@ -17,10 +17,10 @@ describe("Pi extension contract", () => {
     } as any;
     extension(api);
     // With a legacy Pi API (no registerTool) the extension keeps a minimal
-    // research surface: /verify and /model stay reachable for the CLI/simple
-    // hosts, while UI-gated research commands (agents/grill/...) are not
+    // research surface: /check and /model stay reachable for the CLI/simple
+    // hosts, while UI-gated research commands (agents/ars/...) are not
     // registered at all.
-    expect([...commands.keys()]).toEqual(["exit", "init", "secret", "data-access", "crosscheck", "verify", "help", "plan", "handoff", "model"]);
+    expect([...commands.keys()]).toEqual(["exit", "init", "secret", "check", "help", "plan", "handoff", "model"]);
   });
 
   it("registers the full research command surface on a modern Pi API", () => {
@@ -31,9 +31,8 @@ describe("Pi extension contract", () => {
     } as any;
     extension(api);
     expect(commands).toEqual([
-      "exit", "init", "secret", "data-access", "crosscheck", "verify", "help", "plan", "handoff", "grill", "brainstorm", "review", "loop",
-      "create-skill", "create-hook", "create-rule", "create-subagent",
-      "skill", "skill-preference", "biosignal", "ars", "plugin", "mcp", "provider", "pet", "telemetry", "agents",
+      "exit", "init", "secret", "check", "help", "plan", "handoff", "create",
+      "skill", "ars", "plugin", "mcp", "provider", "settings", "agents",
     ]);
     expect(commands).not.toContain("run");
     expect(commands).not.toContain("brief");
@@ -44,7 +43,7 @@ describe("Pi extension contract", () => {
     const handlers = new Map<string, (event: any, ctx: any) => Promise<any>>();
     const api = {
       registerCommand(name: string, options: { handler: (args: string, ctx: any) => Promise<void> }) {
-        if (name === "data-access") command = options.handler;
+        if (name === "secret") command = options.handler;
       },
       registerTool() {},
       on(name: string, handler: (event: any, ctx: any) => Promise<any>) {
@@ -63,7 +62,8 @@ describe("Pi extension contract", () => {
     expect(blocked.terminate).toBeUndefined();
     expect(notes.join("\n")).not.toContain("99");
 
-    await command!("set data/scores.csv script-only", ctx);
+    await writeFile(join(root, "data/scores.csv"), "id,score\n1,99\n", "utf8");
+    await command!("data/scores.csv", ctx);
     const script = await handlers.get("tool_call")!(
       { toolName: "bash", toolCallId: "2", input: { command: "Rscript analysis/scripts/run_all.R data/scores.csv" } },
       ctx,
@@ -255,11 +255,10 @@ describe("Pi extension contract", () => {
     } as any;
     extension(api);
     expect(commands).toEqual(expect.arrayContaining([
-      expect.objectContaining({ name: "grill" }),
-      expect.objectContaining({ name: "loop" }),
+      expect.objectContaining({ name: "ars" }),
+      expect.objectContaining({ name: "check" }),
       expect.objectContaining({ name: "provider" }),
-      expect.objectContaining({ name: "pet" }),
-      expect.objectContaining({ name: "telemetry" }),
+      expect.objectContaining({ name: "settings" }),
       expect.objectContaining({ name: "skill" }),
       expect.objectContaining({ name: "plugin" }),
     ]));
@@ -272,7 +271,7 @@ describe("Pi extension contract", () => {
     const messages: Array<{ text: string; options?: { deliverAs?: string } }> = [];
     const api = {
       registerCommand(name: string, options: { handler: (args: string, ctx: any) => Promise<void> }) {
-        if (name === "brainstorm") brainstormHandler = options.handler;
+        if (name === "ars") brainstormHandler = (args, ctx) => options.handler(`brainstorm ${args}`, ctx);
       },
       registerTool() {},
       sendUserMessage(text: string, options?: { deliverAs?: string }) { messages.push({ text, options }); },
@@ -286,14 +285,14 @@ describe("Pi extension contract", () => {
     });
 
     expect(messages).toHaveLength(1);
-    expect(messages[0]?.text).toContain("这是 /brainstorm");
-    expect(messages[0]?.text).not.toContain("不是 /grill");
+    expect(messages[0]?.text).toContain("这是 /ars brainstorm");
+    expect(messages[0]?.text).not.toContain("不是 /ars grill");
     expect(messages[0]?.text).toContain("不要加载 academic-grill");
     expect(messages[0]?.text).not.toContain("先调用 psyclaw_skill");
     expect(messages[0]?.text).toContain("头脑风暴主题：生成式 AI 与大学生批判性思维");
     expect(messages[0]?.options).toEqual({});
     expect(notifications[0]).toContain("已启动研究方向头脑风暴");
-    expect(notifications[0]).not.toContain("不经过 /grill");
+    expect(notifications[0]).not.toContain("不经过 /ars grill");
   });
 
   it("starts the academic grill with the requested subject", async () => {
@@ -301,7 +300,7 @@ describe("Pi extension contract", () => {
     const messages: Array<{ text: string; options?: { deliverAs?: string } }> = [];
     const api = {
       registerCommand(name: string, options: { handler: (args: string, ctx: any) => Promise<void> }) {
-        if (name === "grill") grillHandler = options.handler;
+        if (name === "ars") grillHandler = (args, ctx) => options.handler(`grill ${args}`, ctx);
       },
       registerTool() {},
       sendUserMessage(text: string, options?: { deliverAs?: string }) { messages.push({ text, options }); },
@@ -322,7 +321,7 @@ describe("Pi extension contract", () => {
     expect(notifications[0]).toContain("已启动学术追问");
   });
 
-  it("exposes /crosscheck as process AI review and /verify as substance AI review", async () => {
+  it("exposes /check quick as process AI review and /check full as substance AI review", async () => {
     const root = await mkdtemp(join(tmpdir(), "psyclaw-extension-verify-"));
     await bootstrapProject({ root, goal: "verify split", paradigm: "survey-observational" });
     let crosscheckHandler: ((args: string, ctx: any) => Promise<void>) | undefined;
@@ -330,8 +329,10 @@ describe("Pi extension contract", () => {
     const messages: string[] = [];
     const api = {
       registerCommand(name: string, options: { handler: (args: string, ctx: any) => Promise<void> }) {
-        if (name === "crosscheck") crosscheckHandler = options.handler;
-        if (name === "verify") verifyHandler = options.handler;
+        if (name === "check") {
+          crosscheckHandler = (args, ctx) => options.handler(`quick ${args}`, ctx);
+          verifyHandler = (args, ctx) => options.handler(`full ${args}`, ctx);
+        }
       },
       registerTool() {},
       sendUserMessage(text: string) { messages.push(text); },
@@ -346,7 +347,7 @@ describe("Pi extension contract", () => {
     });
     expect(messages[0]).toContain("过程性交叉核对");
     expect(messages[0]).toContain("引文真实性");
-    expect(processNotes[0]).toContain("过程性 /crosscheck");
+    expect(processNotes[0]).toContain("过程核对 /check quick");
 
     const substanceNotes: string[] = [];
     await verifyHandler?.("primary effect claims", {
@@ -356,7 +357,7 @@ describe("Pi extension contract", () => {
     });
     expect(messages[1]).toContain("整体性实质验证");
     expect(messages[1]).toContain("分析结果是否属实");
-    expect(substanceNotes[0]).toContain("整体性 /verify");
+    expect(substanceNotes[0]).toContain("整体验证 /check full");
   });
 
   it("opens the MCP manager as a custom page and preserves status fallback", async () => {
@@ -426,7 +427,7 @@ describe("Pi extension contract", () => {
     expect(names).not.toContain("run");
     expect(names).not.toContain("brief");
     expect(names).toContain("init");
-    expect(names).toContain("verify");
+    expect(names).toContain("check");
   });
 
   describe("interactive LLM telemetry", () => {

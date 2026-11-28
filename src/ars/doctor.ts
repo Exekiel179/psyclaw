@@ -37,7 +37,7 @@ export async function buildArsDoctorReport(input: ArsDoctorInput): Promise<strin
   const hasMultiAgentTool = [...tools].some((name) =>
     name.includes("ars_multi_agent") || name.includes("multi_agent") || name.includes("multi-agent"));
   const hasAgentsCommand = commands.has("agents") || commands.has("create-subagent");
-  const hasAnalysisHooks = true; // PsyClaw ships declarative analysis hooks + /create-hook
+  const hasAnalysisHooks = true; // PsyClaw ships declarative analysis hooks + /create hook
   const hasToolCallGate = input.projectActive === true;
 
   const pythonInvocation = await resolvePython();
@@ -68,7 +68,7 @@ export async function buildArsDoctorReport(input: ArsDoctorInput): Promise<strin
     : "未发现 PsyClaw 编排入口（异常：应随包提供 psyclaw_ars_multi_agent 与 /agents）";
 
   const hooks = [
-    "PsyClaw analysis hooks ✓（/create-hook、.psyclaw/analysis-hooks.json；已 /init 项目的分析路径强制门禁）",
+    "PsyClaw analysis hooks ✓（/create hook、.psyclaw/analysis-hooks.json；已 /init 项目的分析路径强制门禁）",
     hasToolCallGate
       ? "tool_call 审批 ✓（项目已 /init；高后果写入/外发需确认）"
       : "tool_call 审批：尚未 /init（普通对话不拦截）",

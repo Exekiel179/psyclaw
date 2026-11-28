@@ -40,7 +40,7 @@ Use this skill only in **analysis** mode. Do not start academic/ARS writing from
 
    If a revise option is chosen, apply that alternative and resubmit the same card once. Do not ask open follow-up questions about what to change.
 5. **Auto mode** — If the user said `/plan auto`, proceed without ritual, but every report/script summary must state **「未经人审批」**.
-6. **Crosscheck / verify (human-gated)** — Do **not** start `/crosscheck` or `/verify` automatically. After scripts (or before a costly pass), ask whether to open that block; only run it after an explicit yes. Skipping must mark **「未经核对」**.
+6. **Crosscheck / verify (human-gated)** — Do **not** start `/check quick` or `/check full` automatically. After scripts (or before a costly pass), ask whether to open that block; only run it after an explicit yes. Skipping must mark **「未经核对」**.
 7. **Execute** — Local reproducible scripts under `analysis/scripts/` by default; MCP only for special backends or explicit request.
 8. **Handoff** — Update `analysis/HANDOFF.md` before academic mode. Final Panel「核实」remains required for completion.
 
@@ -57,4 +57,4 @@ Keep state in `analysis/plans/` (`/plan new|status|auto|human|run|defer|handoff`
 - Never overwrite `data/raw`.
 - No novel stats algorithms in PsyClaw core.
 - Do not merge with ARS planning.
-- Model **proposes** crosschecks after asking; humans mark items — do not expect users to invent `/verify` ids themselves.
+- Model **proposes** crosschecks after asking; humans mark items — do not expect users to invent `/check full` ids themselves.

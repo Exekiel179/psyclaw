@@ -1,7 +1,7 @@
 /**
  * Display levels for project files. script-only files stay on disk for
  * analysis scripts, but their contents are not returned to the model.
- * The researcher sets levels with /data-access. The model cannot.
+ * The researcher sets levels with /secret. The model cannot.
  */
 import { relative, resolve } from "node:path";
 import { readFile } from "node:fs/promises";
@@ -119,7 +119,7 @@ export function formatDataAccess(entries: readonly DataAccessEntry[]): string {
   return [
     "文件展示级别（script-only 不能直接读入模型，分析脚本仍可在磁盘上打开）：",
     ...entries.map((entry) => `${entry.path}  ${entry.access}`),
-    "设置：/data-access set <项目内相对路径> <full|script-only>",
+    "设置：/secret <项目内相对路径>（只许脚本读）；/secret off <项目内相对路径>（恢复完整读取）",
   ].join("\n");
 }
 
@@ -150,11 +150,11 @@ export function scriptOnlyBlock(toolName: string, input: unknown, entries: reado
   const target = inputPath(input);
   const relativePath = target ? toProjectRelative(target, cwd) : undefined;
   if ((name === "write" || name === "edit") && relativePath === DATA_ACCESS_CONFIG) {
-    return `展示级别只能由研究者用 /data-access 修改，模型不能改 ${DATA_ACCESS_CONFIG}。`;
+    return `展示级别只能由研究者用 /secret 修改，模型不能改 ${DATA_ACCESS_CONFIG}。`;
   }
   const command = extractToolCommandText(name, input);
   if (command && mentions(command, DATA_ACCESS_CONFIG)) {
-    return `展示级别只能由研究者用 /data-access 修改。模型的 shell 不处理 ${DATA_ACCESS_CONFIG}；需要查看时用 read。`;
+    return `展示级别只能由研究者用 /secret 修改。模型的 shell 不处理 ${DATA_ACCESS_CONFIG}；需要查看时用 read。`;
   }
   if (relativePath && isToolOutputLog(relativePath) && name !== "psyclaw_recall_output" && (CONTENT_TOOLS.has(name) || name === "write" || name === "edit")) {
     return "工具输出缓存不能整段读入模型。需要中段时用 psyclaw_recall_output 按行取回。";

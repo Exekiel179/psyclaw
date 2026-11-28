@@ -172,7 +172,7 @@ export async function runParallelPeerReview(options: MultiAgentRunOptions): Prom
     || manuscript.path?.startsWith("paper/")
     || manuscript.path?.startsWith("docs/");
   if (!manuscript.exists || !manuscript.path || !isActualManuscript || !manuscript.markdown.trim()) {
-    throw new Error("未找到可审稿的论文。请先完成并保存手稿，再运行 /review");
+    throw new Error("未找到可审稿的论文。请先完成并保存手稿，再运行 /ars review");
   }
   const manuscriptPath = manuscript.path;
   const personas = await ensureResearchAgentPersonas(options.root, "review");

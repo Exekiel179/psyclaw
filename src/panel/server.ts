@@ -1420,7 +1420,7 @@ export function createPanelServer(root: string, options: PanelServerOptions = {}
         }
         const kind = typeof body.kind === "string" ? body.kind as CrosscheckKind : undefined;
         const notes = typeof body.notes === "string" ? body.notes : undefined;
-        // Panel clicks are human approvals (internal human-approve). AI process/substance passes use /crosscheck and /verify.
+        // Panel clicks are human approvals (internal human-approve). AI process/substance passes use /check quick and /check full.
         const checklist = await markVerifyItem(root, id, status, notes, kind, { source: "human" });
         response.writeHead(200, { "content-type": "application/json" });
         response.end(JSON.stringify({ schemaVersion: "psyclaw/crosscheck/v1", checklist }));

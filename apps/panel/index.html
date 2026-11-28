@@ -2032,7 +2032,7 @@
             <div id="console-log" class="console-log">
               <div class="log-entry sys">
                 <div class="log-sys">
-                  💡 <strong>对话已就绪</strong>：与 PsyClaw 智能体安全连接。支持 <code>/init</code>、<code>/plan</code>、<code>/grill</code>、<code>/crosscheck</code>（AI 核验）等指令。
+                  💡 <strong>对话已就绪</strong>：与 PsyClaw 智能体安全连接。支持 <code>/init</code>、<code>/plan</code>、<code>/ars grill</code>、<code>/check quick</code>（AI 核验）等指令。
                 </div>
               </div>
             </div>
@@ -2404,7 +2404,7 @@ async function loadChecklist() {
           <button class="button" data-check-id="${esc(item.id)}" data-check-status="skipped">跳过</button>
         </td>
       </tr>`;
-    }).join("") || `<tr><td colspan="6"><div class="checklist-empty"><strong>清单为空</strong><span>暂无交叉核验项；可在对话中发起 /crosscheck</span></div></td></tr>`;
+    }).join("") || `<tr><td colspan="6"><div class="checklist-empty"><strong>清单为空</strong><span>暂无交叉核验项；可在对话中发起 /check quick</span></div></td></tr>`;
     body.querySelectorAll("[data-check-id]").forEach(btn => {
       btn.addEventListener("click", async () => {
         await json("/api/crosscheck", {
@@ -3485,8 +3485,8 @@ $("console-send-btn").addEventListener("click", () => sendConsoleMessage());
 const DEFAULT_SLASH_COMMANDS = [
   { cmd: "/init", blurb: "初始化项目" },
   { cmd: "/plan", blurb: "分析方案" },
-  { cmd: "/crosscheck", blurb: "过程性核对" },
-  { cmd: "/verify", blurb: "实质性验证" },
+  { cmd: "/check quick", blurb: "过程性核对" },
+  { cmd: "/check full", blurb: "实质性验证" },
   { cmd: "/handoff", blurb: "写入交接" },
   { cmd: "/provider", blurb: "模型 Provider" },
   { cmd: "/mcp", blurb: "MCP 管理" },
@@ -3494,11 +3494,11 @@ const DEFAULT_SLASH_COMMANDS = [
   { cmd: "/plugin", blurb: "Plugin 管理" },
   { cmd: "/panel", blurb: "打开工作台" },
   { cmd: "/reload", blurb: "热更新能力" },
-  { cmd: "/telemetry", blurb: "遥测偏好" },
+  { cmd: "/settings telemetry", blurb: "遥测偏好" },
   { cmd: "/help", blurb: "使用速览" },
-  { cmd: "/review", blurb: "模拟审稿" },
-  { cmd: "/brainstorm", blurb: "头脑风暴" },
-  { cmd: "/grill", blurb: "学术压力测试" },
+  { cmd: "/ars review", blurb: "模拟审稿" },
+  { cmd: "/ars brainstorm", blurb: "头脑风暴" },
+  { cmd: "/ars grill", blurb: "学术压力测试" },
   { cmd: "/ars", blurb: "学术流程" },
 ];
 

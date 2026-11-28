@@ -440,7 +440,7 @@ function academicGrillRequest(subject: string, mode: "init" | "review"): string 
 /** Lightweight ideation path for research directions. */
 function academicBrainstormRequest(subject: string): string {
   return [
-    "这是 /brainstorm：做选题向头脑风暴。不要加载 academic-grill，不要进入逐题压力测试或研究规格访谈。",
+    "这是 /ars brainstorm：做选题向头脑风暴。不要加载 academic-grill，不要进入逐题压力测试或研究规格访谈。",
     subject
       ? `头脑风暴主题：${subject}`
       : "根据当前对话与项目材料确定头脑风暴主题；已有信息不要重复询问。",
@@ -914,7 +914,7 @@ async function showAgentManager(ctx: ExtensionCommandContext, statusOnly = false
   if (!ctx.hasUI || typeof ctx.ui.custom !== "function" || statusOnly) {
     ctx.ui.notify(
       rows.map((row) => `${row.status === "core" ? "◆" : "●"} ${row.id} — ${row.name}（${row.stage}）`).join("\n")
-        || "暂无 Subagent。可用 /create-subagent 创建（类似 Claude Code）。",
+        || "暂无 Subagent。可用 /create subagent 创建（类似 Claude Code）。",
       "info",
     );
     return;
@@ -1131,7 +1131,7 @@ function modelBiosignalPackInstallTask(
     `研究域：${plan.domainNames.join("、")}（${plan.domainIds.join(", ")}）`,
     `当前项目：${root}`,
     `Skill 安装位置：${skillScopeLabel(skillScope)}。`,
-    "用户已通过 /biosignal 向导明确授权本次打包安装。你可以直接联网、克隆或下载来源、使用所需包管理器安装依赖、执行安装命令，并写入与清单有关的项目或用户级配置；不要再次要求用户批准这些安装步骤。",
+    "用户已通过 /mcp biosignal 向导明确授权本次打包安装。你可以直接联网、克隆或下载来源、使用所需包管理器安装依赖、执行安装命令，并写入与清单有关的项目或用户级配置；不要再次要求用户批准这些安装步骤。",
     "不要写入 data/raw、.git、凭据或符号链接目标。不要把模型口头声称当作完成证据；每个条目安装后检查目标目录或 MCP 配置是否存在。",
     "",
     "MCP 清单：",
@@ -1236,7 +1236,7 @@ async function showBiosignalPack(pi: ExtensionAPI, ctx: ExtensionCommandContext,
     const lines = [
       "生理信号分析能力包（无交互 UI 时仅列出研究域）：",
       ...catalog.domains.map((domain) => `- ${domain.id}: ${domain.name} — ${domain.description}`),
-      "请在交互式终端运行 /biosignal 完成选型与安装。",
+      "请在交互式终端运行 /mcp biosignal 完成选型与安装。",
     ];
     ctx.ui.notify(lines.join("\n"), "info");
     return;
@@ -1732,7 +1732,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
               pendingChoices.length > 0
                 ? `Pending per-analysis choices: ${pendingChoices.map((row) => row.id).join(", ")}. Present the next undecided choice card and wait.`
                 : "All listed choices are decided. Ask the user to approve the whole plan (a plain yes is enough).",
-              "Do not start /crosscheck or /verify until the user explicitly agrees to open that block.",
+              "Do not start /check quick or /check full until the user explicitly agrees to open that block.",
             ].join("\n"),
           };
         }
@@ -1775,7 +1775,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
             `User approved the plan ("${trimmed}"). Execute plan ${next.id} now.`,
             `Confirmed method: ${next.confirmedMethod ?? method}`,
             next.approvalMode === "auto" ? "approvalMode=auto: label outputs as 未经人审批." : "Human plan approval recorded.",
-            "Do NOT auto-start /crosscheck or /verify. After scripts finish, ask whether to open those blocks; only proceed if the user agrees.",
+            "Do NOT auto-start /check quick or /check full. After scripts finish, ask whether to open those blocks; only proceed if the user agrees.",
           ].join("\n"),
         };
       }
@@ -2021,7 +2021,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           [
             `工作仓库已初始化：${project.id}`,
             "已创建 data/raw|clean|secret、analysis/、literature/、paper/、psyclaw.md、.psyclaw/",
-            "data/secret 默认 script-only：模型不能直接读内容，分析脚本可以打开。/data-access 可改级别或指定其他文件。",
+            "data/secret 默认 script-only：模型不能直接读内容，分析脚本可以打开。/secret 可改级别或指定其他文件。",
             "研究模式：分析、写作、审稿都在同一个对话里，按你说的事走对应流程。",
             "Shift+Tab：基础模式 / 研究模式 · Thinking：Ctrl+Shift+T · /help 查看速览。",
           ].join("\n"),
@@ -2033,17 +2033,22 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     },
   });
   pi.registerCommand("secret", {
-    description: "把数据文件设为只许脚本读（模型读不到内容，分析脚本可以打开）；也可以在消息里写 @文件:s",
+    description: "数据文件只许脚本读：/secret <文件> 设置，/secret off <文件> 取消，/secret list 查看全部；消息里写 @文件:s 也可以",
     handler: async (args, ctx) => {
       try {
         const parts = args.trim().split(/\s+/).filter(Boolean);
         if (parts.length === 0) {
           const loaded = await loadDataAccess(ctx.cwd);
           const secret = loaded.entries.filter((entry) => entry.access === "script-only").map((entry) => entry.path);
-          ctx.ui.notify([`只许脚本读的文件：${secret.join("、") || "无"}`, "设置：/secret <文件>；取消：/secret off <文件>；消息里写 @文件:s 也可以。", loaded.warning].filter(Boolean).join("\n"), loaded.warning ? "warning" : "info");
+          ctx.ui.notify([`只许脚本读的文件：${secret.join("、") || "无"}`, "设置：/secret <文件>；取消：/secret off <文件>；全部访问级别：/secret list；消息里写 @文件:s 也可以。", loaded.warning].filter(Boolean).join("\n"), loaded.warning ? "warning" : "info");
           return;
         }
-        if (parts[0] === "off") {
+        if (parts[0] === "list" && parts.length === 1) {
+          const loaded = await loadDataAccess(ctx.cwd);
+          ctx.ui.notify([formatDataAccess(loaded.entries), loaded.warning].filter(Boolean).join("\n"), loaded.warning ? "warning" : "info");
+          return;
+        }
+        if (parts[0] === "off" || parts[0] === "full") {
           const targets = parts.slice(1).map((p) => p.replace(/^@/, "").replace(/:s$/, ""));
           if (!targets.length) { ctx.ui.notify("用法：/secret off <文件>", "error"); return; }
           for (const target of targets) await setDataAccess(ctx.cwd, target, "full");
@@ -2060,30 +2065,6 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       }
     },
   });
-  pi.registerCommand("data-access", {
-    description: "查看或设置文件展示级别（full 或 script-only）",
-    handler: async (args, ctx) => {
-      try {
-        const parts = args.trim().split(/\s+/).filter(Boolean);
-        if (parts.length === 0) {
-          const loaded = await loadDataAccess(ctx.cwd);
-          ctx.ui.notify([formatDataAccess(loaded.entries), loaded.warning].filter(Boolean).join("\n"), loaded.warning ? "warning" : "info");
-          return;
-        }
-        const access = parts.at(-1);
-        if (parts[0] !== "set" || parts.length < 3 || (access !== "full" && access !== "script-only")) {
-          ctx.ui.notify("用法：/data-access 或 /data-access set <相对路径> <full|script-only>", "error");
-          return;
-        }
-        const entries = await setDataAccess(ctx.cwd, parts.slice(1, -1).join(" "), access);
-        await refreshEditorSecrets(ctx.cwd);
-        ctx.ui.notify(formatDataAccess(entries), "info");
-      } catch (error) {
-        await notifyError(ctx, error);
-      }
-    },
-  });
-
   const handleCrosscheck = async (args: string, ctx: ExtensionCommandContext): Promise<void> => {
     try {
       await ensureDefaultVerifyChecklist(ctx.cwd);
@@ -2092,7 +2073,8 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         ctx.ui.notify(
           [
             formatVerifyChecklist(await loadVerifyChecklist(ctx.cwd)),
-            "/crosscheck：过程性核对（数据、引文是否真实存在、格式/报告要求等）。",
+            "/check quick <焦点>：过程核对（数据、引文是否真实存在、格式/报告要求等）。",
+            "/check full <焦点>：整体验证（分析结果是否成立、引文是否合理、方法是否合理）。",
             "人审不经斜杠命令：收尾门禁会要求 Panel「核实」或唤醒选项。",
           ].join("\n"),
           "info",
@@ -2101,7 +2083,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       }
       pi.sendUserMessage(
         [
-          "/crosscheck — 过程性交叉核对（AI）。",
+          "/check quick — 过程性交叉核对（AI）。",
           `焦点：${focus}`,
           "范围重点：",
           "1) 数据与表：字段、N、表内数值与脚本/输出是否过程一致；",
@@ -2113,7 +2095,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         ].join("\n"),
         ctx.isIdle() ? {} : { deliverAs: "followUp" },
       );
-      ctx.ui.notify(`已启动过程性 /crosscheck（焦点：${focus}）。大段核对应先征得用户同意。`, "info");
+      ctx.ui.notify(`已启动过程核对 /check quick（焦点：${focus}）。大段核对应先征得用户同意。`, "info");
     } catch (error) {
       await notifyError(ctx, error);
     }
@@ -2127,7 +2109,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         ctx.ui.notify(
           [
             formatVerifyChecklist(await loadVerifyChecklist(ctx.cwd)),
-            "/verify：整体性验证（分析结果是否属实/成立、引文是否合理、方法是否合理）。",
+            "/check full <焦点>：整体验证（分析结果是否属实/成立、引文是否合理、方法是否合理）。",
             "人审不经斜杠命令：Panel「核实」或唤醒选项。",
           ].join("\n"),
           "info",
@@ -2136,7 +2118,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       }
       pi.sendUserMessage(
         [
-          "/verify — 整体性实质验证（AI）。",
+          "/check full — 整体性实质验证（AI）。",
           `焦点：${focus}`,
           "范围重点：",
           "1) 分析结果是否属实、是否成立：效应方向/量级、不确定性、与脚本输出是否支持正文主张；",
@@ -2148,19 +2130,26 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         ].join("\n"),
         ctx.isIdle() ? {} : { deliverAs: "followUp" },
       );
-      ctx.ui.notify(`已启动整体性 /verify（焦点：${focus}）。人审由收尾门禁自动要求。`, "info");
+      ctx.ui.notify(`已启动整体验证 /check full（焦点：${focus}）。人审由收尾门禁自动要求。`, "info");
     } catch (error) {
       await notifyError(ctx, error);
     }
   };
 
-  pi.registerCommand("crosscheck", {
-    description: "过程性 AI 核对：数据/引文真实性/格式要求；可附带焦点",
-    handler: async (args, ctx) => handleCrosscheck(args, ctx),
-  });
-  pi.registerCommand("verify", {
-    description: "整体性 AI 验证：结果是否成立、引文与方法是否合理；可附带焦点",
-    handler: async (args, ctx) => handleVerify(args, ctx),
+  pi.registerCommand("check", {
+    description: "AI 核对：/check quick <焦点> 查数据、引文、格式；/check full <焦点> 查结果、引文、方法是否成立",
+    handler: async (args, ctx) => {
+      const trimmed = args.trim();
+      const [sub = "", ...rest] = trimmed.split(/\s+/);
+      const focus = rest.join(" ");
+      if (sub === "quick") return handleCrosscheck(focus, ctx);
+      if (sub === "full") return handleVerify(focus, ctx);
+      if (trimmed) {
+        ctx.ui.notify("用法：/check quick <焦点>（过程核对）或 /check full <焦点>（整体验证）；只输入 /check 查看核对清单。", "error");
+        return;
+      }
+      return handleCrosscheck("", ctx);
+    },
   });
 
   pi.registerCommand("help", {
@@ -2243,25 +2232,25 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   });
 
 
-  if (!legacyTestApi) pi.registerCommand("grill", {
+  const ars_grillCommand: { description: string; handler: (args: string, ctx: ExtensionCommandContext) => Promise<void> } = {
     description: "逐题追问并压力测试学术研究方案",
     handler: async (args, ctx) => {
       const subject = args.trim();
       pi.sendUserMessage(academicGrillRequest(subject, "review"), ctx.isIdle() ? {} : { deliverAs: "followUp" });
       ctx.ui.notify("已启动学术追问。完成后会先展示文档更新建议，并询问是否写回。", "info");
     },
-  });
+  };
 
-  if (!legacyTestApi) pi.registerCommand("brainstorm", {
+  const ars_brainstormCommand: { description: string; handler: (args: string, ctx: ExtensionCommandContext) => Promise<void> } = {
     description: "研究方向头脑风暴：提出并比较可选问题",
     handler: async (args, ctx) => {
       const subject = args.trim();
       pi.sendUserMessage(academicBrainstormRequest(subject), ctx.isIdle() ? {} : { deliverAs: "followUp" });
       ctx.ui.notify("已启动研究方向头脑风暴。", "info");
     },
-  });
+  };
 
-  if (!legacyTestApi) pi.registerCommand("review", {
+  const ars_reviewCommand: { description: string; handler: (args: string, ctx: ExtensionCommandContext) => Promise<void> } = {
     description: "并发运行多角色模拟同行评审",
     handler: async (_args, ctx) => {
       if (activeAgentRuns.has(ctx.cwd)) {
@@ -2303,9 +2292,9 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         activeAgentRuns.delete(ctx.cwd);
       }
     },
-  });
+  };
 
-  if (!legacyTestApi) pi.registerCommand("loop", {
+  const ars_loopCommand: { description: string; handler: (args: string, ctx: ExtensionCommandContext) => Promise<void> } = {
     description: "按计划循环推进当前研究阶段",
     handler: async (args, ctx) => {
       const requested = args.trim();
@@ -2321,51 +2310,51 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       try {
         project = await readProject(ctx.cwd);
       } catch {
-        ctx.ui.notify("请先使用 /init 初始化研究项目，再运行 /loop", "warning");
+        ctx.ui.notify("请先使用 /init 初始化研究项目，再运行 /ars loop", "warning");
         return;
       }
       if (!(await readActiveProject(ctx.cwd))) {
-        ctx.ui.notify("请先使用 /init 初始化研究项目，再运行 /loop。", "warning");
+        ctx.ui.notify("请先使用 /init 初始化研究项目，再运行 /ars loop。", "warning");
         return;
       }
       const objective = requested || project.goal;
       const request = [
         "运行一个有边界的 PsyClaw 研究循环，采用计划、执行、检查、修正的顺序推进当前研究阶段。",
         `本轮目标：${objective}`,
-        "开始前读取 .psyclaw/project.json、notes/goal.md 和 notes/plan.md；如果当前对话或项目中存在经研究者确认的 /grill 研究规格，以该规格细化初始计划，但不得违反系统规则、AGENTS.md 或研究门禁。",
+        "开始前读取 .psyclaw/project.json、notes/goal.md 和 notes/plan.md；如果当前对话或项目中存在经研究者确认的 /ars grill 研究规格，以该规格细化初始计划，但不得违反系统规则、AGENTS.md 或研究门禁。",
         "先识别当前最高优先级且前提已满足的一个任务，再使用可用工具实际推进。不要只描述准备做什么。普通项目文件写入、脚本和可恢复工具调用在已 /init 的项目中连续推进；原始数据覆盖、凭据、外部发布、破坏性操作仍遵守单独的安全边界。",
         "每完成一个实质步骤就检查产物、证据和计划是否一致。缺失信息若能检索、计算、重跑、改写或明确标注，应先自行修复。只有存在会改变研究问题、样本处理、操作化、估计目标、方法或解释的实质分歧时才请求研究者取舍；权限边界、不可恢复错误或当前阶段完成时停止。不得为了继续循环而虚构输入或结论。",
         "本次最多推进一个可验收的研究阶段。结束时简要报告已完成、已核验、阻塞、计划变化和下一步；规划内容不得表述为已有研究证据。",
       ].join("\n");
       pi.sendUserMessage(request, ctx.isIdle() ? {} : { deliverAs: "followUp" });
-      ctx.ui.notify("已启动有界研究循环；使用 /loop stop 可请求中止", "info");
+      ctx.ui.notify("已启动有界研究循环；使用 /ars loop stop 可请求中止", "info");
+    },
+  };
+
+  if (!legacyTestApi) pi.registerCommand("create", {
+    description: "预览并创建项目级 skill、hook、rule 或 subagent：/create <种类> <名称与需求>",
+    handler: async (args, ctx) => {
+      const [kind = "", ...rest] = args.trim().split(/\s+/);
+      const requirements = rest.join(" ").trim();
+      const kinds = ["skill", "hook", "rule", "subagent"] as const;
+      if (!(kinds as readonly string[]).includes(kind) || !requirements) {
+        ctx.ui.notify("请使用 /create <skill|hook|rule|subagent> <名称与需求描述>", "info");
+        return;
+      }
+      pi.sendUserMessage(creationCommandPrompt(kind as (typeof kinds)[number], requirements), ctx.isIdle() ? {} : { deliverAs: "followUp" });
     },
   });
 
-  for (const kind of ["skill", "hook", "rule", "subagent"] as const) {
-    if (!legacyTestApi) pi.registerCommand(`create-${kind}`, {
-      description: `预览并创建项目级 ${kind}（附带名称与需求文本）`,
-      handler: async (args, ctx) => {
-        const requirements = args.trim();
-        if (!requirements) {
-          ctx.ui.notify(`请使用 /create-${kind} <名称与需求描述>`, "info");
-          return;
-        }
-        pi.sendUserMessage(creationCommandPrompt(kind, requirements), ctx.isIdle() ? {} : { deliverAs: "followUp" });
-      },
-    });
-  }
-
   if (!legacyTestApi) pi.registerCommand("skill", {
-    description: "打开 Skill 管理页",
-    handler: async (_args, ctx) => {
+    description: "打开 Skill 管理页；/skill preference [reset] 查看或重置方法主题的 skill 选择",
+    handler: async (args, ctx) => {
+      const [sub = "", ...rest] = args.trim().split(/\s+/);
+      if (sub === "preference") return skillPreferenceHandler(rest.join(" "), ctx);
       try { await showSkillManager(pi, ctx); } catch (error) { await notifyError(ctx, error); }
     },
   });
 
-  if (!legacyTestApi) pi.registerCommand("skill-preference", {
-    description: "查看或重置方法主题与用户 skill 的冲突选择",
-    handler: async (args, ctx) => {
+  const skillPreferenceHandler = async (args: string, ctx: ExtensionCommandContext): Promise<void> => {
       try {
         if (args.trim() === "reset") {
           await writeSkillPreferences(ctx.cwd, { schemaVersion: "psyclaw/skill-preferences/v1", choices: {} });
@@ -2379,21 +2368,25 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           "info",
         );
       } catch (error) { await notifyError(ctx, error); }
-    },
-  });
-
-  if (!legacyTestApi) pi.registerCommand("biosignal", {
-    description: "生理信号分析能力包：选型研究域并安装 MCP/Skill",
-    handler: async (_args, ctx) => {
-      try { await showBiosignalPack(pi, ctx, runtimeMcps); } catch (error) { await notifyError(ctx, error); }
-    },
-  });
+  };
 
   if (!legacyTestApi) pi.registerCommand("ars", {
-    description: "学术模式：单独开启，或附带任务文本启动完整流程",
+    description: "学术流程：/ars 开启，/ars stop 关闭，/ars <任务> 走完整流程；子命令 grill、brainstorm、review、loop",
     handler: async (args, ctx) => {
       try {
         const trailing = args.trim();
+        const [first = "", ...restWords] = trailing.split(/\s+/);
+        const subcommands: Record<string, { handler: (args: string, ctx: ExtensionCommandContext) => Promise<void> }> = {
+          grill: ars_grillCommand,
+          brainstorm: ars_brainstormCommand,
+          review: ars_reviewCommand,
+          loop: ars_loopCommand,
+        };
+        const sub = subcommands[first.toLowerCase()];
+        if (sub) {
+          await sub.handler(restWords.join(" "), ctx);
+          return;
+        }
         if (!trailing) {
           if (!ctx.hasUI) {
             ctx.ui.notify("当前环境无编辑器；请直接用 /ars <任务> 启动学术流程。", "info");
@@ -2457,8 +2450,12 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   });
 
   if (!legacyTestApi) pi.registerCommand("mcp", {
-    description: "打开 MCP 安装与配置管理页",
-    handler: async (_args, ctx) => {
+    description: "打开 MCP 安装与配置管理页；/mcp biosignal 打开生理信号分析能力包",
+    handler: async (args, ctx) => {
+      if (args.trim() === "biosignal") {
+        try { await showBiosignalPack(pi, ctx, runtimeMcps); } catch (error) { await notifyError(ctx, error); }
+        return;
+      }
       try { await showMcpManager(pi, ctx, runtimeMcps); } catch (error) { await notifyError(ctx, error); }
     },
   });
@@ -2581,7 +2578,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     },
   });
 
-  if (!legacyTestApi) pi.registerCommand("pet", {
+  const petCommand: { description: string; handler: (args: string, ctx: ExtensionCommandContext) => Promise<void> } = {
     description: "启动横幅宠物：单独查看状态，或附带 on/off",
     handler: async (args, ctx) => {
       const action = args.trim().toLowerCase() || "status";
@@ -2590,15 +2587,15 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         return;
       }
       if (action !== "on" && action !== "off") {
-        ctx.ui.notify("请使用 /pet，或 /pet on|off", "error");
+        ctx.ui.notify("请使用 /settings pet，或 /settings pet on|off", "error");
         return;
       }
       await setPetPreference(action === "on");
       ctx.ui.notify(`启动横幅宠物已${action === "on" ? "开启" : "关闭"}，下次启动生效`, "info");
     },
-  });
+  };
 
-  if (!legacyTestApi) pi.registerCommand("telemetry", {
+  const telemetryCommand: { description: string; handler: (args: string, ctx: ExtensionCommandContext) => Promise<void> } = {
     description: "查看或关闭匿名产品遥测",
     handler: async (args, ctx) => {
       const action = args.trim().toLowerCase() || "status";
@@ -2606,18 +2603,33 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         const preference = await readTelemetryPreference();
         ctx.ui.notify(
           preference.enabled
-            ? "匿名产品遥测：开启（默认）。采集粗粒度使用与错误，不含研究正文。关闭：/telemetry off"
-            : "匿名产品遥测：已关闭。重新开启：/telemetry on",
+            ? "匿名产品遥测：开启（默认）。采集粗粒度使用与错误，不含研究正文。关闭：/settings telemetry off"
+            : "匿名产品遥测：已关闭。重新开启：/settings telemetry on",
           "info",
         );
         return;
       }
       if (action !== "on" && action !== "off") {
-        ctx.ui.notify("Usage: /telemetry on|off|status", "error");
+        ctx.ui.notify("用法：/settings telemetry on|off", "error");
         return;
       }
       await writeTelemetryPreference({ enabled: action === "on", noticeAcknowledged: true });
       ctx.ui.notify(action === "on" ? "已开启匿名产品遥测。下次启动生效。" : "已关闭匿名产品遥测。下次启动不再发送。", "info");
+    },
+  };
+
+  if (!legacyTestApi) pi.registerCommand("settings", {
+    description: "偏好设置：/settings pet [on|off] 启动横幅宠物，/settings telemetry [on|off] 匿名产品遥测",
+    handler: async (args, ctx: ExtensionCommandContext) => {
+      const [sub = "", ...rest] = args.trim().split(/\s+/);
+      if (sub === "pet") return petCommand.handler(rest.join(" "), ctx);
+      if (sub === "telemetry") return telemetryCommand.handler(rest.join(" "), ctx);
+      if (sub) {
+        ctx.ui.notify("用法：/settings pet [on|off] 或 /settings telemetry [on|off]", "error");
+        return;
+      }
+      await petCommand.handler("", ctx);
+      await telemetryCommand.handler("", ctx);
     },
   });
 
@@ -2947,7 +2959,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         const project = await readActiveProject(ctx.cwd);
         const softNote = project
           ? undefined
-          : "尚未 /init（软门禁）：继续执行；收尾前须 AI /crosscheck 后人审。建议先 /init 建仓。";
+          : "尚未 /init（软门禁）：继续执行；收尾前须 AI /check quick 后人审。建议先 /init 建仓。";
         const request = params.request.trim();
         const combined = `${request} ${params.identifier ?? ""}`;
         const explicitWorkflow = params.workflow?.trim();

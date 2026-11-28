@@ -61,7 +61,7 @@ export function renderCliBanner(): string {
 export function formatCliUsage(): string {
   const banner = renderCliBanner();
   const cmd = (name: string, args: string, desc: string) =>
-    `  ${c.teal(name.padEnd(10))} ${c.gray(args.padEnd(34))} ${desc}`;
+    `  ${c.teal(name.padEnd(20))} ${c.gray(args.padEnd(24))} ${desc}`;
 
   return [
     banner,
@@ -70,25 +70,26 @@ export function formatCliUsage(): string {
     "",
     cmd("/init", "[goal]", c.white("初始化研究项目工作区")),
     cmd("/plan", "[goal]", c.white("查看或新建分析方案（自然语言确认）")),
-    cmd("/secret", "[file|off file]", c.white("数据文件只许脚本读；消息里写 @文件:s 也可以")),
+    cmd("/secret", "[file|off file|list]", c.white("数据文件只许脚本读；消息里写 @文件:s 也可以")),
     cmd("/handoff", "", c.white("人审通过后写入分析交接")),
-    cmd("/crosscheck", "[focus]", c.white("过程性 AI 核对：数据/引文真实性/格式")),
-    cmd("/verify", "[focus]", c.white("整体性 AI 验证：结果成立性、引文与方法")),
-    cmd("/brainstorm", "[subject]", c.white("研究方向头脑风暴")),
-    cmd("/grill", "[subject]", c.white("逐题压力测试研究方案")),
-    cmd("/review", "[note]", c.white("多角色模拟同行评审")),
+    cmd("/check quick", "[focus]", c.white("过程性 AI 核对：数据/引文真实性/格式")),
+    cmd("/check full", "[focus]", c.white("整体性 AI 验证：结果成立性、引文与方法")),
+    cmd("/ars brainstorm", "[subject]", c.white("研究方向头脑风暴")),
+    cmd("/ars grill", "[subject]", c.white("逐题压力测试研究方案")),
+    cmd("/ars review", "[note]", c.white("多角色模拟同行评审")),
     cmd("/panel", "[help]", c.white("打开科研工作台")),
     cmd("/help", "", c.white("打开 Panel 使用速览（本页同步更新）")),
-    cmd("/skill", "", c.white("打开 Skill 管理页")),
-    cmd("/biosignal", "", c.white("生理信号能力包：选型并安装配置")),
+    cmd("/skill", "[preference]", c.white("打开 Skill 管理页")),
+    cmd("/create", "<kind> <spec>", c.white("创建项目级 skill / hook / rule / subagent")),
+    cmd("/mcp biosignal", "", c.white("生理信号能力包：选型并安装配置")),
     cmd("/agents", "[task]", c.white("浏览或运行 Subagent")),
     cmd("/ars", "[task|doctor|stop]", c.white("学术流程（ARS）入口")),
     cmd("/mcp", "", c.white("打开 MCP 管理页")),
     cmd("/plugin", "", c.white("打开 Plugin 管理页")),
     cmd("/provider", "[id]", c.white("查看、配置或切换 Provider（含自定义 OpenAI 兼容）")),
     cmd("/export", "", c.white("导出会话")),
-    cmd("/pet", "[on|off]", c.white("启动横幅宠物")),
-    cmd("/telemetry", "on|off|status", c.white("查看或关闭匿名产品遥测（默认开启）")),
+    cmd("/settings pet", "[on|off]", c.white("启动横幅宠物")),
+    cmd("/settings telemetry", "[on|off]", c.white("查看或关闭匿名产品遥测（默认开启）")),
     "",
     `  ${c.gray("快捷键：")} ${c.teal("Shift+Tab")} ${c.gray("基础 / 研究模式")} ${c.darkGray("·")} ${c.teal("Ctrl+Shift+T")} ${c.gray("Thinking")}`,
     "",
