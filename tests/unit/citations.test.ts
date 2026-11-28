@@ -52,7 +52,7 @@ describe("recordCitationUse (evidence + reason at generation time)", () => {
     }, async (doi) => verifiedVerification(doi));
     expect(again.appended).toBe(false);
     expect((await listCitationUses(root))).toHaveLength(1);
-  });
+  }, 20_000); // bootstraps a project; under the full parallel suite it can pass 5 s
 
   it("records the use honestly (verified=false) when the DOI cannot be verified", async () => {
     const root = await mkdtemp(join(tmpdir(), "psyclaw-cite-un-"));

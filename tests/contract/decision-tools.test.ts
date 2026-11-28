@@ -97,4 +97,40 @@ describe("decision tools", () => {
     expect(result.text).not.toMatch(/^\/init/);
     expect(result.text).toContain("/skill:analysis-plan");
   });
+
+  it("opens a plan on takeover, refuses the confirmatory run before approval, and runs after a yes", async () => {
+    const { tools, handlers } = load();
+    const root = await mkdtemp(join(tmpdir(), "psyclaw-plan-gate-"));
+    await bootstrapProject({ root, goal: "plan gate", paradigm: "survey-observational" });
+    const ctx = {
+      cwd: root,
+      hasUI: true,
+      ui: { notify() {}, select: async () => undefined },
+      sessionManager: { getBranch: () => [{ type: "custom", customType: "psyclaw-session-mode", data: { mode: "research" } }] },
+    };
+    const takeover = await handlers.get("input")!({ text: "两组有没有差异？分析这份数据", source: "interactive" }, ctx);
+    expect(takeover.text).toMatch(/Plan ap_\d+ is open/);
+    const plan = await readActiveAnalysisPlan(root);
+    expect(plan?.status).toBe("clarifying");
+
+    const early = await handlers.get("input")!({ text: "可以", source: "interactive" }, ctx);
+    expect(early.text).toContain("has not been submitted yet");
+
+    const refused = await tools.get("psyclaw_run_analysis").execute("r1", {}, undefined, undefined, ctx);
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0].text).toContain("还没批准");
+    const explore = await tools.get("psyclaw_run_analysis").execute("r2", { entrypoint: "analysis/scripts/explore_data.py" }, undefined, undefined, ctx);
+    expect(explore.content[0].text).not.toContain("还没批准");
+
+    const submitted = await tools.get("psyclaw_plan").execute("p1", {
+      action: "submit", primaryOutcome: "rt", primaryAnalysis: "Welch t test", missingDataPlan: "listwise", multiplicityPlan: "single test", exclusionCriteria: "none",
+    }, undefined, undefined, ctx);
+    expect(submitted.content[0].text).toContain("已提交");
+    expect((await readActiveAnalysisPlan(root))?.status).toBe("awaiting-confirm");
+
+    await handlers.get("input")!({ text: "可以", source: "interactive" }, ctx);
+    expect((await readActiveAnalysisPlan(root))?.status).toBe("running");
+    const allowed = await tools.get("psyclaw_run_analysis").execute("r3", {}, undefined, undefined, ctx);
+    expect(allowed.content[0].text).not.toContain("还没批准");
+  });
 });

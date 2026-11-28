@@ -1,9 +1,9 @@
 import { DefaultPackageManager, getAgentDir, SettingsManager, type ExtensionAPI, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { isInstructionResult, isObservationEvidence, maskToolObservationsStable, observationSettledLimit } from "./observation-mask.js";
+import { isInstructionResult, isObservationEvidence, maskHeavyParts, maskToolObservationsStable, observationSettledLimit } from "./observation-mask.js";
 import { outputLogFooter, persistToolOutput } from "../../analysis/output-log.js";
 import { applyShellTimeout, isShellTimeout, SHELL_TIMEOUT_HINT, ShellClock } from "../../analysis/shell-timeout.js";
 import { registerAnalysisRuntimeTools } from "../../analysis/runtime-tools.js";
-import { PSYCLAW_VERSION } from "../../branding.js";
+import { PSYCLAW_VERSION, PSYCLAW_WRITING_RULES } from "../../branding.js";
 import { takeWhatsNew } from "../../updates/whats-new.js";
 import { formatDataAccess, loadDataAccess, redactScriptOnlyOutput, scriptOnlyBlock, setDataAccess, type DataAccessLevel } from "../../safety/data-access.js";
 import { Type } from "typebox";
@@ -59,6 +59,8 @@ import {
   type WakeOptionsResult,
 } from "../../wake-options/runtime.js";
 import { panelHub } from "../../panel/hub.js";
+import { formatMcpListing, unwrapMcpResult } from "../../integrations/mcp-format.js";
+import { branchOf, compactSkillListing, invokeSkill, skillLoaded } from "../../session/skill-invoke.js";
 import { formatDecisionsBrief, openDecisions, readDecisions, recordAsked, recordSettled } from "../../research/decisions.js";
 import type { WakeOptionsAnswer } from "../../panel/hub.js";
 import {
@@ -114,6 +116,7 @@ import {
   writeAnalysisPlan,
 } from "../../analysis/plan.js";
 import { METHOD_TOPICS, mentionsLoadedSkill, methodTopicsIn, type MethodTopic } from "../../analysis/method-rules.js";
+import { validateAnalysisPlan } from "../../analysis/hooks.js";
 import {
   composeMethodInjection,
   injectedTopicsFor,
@@ -1565,13 +1568,14 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     if (restored === "research" && ctx && !ctx.hasUI) modeBlock = `${modeBlock}\n\n${unattendedAnalysisPrompt()}`;
     if (isArsPiTurn(event.systemPrompt) || isArsPiActive(ctx?.sessionManager)) {
       return {
-        systemPrompt: `${event.systemPrompt}\n\n${modeBlock}\n\n${psyclawArsPatch({
+        systemPrompt: `${compactSkillListing(event.systemPrompt)}\n\n${modeBlock}\n\n${PSYCLAW_WRITING_RULES}\n\n${psyclawArsPatch({
           skills: event.systemPromptOptions?.skills,
           systemPrompt: event.systemPrompt,
         })}`,
       };
     }
-    return { systemPrompt: `${event.systemPrompt}\n\n${modeBlock}` };
+    const base = restored === "research" ? compactSkillListing(event.systemPrompt) : event.systemPrompt;
+    return { systemPrompt: `${base}\n\n${modeBlock}` };
   });
   if (!legacyTestApi && typeof pi.on === "function") pi.on("session_start", async (_event, ctx) => {
     arsUiContext = ctx;
@@ -1698,6 +1702,16 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     // (「可以」「批准」) or the old approval sentence approves the whole plan. No typed ritual is required.
     if (mode === "research" && (isPlanRitualConfirm(trimmed) || isNaturalPlanConfirm(trimmed))) {
       const plan = await readActiveAnalysisPlan(ctx.cwd);
+      if (plan && (plan.status === "clarifying" || plan.status === "drafting")) {
+        // A yes before the plan was submitted: nothing to approve yet.
+        return {
+          action: "transform",
+          text: invokeSkill("analysis-plan", [
+            `The researcher said "${trimmed}", but plan ${plan.id} has not been submitted yet (status: ${plan.status}).`,
+            "Settle what is still open with psyclaw_ask, submit the proposal with psyclaw_plan action=submit, then ask for approval. Do not run the confirmatory analysis yet.",
+          ].join("\n"), skillLoaded(branchOf(ctx), "analysis-plan")),
+        };
+      }
       if (plan && (plan.status === "awaiting-confirm" || plan.status === "ready" || plan.status === "reviewing")) {
         const method = plan.confirmedMethod || plan.primaryAnalysis || plan.proposedMethods[0] || "按当前方案执行";
         // Open questions come from the one decision record (psyclaw_ask / psyclaw_decide).
@@ -1716,16 +1730,14 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           ctx.ui.notify(`${formatAnalysisPlanStatus(next, pendingChoices.length)}\n${needChoices}`, "info");
           return {
             action: "transform",
-            text: [
-              "/skill:analysis-plan",
-              "",
+            text: invokeSkill("analysis-plan", [
               `User soft-acknowledged ("${trimmed}"). Do NOT run scripts yet.`,
               `Confirmed method so far: ${next.confirmedMethod ?? method}`,
               pendingChoices.length > 0
                 ? `Open decisions in the decision record: ${pendingChoices.map((d) => `${d.id} (${d.question})`).join(", ")}. Ask the next one with psyclaw_ask (same id) and wait; if the researcher already answered in text, record it with psyclaw_decide.`
                 : "All listed choices are decided. Ask the user to approve the whole plan (a plain yes is enough).",
               "Do not start /check quick or /check full until the user explicitly agrees to open that block.",
-            ].join("\n"),
+            ].join("\n"), skillLoaded(branchOf(ctx), "analysis-plan")),
           };
         }
 
@@ -1736,12 +1748,10 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           );
           return {
             action: "transform",
-            text: [
-              "/skill:analysis-plan",
-              "",
+            text: invokeSkill("analysis-plan", [
               `User approved the plan but ${pendingChoices.length} decision(s) are still open: ${pendingChoices.map((d) => `${d.id} (${d.question})`).join(", ")}.`,
               "Ask the next one with psyclaw_ask (same id) and wait. Do not execute.",
-            ].join("\n"),
+            ].join("\n"), skillLoaded(branchOf(ctx), "analysis-plan")),
           };
         }
 
@@ -1761,14 +1771,12 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         ctx.ui.notify(`${formatAnalysisPlanStatus(next)}\n已记录方案批准并开始执行。`, "info");
         return {
           action: "transform",
-          text: [
-            "/skill:analysis-plan",
-            "",
+          text: invokeSkill("analysis-plan", [
             `User approved the plan ("${trimmed}"). Execute plan ${next.id} now.`,
             `Confirmed method: ${next.confirmedMethod ?? method}`,
             next.approvalMode === "auto" ? "approvalMode=auto: label outputs as 未经人审批." : "Human plan approval recorded.",
             "Do NOT auto-start /check quick or /check full. After scripts finish, ask whether to open those blocks; only proceed if the user agrees.",
-          ].join("\n"),
+          ].join("\n"), skillLoaded(branchOf(ctx), "analysis-plan")),
         };
       }
     }
@@ -1811,7 +1819,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       const ranked = rankAcademicSoftRoutes(event.text, 3);
       return {
         action: "transform",
-        text: formatAcademicSoftRouteInvocation(match, event.text, ranked.slice(1)),
+        text: formatAcademicSoftRouteInvocation(match, event.text, ranked.slice(1), { skillLoaded: skillLoaded(branchOf(ctx), match.skill) }),
       };
     }
     {
@@ -1850,14 +1858,26 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         }
       } catch { /* the process takeover still applies */ }
       if (match) {
-        return { action: "transform", text: formatAnalysisPlanTakeover(event.text, block || undefined) };
+        // Research mode: the takeover opens a plan in code, so approval and the run gate apply.
+        let planLine = "";
+        if (await readActiveProject(ctx.cwd).catch(() => null)) {
+          const active = await readActiveAnalysisPlan(ctx.cwd).catch(() => null);
+          if (!active || active.status === "completed") {
+            const created = await writeAnalysisPlan(ctx.cwd, createAnalysisPlan({ goal: event.text.trim().slice(0, 300) }));
+            planLine = `Plan ${created.id} is open for this request.`;
+          } else {
+            planLine = `Plan ${active.id} is open (status: ${active.status}).`;
+          }
+        }
+        const takeover = formatAnalysisPlanTakeover(event.text, block || undefined, { skillLoaded: skillLoaded(branchOf(ctx), "analysis-plan") });
+        return { action: "transform", text: planLine ? `${takeover}\n\n${planLine}` : takeover };
       }
       if (block) return { action: "transform", text: `${event.text.trim()}\n\n${block}` };
       return;
     }
   });
   if (!legacyTestApi && typeof pi.on === "function") pi.on("context", (event) => {
-    const messages = maskToolObservationsStable(event.messages);
+    const messages = maskHeavyParts(maskToolObservationsStable(event.messages));
     if (messages === event.messages) return;
     return { messages };
   });
@@ -2164,21 +2184,28 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     },
   });
   pi.registerCommand("plan", {
-    description: "分析方案：单独查看状态，或附带目标文本新建方案",
+    description: "分析方案：/plan 查看状态，/plan <目标> 新建，/plan auto 不经人审批，/plan human 恢复人审",
     handler: async (args, ctx) => {
       try {
         const goal = args.trim();
+        if (goal === "auto" || goal === "human") {
+          const active = await readActiveAnalysisPlan(ctx.cwd);
+          if (!active) { ctx.ui.notify("没有活跃分析方案。先在研究模式里说要分析什么，或 /plan <目标>。", "info"); return; }
+          const next = await writeAnalysisPlan(ctx.cwd, advanceAnalysisPlan(active, { type: "set-approval-mode", mode: goal }));
+          ctx.ui.notify(goal === "auto"
+            ? `${formatAnalysisPlanStatus(next)}\n已改为不经人审批：正式分析不再等你批准，所有结果都会标注「未经人审批」。/plan human 恢复。`
+            : `${formatAnalysisPlanStatus(next)}\n已恢复人审：正式分析要等你批准方案。`, "info");
+          return;
+        }
         if (goal) {
           const plan = await writeAnalysisPlan(ctx.cwd, createAnalysisPlan({ goal }));
           ctx.ui.notify(`${formatAnalysisPlanStatus(plan)}\n已按目标创建。用自然语言确认方法（如「可以」）；完成后用 /handoff 交接。`, "info");
           pi.sendUserMessage(
-            [
-              "/skill:analysis-plan",
-              "",
+            invokeSkill("analysis-plan", [
               `Active plan ${plan.id} created for goal: ${goal}`,
               "Clarify methods with the researcher; prefer natural-language confirmation. Do not invent numbers.",
-            ].join("\n"),
-            ctx.isIdle() ? {} : { deliverAs: "followUp" },
+            ].join("\n"), skillLoaded(branchOf(ctx), "analysis-plan")),
+            { expandPromptTemplates: true, ...(ctx.isIdle() ? {} : { deliverAs: "followUp" as const }) },
           );
           return;
         }
@@ -2628,16 +2655,35 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   });
 
   if (typeof pi.registerTool === "function") {
-  registerAnalysisRuntimeTools(pi);
+  // Research mode: the confirmatory run (the default or run_all entrypoint) waits for plan approval.
+  // Exploration scripts (explore/eda/profile/check in the name) still run; unattended runs are not gated.
+  registerAnalysisRuntimeTools(pi, {
+    runGate: async (ctx, entrypoint) => {
+      const mode = ctx.sessionManager ? restoreSessionMode(ctx.sessionManager as Parameters<typeof restoreSessionMode>[0]) : sessionMode;
+      if (mode !== "research" || ctx.hasUI !== true) return undefined;
+      if (entrypoint && /explor|eda|profile|check|inspect|codebook/i.test(entrypoint)) return undefined;
+      const plan = await readActiveAnalysisPlan(ctx.cwd).catch(() => null);
+      if (!plan || plan.status === "running" || plan.status === "completed" || (plan.approvalMode ?? "human") === "auto") return undefined;
+      const open = await openDecisions(ctx.cwd, plan.id);
+      return [
+        `方案 ${plan.id} 还没批准（状态：${plan.status}），正式分析先不跑。`,
+        plan.status === "clarifying" || plan.status === "drafting"
+          ? "先用 psyclaw_plan action=submit 提交方案（主要结果、主分析、缺失值、多重比较、排除标准）。"
+          : "",
+        open.length ? `还有 ${open.length} 项决定待定：${open.map((d) => `${d.id}（${d.question}）`).join("；")}，用 psyclaw_ask 问研究者。` : "",
+        "全部定好后请研究者回复「可以」批准方案。探索性脚本（文件名含 explore、eda、profile、check）可以照常跑。",
+      ].filter(Boolean).join("\n");
+    },
+  });
   pi.registerTool({
     name: "psyclaw_mcp",
     label: "MCP tools",
-    description: "List and call tools from MCP servers enabled in .psyclaw/mcp/*.json. Use action=list first, then action=call with the exact server and tool names.",
+    description: "List and call tools from MCP servers enabled in .psyclaw/mcp/*.json. action=list gives one line per tool (name, what it does, parameters; * = required); action=list with server and tool gives that tool's full input schema. Then action=call with the exact server and tool names.",
     promptSnippet: "Discover and call enabled MCP servers such as MNE through PsyClaw.",
     parameters: Type.Object({
       action: Type.Union([Type.Literal("list"), Type.Literal("call")]),
       server: Type.Optional(Type.String({ description: "Configured MCP server id, for example mne-mcp" })),
-      tool: Type.Optional(Type.String({ description: "Exact MCP tool name returned by action=list" })),
+      tool: Type.Optional(Type.String({ description: "Exact MCP tool name returned by action=list (with action=list: show its full schema)" })),
       input: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
     }),
     executionMode: "sequential",
@@ -2645,7 +2691,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       try {
         if (params.action === "list") {
           const servers = await runtimeMcps.list(ctx.cwd, params.server);
-          return { content: [{ type: "text", text: JSON.stringify({ servers }, null, 2) }], details: { action: "list", servers: servers.length } };
+          return { content: [{ type: "text", text: formatMcpListing(servers, params.tool) }], details: { action: "list", servers: servers.length } };
         }
         if (!(await readActiveProject(ctx.cwd))) {
           return {
@@ -2656,7 +2702,12 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         }
         if (!params.server || !params.tool) throw new Error("server and tool are required for action=call");
         const result = await runtimeMcps.call(ctx.cwd, params.server, params.tool, params.input ?? {});
-        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }], details: { action: "call", server: params.server, tool: params.tool } };
+        const unwrapped = unwrapMcpResult(result);
+        return {
+          content: [{ type: "text", text: unwrapped.text }],
+          details: { action: "call", server: params.server, tool: params.tool },
+          ...(unwrapped.isError ? { isError: true } : {}),
+        };
       } catch (error) {
         return {
           content: [{ type: "text", text: `MCP call failed: ${error instanceof Error ? error.message : String(error)}` }],
@@ -2937,6 +2988,64 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   });
 
   pi.registerTool({
+    name: "psyclaw_plan",
+    label: "分析方案",
+    description: "The analysis plan for this project (research mode). action=submit records the proposal (primary outcome, primary analysis, methods, missing data, multiplicity, exclusions) and puts it up for the researcher's approval; the researcher approves with a plain yes once no decision is open. action=status shows the plan, its open decisions and what is missing. The confirmatory run (psyclaw_run_analysis on the default or run_all entrypoint) waits until the plan is approved.",
+    parameters: Type.Object({
+      action: Type.Union([Type.Literal("submit"), Type.Literal("status")]),
+      goal: Type.Optional(Type.String({ description: "Research goal; used when no plan exists yet" })),
+      primaryOutcome: Type.Optional(Type.String()),
+      primaryAnalysis: Type.Optional(Type.String()),
+      proposedMethods: Type.Optional(Type.Array(Type.String())),
+      exploratoryAnalyses: Type.Optional(Type.Array(Type.String())),
+      missingDataPlan: Type.Optional(Type.String()),
+      multiplicityPlan: Type.Optional(Type.String()),
+      exclusionCriteria: Type.Optional(Type.String()),
+    }),
+    executionMode: "sequential",
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      try {
+        let plan = await readActiveAnalysisPlan(ctx.cwd);
+        if (params.action === "status") {
+          if (!plan) return { content: [{ type: "text", text: "还没有分析方案。用 psyclaw_plan action=submit 提交。" }], details: { status: "none" } };
+          const open = await openDecisions(ctx.cwd, plan.id);
+          const findings = validateAnalysisPlan(plan).findings.map((f) => `- ${f.severity}: ${f.message}`);
+          return { content: [{ type: "text", text: [formatAnalysisPlanStatus(plan, open.length), ...(findings.length ? ["缺口：", ...findings] : [])].join("\n") }], details: { planId: plan.id, status: plan.status } };
+        }
+        if (!plan || plan.status === "completed") {
+          plan = createAnalysisPlan({ goal: params.goal?.trim() || params.primaryAnalysis?.trim() || "analysis" });
+        }
+        if (plan.status === "running") {
+          return { content: [{ type: "text", text: `方案 ${plan.id} 已批准并在执行。要改方案，先把改动告诉研究者；改了的决定用 psyclaw_decide 记录（同一个 id）。` }], details: { planId: plan.id, status: plan.status }, isError: true };
+        }
+        plan = advanceAnalysisPlan(plan, {
+          type: "draft",
+          ...(params.primaryOutcome === undefined ? {} : { primaryOutcome: params.primaryOutcome }),
+          ...(params.primaryAnalysis === undefined ? {} : { primaryAnalysis: params.primaryAnalysis }),
+          ...(params.proposedMethods === undefined ? {} : { proposedMethods: params.proposedMethods }),
+          ...(params.exploratoryAnalyses === undefined ? {} : { exploratoryAnalyses: params.exploratoryAnalyses }),
+          ...(params.missingDataPlan === undefined ? {} : { missingDataPlan: params.missingDataPlan }),
+          ...(params.multiplicityPlan === undefined ? {} : { multiplicityPlan: params.multiplicityPlan }),
+          ...(params.exclusionCriteria === undefined ? {} : { exclusionCriteria: params.exclusionCriteria }),
+        });
+        plan = await writeAnalysisPlan(ctx.cwd, plan);
+        const open = await openDecisions(ctx.cwd, plan.id);
+        const findings = validateAnalysisPlan(plan).findings.filter((f) => f.rule.startsWith("missing-")).map((f) => `- ${f.message}`);
+        return {
+          content: [{ type: "text", text: [
+            `方案 ${plan.id} 已提交，等研究者批准。`,
+            open.length ? `还有 ${open.length} 项决定待定：${open.map((d) => d.id).join("、")}。先用 psyclaw_ask 逐项问完。` : "没有待定的决定：请研究者看一下方案，回复「可以」即批准。",
+            ...(findings.length ? ["还缺：", ...findings] : []),
+          ].join("\n") }],
+          details: { planId: plan.id, status: plan.status, open: open.map((d) => d.id) },
+        };
+      } catch (error) {
+        return { content: [{ type: "text", text: `方案提交失败：${error instanceof Error ? error.message : String(error)}` }], details: { status: "failed" }, isError: true };
+      }
+    },
+  });
+
+  pi.registerTool({
     name: "psyclaw_decide",
     label: "记录决定",
     description: "Record a research decision in the project's one decision record (.psyclaw/decisions.jsonl; notes/decisions.md is written from it). Use it when the researcher answered in text instead of through psyclaw_ask (by=researcher, quote their words, reuse the id psyclaw_ask gave), when the materials settle a choice (by=brief, quote them), or when you settle it by a stated convention (by=analyst, give the reason). Answers given through psyclaw_ask are recorded by code; do not record them again. Call with action=list to see every decision and which are still open.",
@@ -3016,7 +3125,10 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
             ...(option.description === undefined ? {} : { description: option.description }),
             ...(option.checked === undefined ? {} : { checked: option.checked }),
           })),
-          ...(params.prompt === undefined ? {} : { prompt: params.prompt }),
+          // Show the recommendation in the box itself (the record keeps it as a separate field).
+          ...(params.prompt === undefined && params.recommendation === undefined ? {} : {
+            prompt: [params.prompt, params.recommendation ? `推荐：${params.recommendation}` : undefined].filter(Boolean).join("\n"),
+          }),
           ...(params.allowMultiple === undefined ? {} : { allowMultiple: params.allowMultiple }),
           ...(params.minSelections === undefined ? {} : { minSelections: params.minSelections }),
           ...(params.syncVerify === undefined ? {} : { syncVerify: params.syncVerify }),
@@ -3029,7 +3141,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         const planId = activePlan && activePlan.status !== "completed" ? activePlan.id : undefined;
         const asked = await recordAsked(ctx.cwd, {
           ...(params.id === undefined ? {} : { id: params.id }),
-          question: [wakePrompt.title, wakePrompt.prompt].filter(Boolean).join("：") || wakePrompt.title,
+          question: [wakePrompt.title, params.prompt].filter(Boolean).join("：") || wakePrompt.title,
           options: wakePrompt.options.map((option) => ({
             id: option.id,
             label: option.label,

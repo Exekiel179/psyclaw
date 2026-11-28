@@ -32,14 +32,14 @@ Use this skill only in **analysis** mode. Do not start academic/ARS writing from
    - Your recommendation with rationale
    - Wait for the user to pick (or say「可以」to accept the recommendation) before adding the next analysis. If they answer in text, record it with `psyclaw_decide` (by `researcher`, their words as the quote, the same id)
    - Soft「可以 / 确认」only settles the current card — it does **not** authorize scripts
-4. **Overall plan approval (required unless `/plan auto`)** — After every decision is settled (none open in the record), ask the user to approve the whole plan, preferably on an approval card (approve / revise one element). Once every choice is settled, a plain yes (可以 / 批准 / ok) approves the plan; while a choice is still open, a yes settles only the current card.
+4. **Overall plan approval (required unless `/plan auto`)** — Submit the plan with `psyclaw_plan` action=submit. After every decision is settled (none open in the record), ask the user to approve the whole plan, preferably on an approval card (approve / revise one element). Once every choice is settled, a plain yes (可以 / 批准 / ok) approves the plan; while a choice is still open, a yes settles only the current card.
 
    When the approver can only pick from options (no free text), a two-option approve/revise card leaves you guessing what to change. Submit the plan, including the hypotheses-to-models table, as:
    - `approve` — approve the plan as written
    - `revise_<element>` — one option per element a reviewer might change (for example `revise_outcome`, `revise_covariates`, `revise_h2a_scope`), each stating the concrete alternative you would adopt
 
    If a revise option is chosen, apply that alternative and resubmit the same card once. Do not ask open follow-up questions about what to change.
-5. **Auto mode** — If the user said `/plan auto`, proceed without ritual, but every report/script summary must state **「未经人审批」**.
+5. **Auto mode** — If the researcher ran `/plan auto`, proceed without ritual, but every report/script summary must state **「未经人审批」**.
 6. **Crosscheck / verify (human-gated)** — Do **not** start `/check quick` or `/check full` automatically. After scripts (or before a costly pass), ask whether to open that block; only run it after an explicit yes. Skipping must mark **「未经核对」**.
 7. **Execute** — Local reproducible scripts under `analysis/scripts/` by default; MCP only for special backends or explicit request.
 8. **Handoff** — Update `analysis/HANDOFF.md` before academic mode. Final Panel「核实」remains required for completion.
@@ -50,7 +50,7 @@ Never tell the user “分析方法已经足够了” as a closing statement. If
 
 ## Persistence
 
-Keep state in `analysis/plans/` (`/plan new|status|auto|human|run|defer|handoff`). Soft「可以」acknowledges a node; the typed ritual authorizes run when `approvalMode=human`.
+Keep state with `psyclaw_plan` (submit / status); the researcher can type `/plan auto` or `/plan human`. Soft「可以」acknowledges a node; the typed ritual authorizes run when `approvalMode=human`.
 
 ## Boundaries
 

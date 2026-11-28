@@ -32,7 +32,7 @@ describe("panel hub + wake-options", () => {
       selectedIds: ["a"],
       selectedLabels: ["继续分析"],
       panelClients: 1,
-    })).toContain("psyclaw/wake-options-result/v1");
+    })).toBe("研究者选了：继续分析 [a]（在 Panel 里选的）");
   });
 
   it("serves SSE and resolves wake-options from Panel", async () => {

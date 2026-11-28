@@ -3,6 +3,8 @@
  * bundled writing/review skills. Skills outside this set must be invoked
  * explicitly with `/skill:<name>` (or equivalent).
  */
+import { invokeSkill } from "../session/skill-invoke.js";
+import { PSYCLAW_WRITING_RULES } from "../branding.js";
 
 export const ACADEMIC_SOFT_ROUTE_SKILLS = [
   "deep-research",
@@ -190,6 +192,7 @@ export function formatAcademicSoftRouteInvocation(
   match: AcademicSoftRouteMatch,
   userText: string,
   also: AcademicSoftRouteMatch[] = [],
+  options: { skillLoaded?: boolean } = {},
 ): string {
   const modeLine = match.modeHint
     ? `Preferred mode / focus: ${match.modeHint}.`
@@ -200,19 +203,19 @@ export function formatAcademicSoftRouteInvocation(
   const followLine = followUps.length > 0
     ? `After the primary skill, continue with these allowlisted skills in order when the user request clearly needs them: ${followUps.join(" → ")}.`
     : "";
-  return [
-    `/skill:${match.skill}`,
-    "",
-    `Academic soft-route (${match.reason}). Load and follow this skill now; do not ask the user to retype /skill:${match.skill}.`,
+  return invokeSkill(match.skill, [
+    `Academic soft-route (${match.reason}). Follow this skill now; do not ask the user to retype /skill:${match.skill}.`,
     modeLine,
     followLine,
     "Pace with human checkpoints: split work into nodes (e.g. lit-review method → what will be shown → then execute). Confirm each node before the next heavy stage.",
     "If the user request is vague without a crisp research question, remind them to use /ars grill. If they seem short on ideas, remind them to use /ars brainstorm.",
     "Do not auto-start /check quick or /check full; ask first and wait for explicit agreement.",
     "Before downloading any open-access PDF, ask the user; if download fails or OA is unavailable, explain and provide the DOI link.",
+    // House rules for manuscripts, references and DOCX: once per conversation, with the first writing request.
+    options.skillLoaded === true ? "" : `Writing rules for this project:\n${PSYCLAW_WRITING_RULES}`,
     "User request:",
     userText.trim(),
-  ].filter((line) => line !== undefined && line !== "").join("\n");
+  ].filter((line) => line !== undefined && line !== "").join("\n"), options.skillLoaded === true);
 }
 
 /** System-prompt contract for academic sticky mode. */
@@ -232,7 +235,7 @@ export function academicSoftRoutePrompt(): string {
     "- Publication figures → nature-figure",
     "- DOI/author/year field cross-check after citation work → nature-ref-verifier",
     "- Final prose polish only → nature-polishing",
-    "Invoke the chosen skill via `/skill:<name>` (or the host skill tool) so the user can see it, then follow that skill. Do not ask the user to type the slash command when the intent is clear.",
+    "To use an allowlisted skill yourself, read its SKILL.md at the location listed in available_skills (you cannot run slash commands), say which skill you are using, then follow it. Do not ask the user to type the slash command when the intent is clear.",
     "Skills outside this allowlist must NOT be auto-selected. If another skill is needed, tell the user to run `/skill:<name>` explicitly (or `/skill` to manage installs).",
     "Explicit user `/skill:` or `/ars-*` always wins over soft routing.",
     "When intent is vague, prefer reminding `/ars grill` (pressure-test) or `/ars brainstorm` (ideation) over silently launching a full pipeline.",

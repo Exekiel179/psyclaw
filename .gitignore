@@ -22,6 +22,9 @@ psyclaw-*.tgz
 *.pem
 *credentials*
 *secret*
+# Source files whose names contain "secret" (the /secret feature) are code, not secrets.
+!src/safety/secret-marks.ts
+!tests/unit/secret-marks.test.ts
 .claude/CLAUDE.local.md
 .claude/settings.local.json
 

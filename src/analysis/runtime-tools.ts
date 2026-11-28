@@ -420,7 +420,10 @@ export async function readAnalysisResults(root: string, requested?: string): Pro
   return blocks.join("\n");
 }
 
-export function registerAnalysisRuntimeTools(pi: ExtensionAPI): void {
+/** Returns a refusal message when a run must wait (for example, the analysis plan is not approved yet). */
+export type AnalysisRunGate = (ctx: { cwd: string; hasUI?: boolean; sessionManager?: unknown }, entrypoint: string | undefined) => Promise<string | undefined>;
+
+export function registerAnalysisRuntimeTools(pi: ExtensionAPI, options: { runGate?: AnalysisRunGate } = {}): void {
   pi.registerTool({
     name: "psyclaw_data_profile",
     label: "Profile dataset",
@@ -450,6 +453,8 @@ export function registerAnalysisRuntimeTools(pi: ExtensionAPI): void {
     executionMode: "sequential",
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       try {
+        const refusal = options.runGate ? await options.runGate(ctx, params.entrypoint) : undefined;
+        if (refusal) return toolText(refusal, true);
         return toolText(await runAnalysisEntrypoint(ctx.cwd, {
           ...(params.entrypoint ? { entrypoint: params.entrypoint } : {}),
           ...(params.force ? { force: true } : {}),

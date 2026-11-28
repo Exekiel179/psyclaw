@@ -177,6 +177,11 @@ async function hasInstallManifest(directory: string): Promise<boolean> {
  * folders are skipped.  When `skipManaged` is set, skill directories that are
  * managed recommended installs (carrying a manifest) are excluded.
  */
+/** A host app's synced skill mirror: a `synced/` folder at the top of a skills root, or a folder with a `.bucket-*` marker. */
+function isHostSyncedMirror(name: string, depth: number, entries: { name: string }[]): boolean {
+  return (depth === 0 && name === "synced") || entries.some((entry) => entry.name.startsWith(".bucket-"));
+}
+
 async function collectSkillDirs(
   directory: string,
   root: string,
@@ -192,6 +197,7 @@ async function collectSkillDirs(
   } catch {
     return;
   }
+  if (depth > 0 && isHostSyncedMirror("", depth, entries)) return;
   if (entries.some((entry) => entry.isFile() && entry.name === "SKILL.md")) {
     if (skipManaged && (await hasInstallManifest(directory))) return;
     const info = await readLocalSkill(directory, root, scope);
@@ -201,6 +207,10 @@ async function collectSkillDirs(
   for (const entry of entries) {
     if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
     if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
+    // <skills root>/synced/<session>/… holds a host app's own per-session copies (the Claude
+    // desktop app: browser, computer use, Office connectors). They need that app's tools, so a
+    // PsyClaw model that picks one fails, and each copy repeats a skill already listed.
+    if (depth === 0 && entry.name === "synced") continue;
     await collectSkillDirs(join(directory, entry.name), root, scope, depth + 1, out, skipManaged);
   }
 }

@@ -276,3 +276,84 @@ export function maskToolObservationsStable<T extends MaskableMessage>(
   }
   return changed ? next : (messages as T[]);
 }
+
+export const HEAVY_PART_MASK = {
+  /** Tool-call string arguments longer than this are clipped once a later assistant turn exists. */
+  argChars: 1_200,
+  argHead: 400,
+  argTail: 300,
+} as const;
+
+const CLIPPED_ARG_TOOLS = new Set(["write", "edit", "bash", "psyclaw_mcp"]);
+
+function clipArgs(value: unknown, depth = 0): { value: unknown; changed: boolean } {
+  if (typeof value === "string") {
+    if (value.length <= HEAVY_PART_MASK.argChars || value.includes(MARK)) return { value, changed: false };
+    const omitted = value.length - HEAVY_PART_MASK.argHead - HEAVY_PART_MASK.argTail;
+    return {
+      value: `${value.slice(0, HEAVY_PART_MASK.argHead)}\n${MARK} omitted ${omitted} chars of an earlier tool argument; the file or output on disk has the full text]\n${value.slice(value.length - HEAVY_PART_MASK.argTail)}`,
+      changed: true,
+    };
+  }
+  if (depth > 4 || value === null || typeof value !== "object") return { value, changed: false };
+  let changed = false;
+  if (Array.isArray(value)) {
+    const next = value.map((item) => {
+      const result = clipArgs(item, depth + 1);
+      changed ||= result.changed;
+      return result.value;
+    });
+    return { value: changed ? next : value, changed };
+  }
+  const next: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    const result = clipArgs(item, depth + 1);
+    changed ||= result.changed;
+    next[key] = result.value;
+  }
+  return { value: changed ? next : value, changed };
+}
+
+/**
+ * Heavy parts that stay in the context long after they were useful: images in tool
+ * results (a figure read to describe it) and long tool-call arguments (code the model
+ * wrote to a file). Both are dropped before the last assistant message only, the same
+ * boundary as maskToolObservationsStable, so the newest turn keeps them whole.
+ */
+export function maskHeavyParts<T extends MaskableMessage>(messages: readonly T[]): T[] {
+  let lastAssistant = -1;
+  for (let index = 0; index < messages.length; index += 1) {
+    if (messages[index]?.role === "assistant") lastAssistant = index;
+  }
+  if (lastAssistant < 0) return messages as T[];
+  let changed = false;
+  const next = messages.slice() as T[];
+  for (let index = 0; index < lastAssistant; index += 1) {
+    const message = messages[index];
+    const parts = message ? contentParts(message) : undefined;
+    if (!message || !parts) continue;
+    if (message.role === "toolResult" && parts.some((part) => part.type === "image")) {
+      const content = parts.map((part) => part.type === "image"
+        ? { type: "text", text: `${MARK} image omitted; it was shown when this result arrived. Read the file again if you need to see it]` }
+        : part);
+      next[index] = { ...message, content };
+      changed = true;
+      continue;
+    }
+    if (message.role === "assistant" && parts.some((part) => part.type === "toolCall" && CLIPPED_ARG_TOOLS.has(String(part.name)))) {
+      let touched = false;
+      const content = parts.map((part) => {
+        if (part.type !== "toolCall" || !CLIPPED_ARG_TOOLS.has(String(part.name))) return part;
+        const result = clipArgs(part.arguments);
+        if (!result.changed) return part;
+        touched = true;
+        return { ...part, arguments: result.value };
+      });
+      if (touched) {
+        next[index] = { ...message, content };
+        changed = true;
+      }
+    }
+  }
+  return changed ? next : (messages as T[]);
+}

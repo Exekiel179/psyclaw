@@ -107,8 +107,16 @@ export function resolvePanelWakeAnswer(answer: WakeOptionsAnswer): boolean {
   return panelHub.resolveWake(answer);
 }
 
+/** One line for the transcript and the model; the structured result stays in the tool details. */
 export function formatWakeResult(result: WakeOptionsResult): string {
-  return JSON.stringify({ schemaVersion: "psyclaw/wake-options-result/v1", ...result }, null, 2);
+  const via = result.source === "panel" ? "（在 Panel 里选的）" : "";
+  if (result.status === "answered") {
+    const picked = result.selectedLabels.length ? result.selectedLabels.join("、") : "一项都没选";
+    const ids = result.selectedIds.length ? ` [${result.selectedIds.join(", ")}]` : "";
+    return `研究者选了：${picked}${ids}${via}${result.notes ? `；补充：${result.notes}` : ""}`;
+  }
+  if (result.status === "timeout") return "研究者没有在时限内作答。";
+  return "研究者取消了这个问题，没有作答。";
 }
 
 export function labelsFor(prompt: WakeOptionsPrompt, ids: string[]): string[] {
