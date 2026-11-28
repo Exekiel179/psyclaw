@@ -70,3 +70,21 @@ describe("basic mode prompt", () => {
     expect(PSYCLAW_BASIC_PROMPT.length).toBeLessThan(PSYCLAW_IDENTITY_PROMPT.length / 20);
   });
 });
+
+describe("research stage sections", () => {
+  it("sends the analyst or the writer section once a request is routed, both before", async () => {
+    const { sessionModePrompt } = await import("../../src/session/modes.js");
+    const both = sessionModePrompt("research");
+    const analysis = sessionModePrompt("research", "analysis");
+    const writing = sessionModePrompt("research", "writing");
+    expect(both).toContain("### Data analysis");
+    expect(both).toContain("### Academic work");
+    expect(analysis).toContain("### Data analysis");
+    expect(analysis).not.toContain("### Academic work");
+    expect(analysis).toContain("working as the study's analyst");
+    expect(writing).toContain("### Academic work");
+    expect(writing).not.toContain("Standing method rules");
+    expect(analysis.length).toBeLessThan(both.length);
+    expect(sessionModePrompt("research", "analysis")).toBe(analysis);
+  });
+});

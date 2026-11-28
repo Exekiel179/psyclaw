@@ -50,7 +50,7 @@ import {
 } from "../../wake-options/runtime.js";
 import { panelHub } from "../../panel/hub.js";
 import { formatMcpListing, unwrapMcpResult } from "../../integrations/mcp-format.js";
-import { branchOf, compactSkillListing, invokeSkill, skillLoaded } from "../../session/skill-invoke.js";
+import { branchOf, findSkills, firstSentence, invokeSkill, registrySkillListing, skillLoaded, type RegisteredSkill } from "../../session/skill-invoke.js";
 import { formatDecisionsBrief, openDecisions, readDecisions, recordAsked, recordSettled } from "../../research/decisions.js";
 import type { WakeOptionsAnswer } from "../../panel/hub.js";
 import {
@@ -126,6 +126,7 @@ import {
   sessionModePrompt,
   unattendedAnalysisPrompt,
 } from "../../session/modes.js";
+import type { ResearchStage } from "../../session/modes.js";
 import {
   continuouslyWorkWarningText,
   isContinuouslyWorkEnabled,
@@ -1451,6 +1452,29 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   const runtimeMcps = new RuntimeMcpRegistry();
   // Optional small decision model (PSYCLAW_DECIDER_URL); every use below falls back to the regex rule.
   const decider = new DecisionModel();
+  // Skills seen in the last system prompt; psyclaw_skill finds and loads from it.
+  let skillRegistry: RegisteredSkill[] = [];
+  // Research stage (analyst / writer) chosen by routing; it picks the research prompt section.
+  const STAGE_ENTRY = "psyclaw-research-stage";
+  const restoreStage = (sessionManager: unknown): ResearchStage | undefined => {
+    try {
+      const branch = (sessionManager as { getBranch?: () => unknown[] } | undefined)?.getBranch?.() ?? [];
+      for (let i = branch.length - 1; i >= 0; i -= 1) {
+        const entry = branch[i] as { type?: string; customType?: string; data?: { stage?: unknown } };
+        if (entry?.type === "custom" && entry.customType === STAGE_ENTRY && (entry.data?.stage === "analysis" || entry.data?.stage === "writing")) return entry.data.stage;
+      }
+    } catch { /* no session yet */ }
+    return undefined;
+  };
+  const setStage = (sessionManager: unknown, stage: ResearchStage) => {
+    if (restoreStage(sessionManager) === stage) return;
+    try { pi.appendEntry(STAGE_ENTRY, { stage }); } catch { /* session may not be open */ }
+  };
+  const registry = (prompt: string): string => {
+    const listed = registrySkillListing(prompt);
+    if (listed.skills.length) skillRegistry = listed.skills;
+    return listed.systemPrompt;
+  };
   let arsModeEditor: ArsModeEditor | undefined;
   let arsUiContext: { sessionManager: Parameters<typeof isArsPiActive>[0]; isIdle: () => boolean; hasUI: boolean; ui: { setStatus: (key: string, text: string | undefined) => void } } | undefined;
   let sessionMode: PsyClawSessionMode = startingSessionMode(false);
@@ -1580,11 +1604,11 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     const restored = restoreSessionMode(ctx?.sessionManager);
     sessionMode = restored;
     syncModeTools(restored);
-    let modeBlock = sessionModePrompt(restored);
+    let modeBlock = sessionModePrompt(restored, restored === "research" ? restoreStage(ctx?.sessionManager) : undefined);
     if (restored === "research" && ctx && !ctx.hasUI) modeBlock = `${modeBlock}\n\n${unattendedAnalysisPrompt()}`;
     if (isArsPiTurn(event.systemPrompt) || isArsPiActive(ctx?.sessionManager)) {
       return {
-        systemPrompt: `${compactSkillListing(event.systemPrompt)}\n\n${modeBlock}\n\n${PSYCLAW_WRITING_RULES}\n\n${psyclawArsPatch({
+        systemPrompt: `${registry(event.systemPrompt)}\n\n${modeBlock}\n\n${PSYCLAW_WRITING_RULES}\n\n${psyclawArsPatch({
           skills: event.systemPromptOptions?.skills,
           systemPrompt: event.systemPrompt,
         })}`,
@@ -1592,9 +1616,9 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     }
     if (restored !== "research") {
       // Basic mode: Pi with a three-line prompt in place of the research identity prompt; skills by first sentence.
-      return { systemPrompt: `${compactSkillListing(event.systemPrompt.replace(PSYCLAW_IDENTITY_PROMPT, PSYCLAW_BASIC_PROMPT))}\n\n${modeBlock}` };
+      return { systemPrompt: `${registry(event.systemPrompt.replace(PSYCLAW_IDENTITY_PROMPT, PSYCLAW_BASIC_PROMPT))}\n\n${modeBlock}` };
     }
-    return { systemPrompt: `${compactSkillListing(event.systemPrompt)}\n\n${modeBlock}` };
+    return { systemPrompt: `${registry(event.systemPrompt)}\n\n${modeBlock}` };
   });
   if (!legacyTestApi && typeof pi.on === "function") pi.on("session_start", async (_event, ctx) => {
     arsUiContext = ctx;
@@ -1824,6 +1848,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     }
     const wantsStats = routed ? routed.route === "analysis" : Boolean(resolveStatsIntent(trimmed));
     const wantsAcademic = routed ? routed.route === "writing" : !wantsStats && Boolean(resolveAcademicSoftRoute(trimmed));
+    if (mode === "research" && (wantsStats || wantsAcademic)) setStage(ctx.sessionManager, wantsStats ? "analysis" : "writing");
     if ((wantsStats || wantsAcademic) && !(await readActiveProject(ctx.cwd))) {
       if (await hasCanonicalWorkspace(ctx.cwd)) {
         // Heal binding silently — prior /init layout already present.
@@ -2950,25 +2975,36 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
 
   pi.registerTool({
     name: "psyclaw_skill",
-    label: "Research skill",
-    description: "Load one trusted bundled psyclaw core skill and make its use visible to the user. Use this instead of directly reading a core SKILL.md file.",
+    label: "Skill",
+    description: "Find or load a skill. action=find with a few words about the task lists the skills that fit, with what each does. name=<skill> loads that skill's instructions (any skill listed in available_skills). Load a skill only when the task needs it; do not read skill files directly.",
     parameters: Type.Object({
-      name: Type.String({ description: "Core skill name: academic-grill, research-intake, evidence-capture, citation-audit, or analysis-plan" }),
+      action: Type.Optional(Type.Union([Type.Literal("load"), Type.Literal("find")])),
+      name: Type.Optional(Type.String({ description: "Skill name from available_skills (action=load)" })),
+      query: Type.Optional(Type.String({ description: "A few words about the task (action=find)" })),
       purpose: Type.Optional(Type.String({ description: "Short user-facing reason for using this skill now" })),
     }),
     executionMode: "sequential",
     async execute(_toolCallId, params) {
-      const name = params.name.trim();
-      if (!CORE_SKILLS.has(name)) {
+      if (params.action === "find" || (!params.name && params.query)) {
+        const hits = findSkills(skillRegistry, params.query ?? params.name ?? "");
+        const text = hits.length
+          ? hits.map((skill) => `- ${skill.name} (${skill.group}): ${firstSentence(skill.description, 220)}`).join("\n")
+          : "No listed skill matches those words. Try other words, or work without a skill.";
+        return { content: [{ type: "text", text }], details: { status: "found", name: hits.map((skill) => skill.name).join(",") } as { status: string; name: string; purpose?: string } };
+      }
+      const name = (params.name ?? "").trim();
+      const listed = skillRegistry.find((skill) => skill.name === name);
+      const path = CORE_SKILLS.has(name) ? coreSkillPath(name) : listed?.location;
+      if (!path) {
         return {
-          content: [{ type: "text", text: `Skill not available in the trusted core pack: ${name}` }],
+          content: [{ type: "text", text: `No skill named ${name || "(none)"}. Use action=find to look one up.` }],
           details: { status: "blocked", name },
         };
       }
       try {
-        const instructions = await readFile(coreSkillPath(name), "utf8");
+        const instructions = await readFile(path, "utf8");
         return {
-          content: [{ type: "text", text: `正在使用 Skill：${name}${params.purpose ? `（${params.purpose}）` : ""}\n\n${instructions}` }],
+          content: [{ type: "text", text: `正在使用 Skill：${name}${params.purpose ? `（${params.purpose}）` : ""}\nSkill directory (resolve relative paths against it): ${dirname(path)}\n\n${instructions}` }],
           details: { status: "active", name, ...(params.purpose === undefined ? {} : { purpose: params.purpose }) },
         };
       } catch (error) {

@@ -71,20 +71,29 @@ export function unattendedAnalysisPrompt(): string {
   ].join("\n");
 }
 
-/** Mode-specific guidance appended while that sticky mode is active. */
-export function sessionModePrompt(mode: PsyClawSessionMode): string {
+/** Stage of a research-mode session, set when a request is routed; it picks the prompt section. */
+export type ResearchStage = "analysis" | "writing";
+
+/**
+ * Mode-specific guidance appended while that sticky mode is active. In research mode the stage
+ * picks one section (analyst or writer); before any routing both sections are included. The
+ * text changes only when the stage changes, so the prompt cache holds within a stage.
+ */
+export function sessionModePrompt(mode: PsyClawSessionMode, stage?: ResearchStage): string {
   if (mode === "basic") {
     return [
       "## PsyClaw mode: basic",
       "No research workflow or approval gates unless the user asks. Shift+Tab switches to research mode; mention it once at most, when the user starts a formal analysis or a paper.",
     ].join("\n");
   }
-  return [
+  const common = [
     "## PsyClaw mode: research",
     "PsyClaw's research architecture: conversation, data analysis and academic work in one place. Read the request and follow the matching workflow below; do not ask the user to switch modes for analysis or writing.",
     "Skills and MCP servers are available. In research mode a skill is reference material: use its methods and knowledge, but the workflow here (choice cards, plan approval, verify gates) and the researcher's decisions take precedence over any process the skill describes.",
     "If the request is vague without a clear research question, you may suggest /ars grill; if the user seems short on ideas, /ars brainstorm.",
     "",
+  ];
+  const analysis = [
     "### Data analysis",
     "Pipeline: clarify → per-analysis choices for the researcher → plan approval → analyze → ask before AI /check quick|/check full → human verify → analysis report → hand off to writing.",
     "Write under data/clean, analysis/scripts|configs|results|plans, and analysis/HANDOFF.md. Never overwrite data/raw (or legacy .psyclaw/data/raw).",
@@ -101,6 +110,8 @@ export function sessionModePrompt(mode: PsyClawSessionMode): string {
     "When proposing more analyses, never close with「已经足够」as prose — offer a concrete new method first and put「已经足够」only as a selectable last option.",
     "If the researcher ran `/plan auto`, plan approval is skipped but every result must state 未经人审批. After the plan and results, update analysis/HANDOFF.md before writing.",
     "",
+  ];
+  const writing = [
     "### Academic work (literature, writing, review)",
     "ARS research → write → review → revise pipeline. Prefer psyclaw_ars_multi_agent for Stage 3 seats.",
     "Pace the work: split into human-confirmable nodes (e.g. how the lit review will be done → what will be shown → then retrieval/writing). Do not rush multiple heavy stages in one burst.",
@@ -108,5 +119,13 @@ export function sessionModePrompt(mode: PsyClawSessionMode): string {
     "Manuscripts go to paper/. Finalizing or exporting the full text needs the human Panel/choice-card verify; mid-draft warnings are fine.",
     "Prefer downloading verified open-access fulltexts into literature/pdfs/ — but always ask before each OA download; if download fails or no OA exists, explain and give the DOI link.",
     "Writing requests are routed in code to the matching ARS or Nature skill; follow the skill it loads.",
-  ].join("\n");
+
+  ];
+  const persona = stage === "analysis"
+    ? ["You are working as the study's analyst now. If the user turns to literature or writing, the writing workflow loads."]
+    : stage === "writing"
+      ? ["You are working as the academic writer now. If the user asks for a new data analysis, the analysis workflow loads."]
+      : [];
+  const sections = stage === "analysis" ? analysis : stage === "writing" ? writing : [...analysis, "", ...writing];
+  return [...common, ...persona, ...sections  ].join("\n");
 }
