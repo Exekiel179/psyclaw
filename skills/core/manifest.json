@@ -13,7 +13,8 @@
     "method-mediation",
     "method-multilevel",
     "method-sem",
-    "report-checklist"
+    "report-checklist",
+    "package-install"
   ],
   "enabledByDefault": [
     "academic-grill",
@@ -26,7 +27,8 @@
     "method-mediation",
     "method-multilevel",
     "method-sem",
-    "report-checklist"
+    "report-checklist",
+    "package-install"
   ],
   "source": {
     "kind": "workspace",

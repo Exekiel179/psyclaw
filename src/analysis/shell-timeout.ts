@@ -27,6 +27,19 @@ export const SHELL_TIMEOUT_HINT = [
   `or pass a larger timeout (max ${MAX_SHELL_TIMEOUT_SECONDS}s) only when the estimated run time justifies it.`,
 ].join(" ");
 
+const INSTALL = /\b(?:pip3?\s+install|uv\s+(?:pip\s+install|add|tool\s+install|sync)|(?:conda|mamba|micromamba)\s+(?:install|create|env\s+create)|install\.packages\s*\(|BiocManager::install|remotes::install_\w+|pak::pkg_install)/;
+
+/** Whether a shell command installs packages (pip, uv, conda, R). */
+export function isInstallCommand(command: string): boolean {
+  return INSTALL.test(command);
+}
+
+export const INSTALL_TIMEOUT_HINT = [
+  "[psyclaw] The package install hit the shell time limit and was stopped; partial downloads are not resumed.",
+  "PsyClaw already ran it through the fastest download route it measured. Do not re-run it unchanged or poll it with sleep:",
+  "tell the researcher what was being installed and how far it got, and continue with the fallback if there is one.",
+].join(" ");
+
 const SLOW_SCRIPT_MS = 3 * 60_000;
 const SCRIPT_RUN = /\b(?:Rscript|python3?)\s+(?:-\S+\s+)*([\w./-]+\.(?:R|r|py))\b/;
 
@@ -45,7 +58,7 @@ function minutes(ms: number): string {
  * 10–25 minute script after every small edit, without ever hitting the shell time limit.
  */
 export class ShellClock {
-  private readonly started = new Map<string, { at: number; script: string | undefined }>();
+  private readonly started = new Map<string, { at: number; script: string | undefined; install: boolean }>();
   private readonly scriptRuns = new Map<string, { count: number; ms: number }>();
   private readonly origin: number;
 
@@ -58,7 +71,16 @@ export class ShellClock {
 
   start(toolName: string, toolCallId: string, command: string | undefined): void {
     if (!SHELL_TOOLS.has(toolName)) return;
-    this.started.set(toolCallId, { at: this.now(), script: command ? scriptInCommand(command) : undefined });
+    this.started.set(toolCallId, {
+      at: this.now(),
+      script: command ? scriptInCommand(command) : undefined,
+      install: command ? isInstallCommand(command) : false,
+    });
+  }
+
+  /** The hint for a timed-out shell call: install commands get the mirror advice. */
+  timeoutHint(toolCallId: string): string {
+    return this.started.get(toolCallId)?.install ? INSTALL_TIMEOUT_HINT : SHELL_TIMEOUT_HINT;
   }
 
   /** A note for the tool result, or undefined when the command was quick. */

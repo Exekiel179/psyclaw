@@ -1,7 +1,8 @@
 import { DefaultPackageManager, getAgentDir, SettingsManager, type ExtensionAPI, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { isInstructionResult, isObservationEvidence, maskHeavyParts, maskToolObservationsStable, observationSettledLimit } from "./observation-mask.js";
 import { outputLogFooter, persistToolOutput } from "../../analysis/output-log.js";
-import { applyShellTimeout, isShellTimeout, SHELL_TIMEOUT_HINT, ShellClock } from "../../analysis/shell-timeout.js";
+import { applyShellTimeout, isShellTimeout, ShellClock } from "../../analysis/shell-timeout.js";
+import { describeRoute, installTimeoutSeconds, PackageNet, parsePipInstall, routeCommand } from "../../analysis/package-net.js";
 import { registerAnalysisRuntimeTools } from "../../analysis/runtime-tools.js";
 import { PSYCLAW_VERSION, PSYCLAW_WRITING_RULES } from "../../branding.js";
 import { takeWhatsNew } from "../../updates/whats-new.js";
@@ -1885,6 +1886,44 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   });
   let dataAccessWarningShown = false;
   const shellClock = new ShellClock();
+  const packageNet = new PackageNet();
+  const installNotes = new Map<string, string>();
+  // Package installs: measure PyPI and mirrors once, run this command through the fastest route,
+  // and ask the researcher first when it would still be slow. No global pip/uv config is written.
+  async function routePackageInstall(
+    ctx: Pick<ExtensionCommandContext, "ui" | "hasUI">,
+    toolCallId: string,
+    input: { command?: unknown; timeout?: unknown },
+    command: string,
+    install: ReturnType<typeof parsePipInstall> & object,
+  ): Promise<{ block: true; reason: string } | undefined> {
+    if (typeof input.command !== "string") return undefined;
+    ctx.ui.notify("装包前测速：PyPI 和国内镜像…", "info");
+    const report = await packageNet.check(install).catch(() => undefined);
+    if (!report) return undefined;
+    const names = install.packages.join(" ") || "（包名未解析）";
+    if (!report.best) {
+      return { block: true, reason: `[psyclaw] 装包前测速：PyPI 和镜像都连不上（${names}）。不要重试；告诉研究者，或用已有的退回方案继续。` };
+    }
+    const routed = routeCommand(command, report.best);
+    if (report.ask_researcher_first && ctx.hasUI) {
+      const now = `现在装（${describeRoute(report)}）`;
+      const skip = "跳过，用退回方案";
+      const later = "我以后自己装";
+      const choice = await ctx.ui.select(`装包前确认：${names}`, [now, skip, later], { timeout: 120_000 });
+      if (choice === skip) {
+        return { block: true, reason: `[psyclaw] 研究者选择不装 ${names}。不要再尝试安装；用退回方案继续，并在小结里说明。` };
+      }
+      if (choice === later) {
+        return { block: true, reason: `[psyclaw] 研究者会以后自己装 ${names}。不要再尝试安装；把这条命令写进小结：${routed}` };
+      }
+    }
+    input.command = routed;
+    const seconds = installTimeoutSeconds(report.best.minutes);
+    if (seconds !== undefined) input.timeout = Math.max(typeof input.timeout === "number" ? input.timeout : 0, seconds);
+    installNotes.set(toolCallId, `[psyclaw] 这次装包走的是 ${describeRoute(report)}（只对这条命令生效）。`);
+    return undefined;
+  }
   if (!legacyTestApi && typeof pi.on === "function") pi.on("tool_call", async (event, ctx) => {
     // Host-teardown hard block runs even without /init — project approvals do not cover this.
     const commandText = extractToolCommandText(event.toolName, event.input);
@@ -1898,6 +1937,11 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     }
     applyShellTimeout(event.toolName, event.input);
     shellClock.start(event.toolName, event.toolCallId, commandText);
+    const install = event.toolName === "bash" && commandText ? parsePipInstall(commandText) : undefined;
+    if (install && commandText) {
+      const routed = await routePackageInstall(ctx, event.toolCallId, event.input as { command?: unknown; timeout?: unknown }, commandText, install);
+      if (routed) return routed;
+    }
     try {
       const access = await loadDataAccess(ctx.cwd);
       if (access.warning && !dataAccessWarningShown) {
@@ -1956,10 +2000,12 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       const timedOutIndex = content.findIndex((part) => part.type === "text" && isShellTimeout(event.toolName, part.text));
       const timedOut = content[timedOutIndex];
       if (timedOut?.type === "text") {
-        content[timedOutIndex] = { ...timedOut, text: `${timedOut.text}\n${SHELL_TIMEOUT_HINT}` };
+        content[timedOutIndex] = { ...timedOut, text: `${timedOut.text}\n${shellClock.timeoutHint(event.toolCallId)}` };
         changed = true;
       }
-      const timing = shellClock.finish(event.toolCallId);
+      const installNote = installNotes.get(event.toolCallId);
+      installNotes.delete(event.toolCallId);
+      const timing = [installNote, shellClock.finish(event.toolCallId)].filter(Boolean).join("\n") || undefined;
       const lastText = content.map((part) => part.type).lastIndexOf("text");
       const last = content[lastText];
       if (timing && last?.type === "text") {
