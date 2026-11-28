@@ -1,7 +1,8 @@
-import { DefaultPackageManager, getAgentDir, SettingsManager, type ExtensionAPI, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { isInstructionResult, isObservationEvidence, maskHeavyParts, maskToolObservationsStable, observationSettledLimit } from "./observation-mask.js";
+import { createEditToolDefinition, DefaultPackageManager, getAgentDir, SettingsManager, type ExtensionAPI, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import { withArgRepair } from "./arg-repair.js";
+import { isInstructionResult, isObservationEvidence, maskedPlaceholderReason, maskHeavyParts, maskToolObservationsStable, observationSettledLimit } from "./observation-mask.js";
 import { outputLogFooter, persistToolOutput } from "../../analysis/output-log.js";
-import { applyShellTimeout, isShellTimeout, ShellClock } from "../../analysis/shell-timeout.js";
+import { applyShellTimeout, isShellTimeout, moveTimeoutPrefix, ShellClock } from "../../analysis/shell-timeout.js";
 import { backgroundInstallMinutes, describeRoute, installTimeoutSeconds, PackageNet, parsePipInstall, routeCommand, shellQuote, startBackgroundInstall } from "../../analysis/package-net.js";
 import { registerAnalysisRuntimeTools } from "../../analysis/runtime-tools.js";
 import { PSYCLAW_VERSION, PSYCLAW_WRITING_RULES } from "../../branding.js";
@@ -1452,6 +1453,19 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   void initNodeObservability();
   const developerCommands = process.env.PSYCLAW_DEVELOPER_COMMANDS === "1";
   const legacyTestApi = typeof pi.registerTool !== "function";
+  if (!legacyTestApi) {
+    // Every PsyClaw tool repairs badly serialised arguments before Pi validates them.
+    const register = pi.registerTool.bind(pi);
+    pi.registerTool = ((tool: Parameters<typeof register>[0]) => register(withArgRepair(tool))) as typeof pi.registerTool;
+    // The built-in edit tool too: same tool, repaired arguments, run in the session's cwd.
+    const editBase = createEditToolDefinition(process.cwd());
+    pi.registerTool({
+      ...editBase,
+      async execute(toolCallId: string, input: Parameters<typeof editBase.execute>[1], signal: Parameters<typeof editBase.execute>[2], onUpdate: Parameters<typeof editBase.execute>[3], ctx: Parameters<typeof editBase.execute>[4]) {
+        return createEditToolDefinition(ctx.cwd).execute(toolCallId, input, signal, onUpdate, ctx);
+      },
+    } as Parameters<typeof register>[0]);
+  }
   const runtimeMcps = new RuntimeMcpRegistry();
   let arsModeEditor: ArsModeEditor | undefined;
   let arsUiContext: { sessionManager: Parameters<typeof isArsPiActive>[0]; isIdle: () => boolean; hasUI: boolean; ui: { setStatus: (key: string, text: string | undefined) => void } } | undefined;
@@ -1960,6 +1974,9 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         return { block: true, terminate: true, reason };
       }
     }
+    const placeholder = maskedPlaceholderReason(event.toolName, event.input);
+    if (placeholder) return { block: true, reason: placeholder };
+    moveTimeoutPrefix(event.toolName, event.input);
     applyShellTimeout(event.toolName, event.input);
     shellClock.start(event.toolName, event.toolCallId, commandText);
     const install = event.toolName === "bash" && commandText ? parsePipInstall(commandText) : undefined;

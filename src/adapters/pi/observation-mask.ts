@@ -19,7 +19,8 @@
  * from the middle on the next turn.
  */
 
-const MARK = "[psyclaw:observation-masked";
+export const MASK_MARK = "[psyclaw:observation-masked";
+const MARK = MASK_MARK;
 
 export const OBSERVATION_MASK = {
   keepRecent: 6,
@@ -356,4 +357,22 @@ export function maskHeavyParts<T extends MaskableMessage>(messages: readonly T[]
     }
   }
   return changed ? next : (messages as T[]);
+}
+
+/**
+ * A tool call that carries a mask placeholder back (the model copied a clipped argument or a
+ * masked result into new code). Returns the block reason, or undefined.
+ */
+export function maskedPlaceholderReason(toolName: string, input: unknown): string | undefined {
+  let text: string;
+  try {
+    text = JSON.stringify(input) ?? "";
+  } catch {
+    return undefined;
+  }
+  if (!text.includes(MASK_MARK)) return undefined;
+  const fileHint = toolName === "edit" || toolName === "write"
+    ? "Read the file first (read tool) and use its real current text"
+    : "Re-read the file or re-run the command to get the real text";
+  return `[psyclaw] This ${toolName} call contains a "${MASK_MARK} …]" placeholder: earlier text was shortened in the conversation and the placeholder is not real content. ${fileHint}, then send the call again without the placeholder.`;
 }

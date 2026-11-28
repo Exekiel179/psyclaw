@@ -4,8 +4,9 @@
  */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstat, mkdir, readFile, readdir, realpath, writeFile } from "node:fs/promises";
-import { isAbsolute, relative, resolve } from "node:path";
+import { constants } from "node:fs";
+import { access, lstat, mkdir, readFile, readdir, realpath, writeFile } from "node:fs/promises";
+import { basename, isAbsolute, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
@@ -113,6 +114,35 @@ interface RunReceipt {
   exitCode: number;
   log: string;
   tail: string;
+  args?: string[];
+  interpreter?: string;
+}
+
+const INTERPRETER_FILE = ".psyclaw/run-interpreter.json";
+const INTERPRETER_NAME = /^(?:python(?:\d+(?:\.\d+)*)?|Rscript)(?:\.exe)?$/i;
+
+/**
+ * An interpreter the researcher's environment uses (e.g. the MNE MCP's own Python). Only an
+ * absolute path to an existing python or Rscript binary is accepted.
+ */
+export async function checkInterpreter(path: string): Promise<string> {
+  if (!isAbsolute(path)) throw new Error(`interpreter must be an absolute path, got ${path}`);
+  if (!INTERPRETER_NAME.test(basename(path))) throw new Error(`interpreter must be a python or Rscript binary, got ${basename(path)}`);
+  try {
+    await access(path, constants.X_OK);
+  } catch {
+    throw new Error(`interpreter not found or not executable: ${path}`);
+  }
+  return path;
+}
+
+async function rememberedInterpreter(root: string): Promise<string | undefined> {
+  try {
+    const value = (JSON.parse(await readFile(resolve(root, INTERPRETER_FILE), "utf8")) as { python?: unknown }).python;
+    return typeof value === "string" ? await checkInterpreter(value).catch(() => undefined) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function toolText(text: string, isError = false): { content: [{ type: "text"; text: string }]; details: undefined; isError?: true } {
@@ -319,12 +349,24 @@ async function readReceipt(root: string): Promise<RunReceipt | undefined> {
 
 export async function runAnalysisEntrypoint(
   root: string,
-  options: { entrypoint?: string; force?: boolean; timeoutMs?: number; run?: CommandRunner } = {},
+  options: { entrypoint?: string; force?: boolean; timeoutMs?: number; run?: CommandRunner; args?: readonly string[]; interpreter?: string } = {},
 ): Promise<string> {
   const entrypoint = await findEntrypoint(root, options.entrypoint);
   const digest = await scriptDigest(root, entrypoint);
   const previous = await readReceipt(root);
-  if (!options.force && previous?.entrypoint === entrypoint && previous.scriptDigest === digest && previous.exitCode === 0) {
+  const args = [...(options.args ?? [])];
+  const isPython = /\.py$/i.test(entrypoint);
+  // A named interpreter is remembered for this project, so later Python runs use it by default.
+  let interpreter = options.interpreter ? await checkInterpreter(options.interpreter) : undefined;
+  if (interpreter && isPython && /^python/i.test(basename(interpreter))) {
+    await mkdir(resolve(root, ".psyclaw"), { recursive: true });
+    await writeFile(resolve(root, INTERPRETER_FILE), JSON.stringify({ python: interpreter }, null, 2), "utf8");
+  }
+  if (!interpreter && isPython) interpreter = await rememberedInterpreter(root);
+  const sameCall = previous?.entrypoint === entrypoint
+    && JSON.stringify(previous.args ?? []) === JSON.stringify(args)
+    && (previous.interpreter ?? "") === (interpreter ?? "");
+  if (!options.force && sameCall && previous?.scriptDigest === digest && previous.exitCode === 0) {
     return [
       `Cached run of ${entrypoint}`,
       "Script tree is unchanged since the last successful run, so it was not executed again.",
@@ -336,13 +378,13 @@ export async function runAnalysisEntrypoint(
   const timeoutMs = options.timeoutMs ?? DEFAULT_RUN_TIMEOUT_MS;
   const runner = options.run ?? defaultRunner;
   let result: CommandResult;
-  if (/\.py$/i.test(entrypoint)) {
-    const python = await requirePython();
-    result = await runner(python.command, [...python.prefixArgs, entrypoint], { cwd: root, timeoutMs });
+  if (isPython) {
+    const python = interpreter ? { command: interpreter, prefixArgs: [] as string[] } : await requirePython();
+    result = await runner(python.command, [...python.prefixArgs, entrypoint, ...args], { cwd: root, timeoutMs });
   } else {
     const spec = commandFor(entrypoint);
     if (!spec) throw new Error("Analysis entrypoint must be an R or Python script.");
-    result = await runner(spec.command, spec.args, { cwd: root, timeoutMs });
+    result = await runner(interpreter ?? spec.command, [...spec.args, ...args], { cwd: root, timeoutMs });
   }
   const combined = [result.stdout, result.stderr].filter(Boolean).join("\n");
   const tail = combined.length > RUN_TAIL_CHARS ? combined.slice(combined.length - RUN_TAIL_CHARS) : combined;
@@ -355,11 +397,15 @@ export async function runAnalysisEntrypoint(
     exitCode: result.exitCode,
     log: RUN_LOG,
     tail,
+    ...(args.length ? { args } : {}),
+    ...(interpreter ? { interpreter } : {}),
   };
   await writeFile(resolve(root, RUN_RECEIPT), JSON.stringify(receipt, null, 2), "utf8");
+  const shown = [entrypoint, ...args].join(" ");
+  const using = interpreter ? ` with ${interpreter}` : "";
   const header = result.exitCode === 0
-    ? `Ran ${entrypoint}`
-    : `Ran ${entrypoint} (exit ${result.exitCode})`;
+    ? `Ran ${shown}${using}`
+    : `Ran ${shown}${using} (exit ${result.exitCode})`;
   const notice = await decisionPointsNotice(root);
   return [header, "Values below are script output, not numbers computed by PsyClaw.", `Log: ${RUN_LOG}`, tail || "(no output)", ...(notice ? ["", notice] : [])].join("\n");
 }
@@ -445,9 +491,11 @@ export function registerAnalysisRuntimeTools(pi: ExtensionAPI, options: { runGat
   pi.registerTool({
     name: "psyclaw_run_analysis",
     label: "Run analysis entrypoint",
-    description: "Run one project R or Python script, an exploration script or the full pipeline, and return the tail of its output; the whole output is saved to analysis/results/psyclaw-run.log. Defaults to analysis/scripts/run_all.R, results/analysis.R, or results/analysis.py when present. If the script tree is unchanged and the last run of that script succeeded, returns the saved tail without executing again. Pass force=true only after the script changed or the last run failed. Use this instead of running scripts through bash.",
+    description: "Run one project R or Python script, an exploration script or the full pipeline, and return the tail of its output; the whole output is saved to analysis/results/psyclaw-run.log. Defaults to analysis/scripts/run_all.R, results/analysis.R, or results/analysis.py when present. If the script tree is unchanged and the last run of that script succeeded, returns the saved tail without executing again. Pass force=true only after the script changed or the last run failed. Use this instead of running scripts through bash. When the packages live in another environment (e.g. the MNE MCP's Python), pass that interpreter once; later Python runs in this project reuse it.",
     parameters: Type.Object({
       entrypoint: Type.Optional(Type.String({ description: "Project-relative R or Python script, for example analysis/scripts/explore_codebook.py. Omit to use the default entrypoint." })),
+      args: Type.Optional(Type.Array(Type.String(), { description: "Arguments for the script, for example [\"--steps\", \"8\"]." })),
+      interpreter: Type.Optional(Type.String({ description: "Absolute path to the python or Rscript to use, for example /Users/me/.local/share/uv/tools/mne-mcp/bin/python. Remembered for this project." })),
       force: Type.Optional(Type.Boolean({ description: "Run again even when the script tree is unchanged." })),
     }),
     executionMode: "sequential",
@@ -458,6 +506,8 @@ export function registerAnalysisRuntimeTools(pi: ExtensionAPI, options: { runGat
         return toolText(await runAnalysisEntrypoint(ctx.cwd, {
           ...(params.entrypoint ? { entrypoint: params.entrypoint } : {}),
           ...(params.force ? { force: true } : {}),
+          ...(params.args?.length ? { args: params.args } : {}),
+          ...(params.interpreter ? { interpreter: params.interpreter } : {}),
         }));
       } catch (error) {
         return toolText(error instanceof Error ? error.message : String(error), true);

@@ -111,3 +111,27 @@ function parseBudget(raw: string | undefined): number | undefined {
   const value = raw === undefined ? NaN : Number(raw);
   return Number.isFinite(value) && value > 0 ? value : undefined;
 }
+
+const TIMEOUT_PREFIX = /(^|&&|\|\||;|\n)(\s*)g?timeout\s+(?:--?[a-z-]+(?:[=\s]\S+)?\s+)*(\d+(?:\.\d+)?)([smhd]?)\s+(?=\S)/g;
+const UNIT_SECONDS: Record<string, number> = { "": 1, s: 1, m: 60, h: 3600, d: 86_400 };
+
+/**
+ * macOS has no `timeout` command, so `timeout 600 Rscript x.R` fails at once. Strips the prefix
+ * and moves its limit (the longest one in the command) to the shell tool's own timeout instead.
+ * Mutates the input; returns true when it changed the command.
+ */
+export function moveTimeoutPrefix(toolName: string, input: unknown): boolean {
+  if (toolName !== "bash" || !input || typeof input !== "object") return false;
+  const params = input as { command?: unknown; timeout?: unknown };
+  if (typeof params.command !== "string") return false;
+  let longest = 0;
+  const command = params.command.replace(TIMEOUT_PREFIX, (_all, sep: string, space: string, value: string, unit: string) => {
+    longest = Math.max(longest, Number(value) * (UNIT_SECONDS[unit] ?? 1));
+    return `${sep}${space}`;
+  });
+  if (command === params.command) return false;
+  params.command = command;
+  const current = typeof params.timeout === "number" && params.timeout > 0 ? params.timeout : 0;
+  params.timeout = Math.min(MAX_SHELL_TIMEOUT_SECONDS, Math.max(current, Math.ceil(longest)));
+  return true;
+}

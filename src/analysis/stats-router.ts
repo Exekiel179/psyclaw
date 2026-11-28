@@ -40,8 +40,7 @@ export function formatAnalysisPlanTakeover(userText: string, methodBlock?: strin
   return invokeSkill("analysis-plan", [
     "Analysis-plan soft takeover. Follow the analysis-plan skill stages now; do not ask the user to retype /skill:analysis-plan.",
     "Do not start academic/ARS writing. Do not invent numerical results.",
-    "Default execution backend: write reproducible scripts under analysis/scripts/ using mature libraries (pandas/pingouin/statsmodels/scipy or R equivalents).",
-    "Use MCP only when the user needs a special backend (SPSS/Mplus/MNE/Stata) or explicitly asks.",
+    "Execution: check each step as you go in a session that keeps data in memory (the MCP the user named or that fits the data, e.g. MNE MCP for EEG/MEG), then collect the working steps into one reproducible script under analysis/scripts/ that saves and reuses step results; run it with psyclaw_run_analysis (args, interpreter) rather than bash.",
     "Per-analysis choice cards (psyclaw_ask) are mandatory; code records each answer. Soft「可以」settles only the current card.",
     "Running the confirmatory scripts needs the researcher's approval of the whole plan once every choice is settled; a plain yes (「可以」「批准」) is enough (unless /plan auto).",
     "Do not auto-start /check quick or /check full — ask first.",

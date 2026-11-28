@@ -375,7 +375,7 @@ export function renderAnalysisPlanMarkdown(plan: AnalysisPlanRecord, decisions?:
     "## Execution",
     "",
     `- Script entrypoint: ${plan.scriptEntrypoint ?? "analysis/scripts/run_all.py (expected)"}`,
-    "- Default: write local reproducible scripts; MCP only for special backends or explicit request.",
+    "- Execution: check each step as you go, then one reproducible script that saves and reuses step results.",
     "",
     "## Next",
     "",
