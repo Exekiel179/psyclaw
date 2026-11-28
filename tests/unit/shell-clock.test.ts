@@ -72,3 +72,17 @@ describe("budget reminders", () => {
     expect(new ShellClock(() => 0, undefined).budgetNote()).toBeUndefined();
   });
 });
+
+describe("probe and rerun counts", () => {
+  it("speaks up at the 8th inline probe and the 4th full run of one script", () => {
+    const clock = new ShellClock(() => 0, undefined);
+    const notes: (string | undefined)[] = [];
+    for (let i = 1; i <= 8; i += 1) { clock.start("bash", `p${i}`, `python3 -c "print(${i})"`); notes.push(clock.finish(`p${i}`)); }
+    expect(notes.slice(0, 7).every((n) => n === undefined)).toBe(true);
+    expect(notes[7]).toMatch(/inline probe number 8/);
+    const runs: (string | undefined)[] = [];
+    for (let i = 1; i <= 4; i += 1) { clock.start("bash", `r${i}`, "python3 results/analysis.py"); runs.push(clock.finish(`r${i}`)); }
+    expect(runs.slice(0, 3).every((n) => n === undefined)).toBe(true);
+    expect(runs[3]).toMatch(/run in full 4 times/);
+  });
+});

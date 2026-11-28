@@ -41,6 +41,9 @@ export const INSTALL_TIMEOUT_HINT = [
 ].join(" ");
 
 const SLOW_SCRIPT_MS = 3 * 60_000;
+const INLINE_PROBE = /\b(?:python3?|Rscript)\s+(?:-\S+\s+)*(?:-c\b|-e\b|-\s*<<)/;
+const PROBE_NOTE_EVERY = 8;
+const RERUN_NOTE_AT = 4;
 const SCRIPT_RUN = /\b(?:Rscript|python3?)\s+(?:-\S+\s+)*([\w./-]+\.(?:R|r|py))\b/;
 
 /** The script a shell command runs as a whole (`Rscript results/analysis.R`), if any. */
@@ -58,7 +61,9 @@ function minutes(ms: number): string {
  * 10–25 minute script after every small edit, without ever hitting the shell time limit.
  */
 export class ShellClock {
-  private readonly started = new Map<string, { at: number; script: string | undefined; install: boolean }>();
+  private readonly started = new Map<string, { at: number; script: string | undefined; install: boolean; probe: boolean }>();
+  private probes = 0;
+  private readonly allRuns = new Map<string, number>();
   private readonly scriptRuns = new Map<string, { count: number; ms: number }>();
   private readonly origin: number;
 
@@ -75,6 +80,7 @@ export class ShellClock {
       at: this.now(),
       script: command ? scriptInCommand(command) : undefined,
       install: command ? isInstallCommand(command) : false,
+      probe: command ? INLINE_PROBE.test(command) && !isInstallCommand(command) : false,
     });
   }
 
@@ -108,6 +114,19 @@ export class ShellClock {
     this.started.delete(toolCallId);
     const elapsed = this.now() - entry.at;
     const lines: string[] = [];
+    if (entry.probe) {
+      this.probes += 1;
+      if (this.probes % PROBE_NOTE_EVERY === 0) {
+        lines.push(`[psyclaw] That is inline probe number ${this.probes}. Write one exploration script that saves a compact profile (types, ranges, value counts, cross-tabs, missingness) to a file, and read that file instead of probing again.`);
+      }
+    }
+    if (entry.script) {
+      const n = (this.allRuns.get(entry.script) ?? 0) + 1;
+      this.allRuns.set(entry.script, n);
+      if (n === RERUN_NOTE_AT || (n > RERUN_NOTE_AT && (n - RERUN_NOTE_AT) % 4 === 0)) {
+        lines.push(`[psyclaw] ${entry.script} has now run in full ${n} times. Save each step's results to disk and rerun only the part you changed (a step flag or a separate module), not the whole script.`);
+      }
+    }
     if (entry.script && elapsed >= SLOW_SCRIPT_MS) {
       const runs = this.scriptRuns.get(entry.script) ?? { count: 0, ms: 0 };
       runs.count += 1;
