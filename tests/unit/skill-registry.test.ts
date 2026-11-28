@@ -32,3 +32,27 @@ describe("skill registry", () => {
     expect(findSkills(skills, "zzz")).toEqual([]);
   });
 });
+
+describe("skill digest", () => {
+  it("leaves out on-demand sections of a large skill and lists them; loads one by heading", async () => {
+    const { mkdtemp, writeFile } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { skillDigestBlock, readSkillSection, invokeSkill, setSkillPathResolver } = await import("../../src/session/skill-invoke.js");
+    const dir = await mkdtemp(join(tmpdir(), "digest-"));
+    const big = "x".repeat(12_000);
+    const file = join(dir, "SKILL.md");
+    await writeFile(file, `---\nname: demo\n---\n# Demo\n\n## Quick Start\nUse it.\n\n## Version History\n${big}\n\n## Model Tiering\n${big}\n\n## Quality Standards\nBe careful.\n`);
+    const block = skillDigestBlock("demo", file)!;
+    expect(block.startsWith('<skill name="demo" location=')).toBe(true);
+    expect(block).toContain("## Quick Start");
+    expect(block).toContain("## Quality Standards");
+    expect(block).not.toContain(big);
+    expect(block).toContain('"Version History", "Model Tiering"');
+    expect(readSkillSection(file, "version history")).toContain(big);
+    setSkillPathResolver((name) => (name === "demo" ? file : undefined));
+    expect(invokeSkill("demo", "do it", false)).toMatch(/^<skill name="demo"[\s\S]*<\/skill>\n\ndo it$/);
+    expect(invokeSkill("other", "do it", false)).toBe("/skill:other do it");
+    setSkillPathResolver(undefined);
+  });
+});

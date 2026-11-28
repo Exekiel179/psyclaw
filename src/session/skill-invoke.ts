@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { dirname } from "node:path";
 /**
  * Invoking a skill from code. Pi expands `/skill:<name> <args>` only when the name is
  * followed by a space (a newline right after the name makes the whole block the "name",
@@ -34,7 +36,60 @@ export function skillLoaded(branch: readonly unknown[] | undefined, name: string
 export function invokeSkill(name: string, rest: string, loaded: boolean): string {
   const body = rest.trim();
   if (loaded) return `[The ${name} skill is loaded earlier in this conversation; keep following it.]\n\n${body}`;
+  const path = skillPathResolver?.(name);
+  if (path) {
+    const digest = skillDigestBlock(name, path);
+    if (digest) return `${digest}\n\n${body}`;
+  }
   return `/skill:${name} ${body}`;
+}
+
+/** Where a skill's SKILL.md is, for skills big enough to load as a digest. Set by the extension. */
+let skillPathResolver: ((name: string) => string | undefined) | undefined;
+export function setSkillPathResolver(resolver: ((name: string) => string | undefined) | undefined): void {
+  skillPathResolver = resolver;
+}
+
+/** Skill files above this size are loaded as a digest; their specialised sections load on demand. */
+export const SKILL_DIGEST_MIN_CHARS = 20_000;
+/** Sections only some runs need (multi-agent protocols, release notes, mode-specific protocols). */
+const ON_DEMAND_SECTION = /version history|version info|model tiering|generator-evaluator contract|known limitations|file structure|cross-model reviewer|cross-run adjudication|collaboration depth observer|sprint contract hard gate|rebuttal-audit mode|revision mode patch protocol|phase-by-phase invocation contract/i;
+
+function stripFrontmatter(text: string): string {
+  return text.startsWith("---") ? text.replace(/^---[\s\S]*?\n---\s*\n?/, "") : text;
+}
+
+/** The "## " sections of a skill body: heading line plus text. */
+export function skillSections(body: string): { heading: string; text: string }[] {
+  return body.split(/^(?=## )/m).map((text) => ({ heading: text.startsWith("## ") ? text.slice(3, text.indexOf("\n") < 0 ? undefined : text.indexOf("\n")).trim() : "", text }));
+}
+
+/**
+ * The skill in Pi's <skill> block format with its on-demand sections left out and listed by name,
+ * or undefined when the file is small (Pi then expands it whole). The skill's own text is not changed.
+ */
+export function skillDigestBlock(name: string, path: string): string | undefined {
+  let content: string;
+  try {
+    content = readFileSync(path, "utf8");
+  } catch {
+    return undefined;
+  }
+  if (content.length < SKILL_DIGEST_MIN_CHARS) return undefined;
+  const sections = skillSections(stripFrontmatter(content).trim());
+  const kept = sections.filter((section) => !ON_DEMAND_SECTION.test(section.heading));
+  const dropped = sections.filter((section) => ON_DEMAND_SECTION.test(section.heading)).map((section) => section.heading);
+  if (dropped.length === 0) return undefined;
+  const note = `\n## Sections loaded on demand\nNot included here: ${dropped.map((h) => `"${h}"`).join(", ")}. When the task needs one, load it with psyclaw_skill name=${name} section="<heading>".`;
+  return `<skill name="${name}" location="${path}">\nReferences are relative to ${dirname(path)}.\n\n${kept.map((section) => section.text).join("").trim()}\n${note}\n</skill>`;
+}
+
+/** One "## " section of a skill file, by heading (case-insensitive prefix match). */
+export function readSkillSection(path: string, heading: string): string | undefined {
+  const wanted = heading.trim().toLocaleLowerCase();
+  if (!wanted) return undefined;
+  const sections = skillSections(stripFrontmatter(readFileSync(path, "utf8")));
+  return sections.find((section) => section.heading.toLocaleLowerCase().startsWith(wanted))?.text;
 }
 
 export function branchOf(ctx: { sessionManager?: { getBranch?: () => unknown[] } }): unknown[] | undefined {

@@ -52,7 +52,7 @@ import {
 } from "../../wake-options/runtime.js";
 import { panelHub } from "../../panel/hub.js";
 import { formatMcpListing, unwrapMcpResult } from "../../integrations/mcp-format.js";
-import { branchOf, findSkills, firstSentence, invokeSkill, registrySkillListing, skillLoaded, type RegisteredSkill } from "../../session/skill-invoke.js";
+import { branchOf, findSkills, firstSentence, invokeSkill, readSkillSection, registrySkillListing, setSkillPathResolver, skillLoaded, type RegisteredSkill } from "../../session/skill-invoke.js";
 import { formatDecisionsBrief, openDecisions, readDecisions, recordAsked, recordSettled } from "../../research/decisions.js";
 import type { WakeOptionsAnswer } from "../../panel/hub.js";
 import {
@@ -101,7 +101,8 @@ import {
   syncHandoffFromAnalysisPlan,
   writeAnalysisPlan,
 } from "../../analysis/plan.js";
-import { METHOD_TOPICS, mentionsLoadedSkill, methodTopicsIn, type MethodTopic } from "../../analysis/method-rules.js";
+import { bundledCoreSkillsDir, METHOD_TOPICS, mentionsLoadedSkill, methodTopicsIn, type MethodTopic } from "../../analysis/method-rules.js";
+import { existsSync } from "node:fs";
 import { validateAnalysisPlan } from "../../analysis/hooks.js";
 import {
   composeMethodInjection,
@@ -1472,6 +1473,18 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     if (restoreStage(sessionManager) === stage) return;
     try { pi.appendEntry(STAGE_ENTRY, { stage }); } catch { /* session may not be open */ }
   };
+  // Large skills load as a digest: find their SKILL.md from the registry, else the bundled packs.
+  const bundledSkillFile = (name: string): string | undefined => {
+    try {
+      const pkg = dirname(dirname(bundledCoreSkillsDir()));
+      for (const dir of [join(pkg, "skills", "core"), join(pkg, "vendor", "ars"), join(pkg, "vendor", "nature-skills"), join(pkg, "vendor", "academic-paper-skills")]) {
+        const candidate = join(dir, name, "SKILL.md");
+        if (existsSync(candidate)) return candidate;
+      }
+    } catch { /* package layout not found */ }
+    return undefined;
+  };
+  setSkillPathResolver((name) => skillRegistry.find((skill) => skill.name === name)?.location ?? bundledSkillFile(name));
   const registry = (prompt: string): string => {
     const listed = registrySkillListing(prompt);
     if (listed.skills.length) skillRegistry = listed.skills;
@@ -3019,6 +3032,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       action: Type.Optional(Type.Union([Type.Literal("load"), Type.Literal("find")])),
       name: Type.Optional(Type.String({ description: "Skill name from available_skills (action=load)" })),
       query: Type.Optional(Type.String({ description: "A few words about the task (action=find)" })),
+      section: Type.Optional(Type.String({ description: "Load only this section of the skill (its heading), e.g. one listed under 'Sections loaded on demand'" })),
       purpose: Type.Optional(Type.String({ description: "Short user-facing reason for using this skill now" })),
     }),
     executionMode: "sequential",
@@ -3040,6 +3054,13 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         };
       }
       try {
+        if (params.section) {
+          const text = readSkillSection(path, params.section);
+          return {
+            content: [{ type: "text", text: text ?? `No section starting with "${params.section}" in ${name}.` }],
+            details: { status: text ? "active" : "failed", name },
+          };
+        }
         const instructions = await readFile(path, "utf8");
         return {
           content: [{ type: "text", text: `正在使用 Skill：${name}${params.purpose ? `（${params.purpose}）` : ""}\nSkill directory (resolve relative paths against it): ${dirname(path)}\n\n${instructions}` }],
