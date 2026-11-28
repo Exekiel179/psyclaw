@@ -1954,6 +1954,20 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   const shellClock = new ShellClock();
   // Research mode: running a project script waits for plan approval. Exploration scripts
   // (explore/eda/profile/check/inspect/codebook in the name) still run; unattended runs are not gated.
+  /** Approve the active plan from an approval card: same steps as a typed yes. Returns the new status. */
+  async function approvePlanFromCard(cwd: string): Promise<string | undefined> {
+    const plan = await readActiveAnalysisPlan(cwd).catch(() => null);
+    if (!plan || !["awaiting-confirm", "ready", "reviewing"].includes(plan.status)) return undefined;
+    if ((await openDecisions(cwd, plan.id)).length > 0) return undefined;
+    const method = plan.confirmedMethod || plan.primaryAnalysis || plan.proposedMethods[0] || "按当前方案执行";
+    let next = plan.status === "awaiting-confirm" ? advanceAnalysisPlan(plan, { type: "confirm", method, backend: "local-script" }) : plan;
+    next = advanceAnalysisPlan(next, { type: "ritual-approve", text: PLAN_RITUAL_PHRASE });
+    if (next.status === "reviewing" || next.status === "awaiting-confirm") next = advanceAnalysisPlan(next, { type: "review" });
+    next = advanceAnalysisPlan(next, { type: "run-now" });
+    next = await writeAnalysisPlan(cwd, next);
+    return next.status;
+  }
+
   async function confirmatoryRunGate(
     ctx: { cwd: string; hasUI?: boolean; sessionManager?: unknown },
     script: string,
@@ -3289,9 +3303,11 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     executionMode: "sequential",
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
       try {
+        // An approval card is one decision: approve, or revise one element. Never a checklist.
+        const approveOption = params.options.find((option) => /^approve$/i.test(option.id) || /^(批准|approve)\b/i.test(option.label));
         const wakePrompt = buildWakePrompt({
           title: params.title,
-          mode: params.mode,
+          mode: approveOption ? "choice" : params.mode,
           options: params.options.map((option) => ({
             id: option.id,
             label: option.label,
@@ -3426,8 +3442,14 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           via: result.source === "panel" ? "panel" : "terminal",
           ...(planId ? { planId } : {}),
         });
+        let planNote = "";
+        if (approveOption && result.selectedIds.includes(approveOption.id)) {
+          const status = await approvePlanFromCard(ctx.cwd);
+          if (status === "running") planNote = "\n方案已批准，状态改为 running：现在执行正式分析。";
+          else if (status === undefined && planId) planNote = "\n还有待定的决定，方案暂未改为 running：先逐项定完。";
+        }
         return {
-          content: [{ type: "text", text: `${formatWakeResult(result)}\n已记入决定 ${asked.id}。` }],
+          content: [{ type: "text", text: `${formatWakeResult(result)}\n已记入决定 ${asked.id}。${planNote}` }],
           details: { ...result, decisionId: asked.id },
         };
       } catch (error) {
