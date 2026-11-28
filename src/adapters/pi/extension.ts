@@ -3337,6 +3337,16 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         }
         // confirm: one choice box per open item, recommendation first so Enter takes it.
         if (e.confirmed_at && !estimandStale(e)) return out(`${id} is already confirmed.`);
+        // The researcher's own words come first: no confirmation before they have answered in chat once.
+        const userTurns = (() => {
+          try {
+            const branch = (ctx.sessionManager as { getBranch?: () => unknown[] } | undefined)?.getBranch?.() ?? [];
+            return branch.filter((entry) => (entry as { message?: { role?: string } }).message?.role === "user").length;
+          } catch { return 2; }
+        })();
+        if (ctx.hasUI && userTurns < 2) {
+          return out("Before the first confirmation, ask the researcher in chat, openly, how they planned to analyse each research question (sample, outcome coding, model, covariates, what to report), and stop until they answer. Then put their words into the specification (by \"researcher\" with the quote) and confirm what is still open.", true);
+        }
         if ((e.confirms ?? 0) >= MAX_CONFIRMS) throw new Error(`${id} was already put to the researcher ${MAX_CONFIRMS} times. Use your recommendation for what is still open (by "analyst" with the reason "the researcher did not choose") and go on.`);
         const items = cardItems(e);
         if (!ctx.hasUI) {
