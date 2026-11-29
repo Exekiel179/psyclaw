@@ -48,7 +48,7 @@ import {
   setLocalSkillEnabled,
   userSkillId,
 } from "../skills/user-skills.js";
-import { RuntimeMcpRegistry } from "../integrations/mcp-runtime.js";
+import { readMcpServers } from "../integrations/mcp-config.js";
 import { defaultVerifyChecklist, loadVerifyChecklist, markVerifyItem, skipUnverifiedItems, type CrosscheckKind, type VerifyStatus } from "../verify/checklist.js";
 import { readActiveAnalysisPlan } from "../analysis/plan.js";
 import { browserConfigForPreference, injectBrowserObservabilityConfig } from "../observability/config.js";
@@ -115,7 +115,7 @@ async function panelRecommendedSkillStatuses(root: string): Promise<PanelCapabil
 async function panelRecommendedMcpStatuses(root: string): Promise<PanelCapabilityStatus[]> {
   const state = await readMergedRecommendationState(root);
   const catalog = await recommendedMcps() as { items?: Array<Record<string, unknown>> };
-  const configured = await new RuntimeMcpRegistry().listUserConfigs(root);
+  const configured = await readMcpServers(root, getAgentDir());
   const byId = new Map<string, { enabled: boolean }>();
   for (const entry of configured) {
     const previous = byId.get(entry.id);
@@ -625,9 +625,8 @@ function panelMcpInstallTask(root: string, item: Record<string, unknown>, prep?:
   const suggestedCommand = typeof prep?.command === "string" && prep.command.trim()
     ? prep.command.trim()
     : "请根据来源仓库的最新安装说明确定";
-  const suggestedTarget = typeof prep?.target === "string" && prep.target.trim()
-    ? prep.target.trim()
-    : `.psyclaw/mcp/${id}.json`;
+  // MCP servers go into Pi's mcp.json (Pi 1.x built-in MCP), merged with what is there.
+  const suggestedTarget = `~/.psyclaw/agent/mcp.json 的 mcpServers.${id}（与其他条目合并，不要覆盖）`;
   return [
     `安装并配置推荐 MCP：${name} (${id})。`,
     `来源网址：${sourceRef || "未提供；请停止并告知用户"}`,
@@ -955,7 +954,7 @@ async function recommendedMcps(): Promise<unknown> {
   for (const path of candidates) {
     try {
       const catalog = JSON.parse(await readFile(path, "utf8")) as { items?: Array<Record<string, unknown>> };
-      return { ...catalog, items: (catalog.items ?? []).map((item) => ({ ...item, slashCommand: `/mcp`, installCommand: `/mcp` })) };
+      return { ...catalog, items: (catalog.items ?? []).map((item) => ({ ...item, slashCommand: `/mcp-recommended`, installCommand: `/mcp-recommended` })) };
     } catch { /* try package layout */ }
   }
   return { schemaVersion: "psyclaw/recommended-mcp/v1", documentVersion: "0.1.0", items: [] };
@@ -1630,7 +1629,7 @@ export function createPanelServer(root: string, options: PanelServerOptions = {}
           }
         }
         if (kind === "mcp" && body.enabled) {
-          const configs = await new RuntimeMcpRegistry().listUserConfigs(root);
+          const configs = await readMcpServers(root, getAgentDir());
           if (!configs.some((entry) => entry.id === id)) {
             throw new Error(`MCP 尚未安装到本地，无法启用：${id}。请先安装或重新安装。`);
           }

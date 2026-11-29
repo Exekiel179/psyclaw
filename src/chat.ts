@@ -3,13 +3,14 @@ import { loadDataAccess } from "./safety/data-access.js";
 import { guardCliFileArgs } from "./safety/secret-marks.js";
 import { readFile } from "node:fs/promises";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { migrateLegacyMcp } from "./integrations/mcp-config.js";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   acknowledgeBundledPiChangelog,
   ensurePsyClawTheme,
-  ensureBuiltinMcpOff,
+  ensureBuiltinMcpOn,
   ensureQuietStartup,
   PSYCLAW_IDENTITY_PROMPT,
 } from "./branding.js";
@@ -67,8 +68,10 @@ async function applyRuntimeBranding(root: string): Promise<void> {
 }
 
 export const FULL_AGENT_TOOLS =
-  "read,grep,find,ls,edit,write,bash,psyclaw_skill,psyclaw_workbench,psyclaw_mcp,psyclaw_data_profile,psyclaw_read_results,psyclaw_recall_output,psyclaw_ask,psyclaw_decide,psyclaw_plan,psyclaw_cite,psyclaw_ars_multi_agent,psyclaw_ensure_pdf_engine,psyclaw_spec,psyclaw_intent" as const;
-export const READ_ONLY_AGENT_TOOLS = "read,grep,find,ls,psyclaw_skill,psyclaw_workbench,psyclaw_mcp" as const;
+  "read,grep,find,ls,edit,write,bash,psyclaw_skill,psyclaw_workbench,tool_search,psyclaw_data_profile,psyclaw_read_results,psyclaw_recall_output,psyclaw_ask,psyclaw_decide,psyclaw_plan,psyclaw_cite,psyclaw_ars_multi_agent,psyclaw_ensure_pdf_engine,psyclaw_spec,psyclaw_intent" as const;
+// MCP tools (mcp__<server>__<tool>) come from Pi's built-in MCP and stay available whatever --tools lists;
+// tool_search loads the ones with deferred exposure.
+export const READ_ONLY_AGENT_TOOLS = "read,grep,find,ls,psyclaw_skill,psyclaw_workbench,tool_search" as const;
 
 export interface AgentLaunchPrepareOptions {
   cwd?: string;
@@ -135,7 +138,9 @@ export async function prepareAgentLaunch(options: AgentLaunchPrepareOptions = {}
   const manifest = await resolvePsyClawManifest();
   if (!quietPrep) {
     await ensureQuietStartup();
-    await ensureBuiltinMcpOff();
+    await ensureBuiltinMcpOn();
+    // Servers from PsyClaw's older per-file MCP configs move into Pi's mcp.json once.
+    await migrateLegacyMcp(cwd, getAgentDir()).catch(() => []);
     await ensurePsyClawTheme();
     await maybeShowTelemetryNotice();
     if (manifest?.piVersion !== undefined) {

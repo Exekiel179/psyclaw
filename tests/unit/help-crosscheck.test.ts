@@ -21,6 +21,7 @@ describe("cli usage", () => {
     expect(text).toContain("--continuously-work");
     expect(text).toContain("psyclaw run");
     expect(text).toContain("/ars");
-    expect(text).toContain("/mcp biosignal");
+    expect(text).toContain("/biosignal");
+    expect(text).toContain("/mcp-recommended");
   });
 });

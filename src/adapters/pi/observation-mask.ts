@@ -284,7 +284,9 @@ export const HEAVY_PART_MASK = {
   argTail: 300,
 } as const;
 
-const CLIPPED_ARG_TOOLS = new Set(["write", "edit", "bash", "psyclaw_mcp"]);
+const CLIPPED_ARG_TOOLS = new Set(["write", "edit", "bash"]);
+/** Long arguments of MCP tools (mcp__<server>__<tool>, Pi 1.x) are clipped like write/edit/bash. */
+const clippedArgs = (name: string) => CLIPPED_ARG_TOOLS.has(name) || name.startsWith("mcp__");
 
 function clipArgs(value: unknown, depth = 0): { value: unknown; changed: boolean } {
   if (typeof value === "string") {
@@ -340,10 +342,10 @@ export function maskHeavyParts<T extends MaskableMessage>(messages: readonly T[]
       changed = true;
       continue;
     }
-    if (message.role === "assistant" && parts.some((part) => part.type === "toolCall" && CLIPPED_ARG_TOOLS.has(String(part.name)))) {
+    if (message.role === "assistant" && parts.some((part) => part.type === "toolCall" && clippedArgs(String(part.name)))) {
       let touched = false;
       const content = parts.map((part) => {
-        if (part.type !== "toolCall" || !CLIPPED_ARG_TOOLS.has(String(part.name))) return part;
+        if (part.type !== "toolCall" || !clippedArgs(String(part.name))) return part;
         const result = clipArgs(part.arguments);
         if (!result.changed) return part;
         touched = true;

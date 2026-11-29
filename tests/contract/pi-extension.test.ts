@@ -32,7 +32,8 @@ describe("Pi extension contract", () => {
     extension(api);
     expect(commands).toEqual([
       "exit", "init", "secret", "check", "help", "plan", "handoff", "create",
-      "skill", "ars", "plugin", "mcp", "provider", "prefs", "agents",
+      // /mcp is Pi 1.x's built-in MCP; PsyClaw keeps its catalog and the biosignal pack.
+      "skill", "ars", "plugin", "mcp-recommended", "biosignal", "provider", "prefs", "agents",
     ]);
     expect(commands).not.toContain("run");
     expect(commands).not.toContain("brief");
@@ -360,11 +361,11 @@ describe("Pi extension contract", () => {
     expect(substanceNotes[0]).toContain("整体验证 /check full");
   });
 
-  it("opens the MCP manager as a custom page and preserves status fallback", async () => {
+  it("opens the recommended-MCP catalog as a custom page and preserves status fallback", async () => {
     let mcpHandler: ((args: string, ctx: any) => Promise<void>) | undefined;
     const api = {
       registerCommand(name: string, options: { handler: (args: string, ctx: any) => Promise<void> }) {
-        if (name === "mcp") mcpHandler = options.handler;
+        if (name === "mcp-recommended") mcpHandler = options.handler;
       },
       registerTool() {},
     } as any;

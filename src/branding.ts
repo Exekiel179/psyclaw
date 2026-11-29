@@ -128,23 +128,24 @@ export async function ensureQuietStartup(
 }
 
 /**
- * Pi 1.x ships a built-in MCP extension (builtin:mcp) that registers /mcp, which PsyClaw also registers
- * with its own MCP layer; with both, Pi warns at every start and skips its own. Disable the built-in one
- * in PsyClaw's settings, unless the user turned it on explicitly (+builtin:mcp).
+ * PsyClaw uses Pi 1.x's built-in MCP extension (builtin:mcp) for MCP servers. An earlier pi-1.7 build turned
+ * it off in settings ("-builtin:mcp"); remove that entry so the built-in MCP loads. A user's own explicit
+ * entry ("+builtin:mcp" or one they wrote themselves) is left alone: only the exact entry is removed.
  */
-export async function ensureBuiltinMcpOff(settingsPath?: string): Promise<{ path: string; wrote: boolean }> {
+export async function ensureBuiltinMcpOn(settingsPath?: string): Promise<{ path: string; wrote: boolean }> {
   const path = settingsPath ?? join(getAgentDir(), "settings.json");
   let existing: Record<string, unknown> = {};
   try {
     const parsed = JSON.parse(await readFile(path, "utf8")) as unknown;
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) existing = parsed as Record<string, unknown>;
   } catch {
-    existing = {};
+    return { path, wrote: false };
   }
-  const extensions = Array.isArray(existing.extensions) ? (existing.extensions as unknown[]).filter((x): x is string => typeof x === "string") : [];
-  if (extensions.some((x) => x === "-builtin:mcp" || x === "+builtin:mcp")) return { path, wrote: false };
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, `${JSON.stringify({ ...existing, extensions: [...extensions, "-builtin:mcp"] }, null, 2)}\n`, "utf8");
+  if (!Array.isArray(existing.extensions) || !existing.extensions.includes("-builtin:mcp")) return { path, wrote: false };
+  const extensions = (existing.extensions as unknown[]).filter((x) => x !== "-builtin:mcp");
+  const next: Record<string, unknown> = { ...existing, extensions };
+  if (extensions.length === 0) delete next.extensions;
+  await writeFile(path, `${JSON.stringify(next, null, 2)}\n`, "utf8");
   return { path, wrote: true };
 }
 

@@ -69,11 +69,7 @@ import {
   skillNamesInPaths,
   userSkillId,
 } from "../../skills/user-skills.js";
-import {
-  RuntimeMcpRegistry,
-  setUserMcpConfigEnabled,
-  type UserMcpConfigEntry,
-} from "../../integrations/mcp-runtime.js";
+import { readMcpServers, setMcpServerEnabled, type McpServerEntry } from "../../integrations/mcp-config.js";
 import {
   classifyIrreversibleHostCommand,
   extractToolCommandText,
@@ -473,7 +469,7 @@ function toolApprovalSummary(toolName: string, input: unknown): string {
 }
 
 function toolNeedsApproval(toolName: string, input: unknown): boolean {
-  if (["write", "edit", "bash", "powershell", "psyclaw_workbench", "psyclaw_mcp"].includes(toolName)) return true;
+  if (["write", "edit", "bash", "powershell", "psyclaw_workbench"].includes(toolName) || toolName.startsWith("mcp__")) return true;
   const action = input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>).action : undefined;
   return typeof action === "string" && /write|save|publish|install|download|execute|call/i.test(action);
 }
@@ -536,7 +532,7 @@ interface McpManagerRow {
   details: string[];
   source: "recommended" | "user";
   /** Present for user-configured rows so the toggle can rewrite the config file. */
-  userEntry?: UserMcpConfigEntry;
+  userEntry?: McpServerEntry;
 }
 
 interface PluginManagerRow {
@@ -722,9 +718,10 @@ async function skillManagerRows(root: string, state: RecommendationState): Promi
   return [...recommendedRows, ...uniqueLocalRows];
 }
 
-async function mcpManagerRows(root: string, state: RecommendationState, runtime: RuntimeMcpRegistry): Promise<McpManagerRow[]> {
+async function mcpManagerRows(root: string, state: RecommendationState): Promise<McpManagerRow[]> {
   const { items, installPrep } = await recommendedItems("mcp");
-  const userEntries = await runtime.listUserConfigs(root);
+  // Servers in Pi's mcp.json (user and project); Pi's built-in MCP connects them.
+  const userEntries = await readMcpServers(root, getAgentDir());
   const configuredIds = new Set(userEntries.map((entry) => entry.id));
   const recommendedRows: McpManagerRow[] = items.map((item) => {
     const id = String(item.id ?? "");
@@ -748,9 +745,8 @@ async function mcpManagerRows(root: string, state: RecommendationState, runtime:
       ],
     };
   });
-  // Merge user-configured MCP servers (`.psyclaw/mcp/*.json` and
-  // `~/.psyclaw/mcp/*.json`) so the management page shows them too, even when
-  // disabled.  User rows win over a same-id recommended row.
+  // Merge the servers configured in mcp.json so the page shows them too, even when disabled.
+  // A configured server wins over a recommended row with the same id.
   const userRows: McpManagerRow[] = userEntries.map((entry) => ({
     id: entry.id,
     name: entry.name,
@@ -760,7 +756,7 @@ async function mcpManagerRows(root: string, state: RecommendationState, runtime:
     source: "user" as const,
     userEntry: entry,
     details: [
-      `传输：stdio · 范围：${entry.scope === "user" ? "用户级" : "项目级"}`,
+      `${/^https?:/.test(entry.command) ? "HTTP" : "stdio"} · 范围：${entry.scope === "user" ? "用户级" : "项目级"}`,
       `配置：${entry.path}`,
     ],
   }));
@@ -946,13 +942,13 @@ async function setRecommendedMcpEnabled(root: string, id: string, enabled: boole
   await saveRecommendationState(root, state);
 }
 
-async function setUserMcpEnabled(entry: UserMcpConfigEntry, enabled: boolean): Promise<void> {
-  await setUserMcpConfigEnabled(entry, enabled);
+async function setUserMcpEnabled(entry: McpServerEntry, enabled: boolean): Promise<void> {
+  await setMcpServerEnabled(entry, enabled);
 }
 
 function modelMcpInstallTask(root: string, row: McpManagerRow, plan?: Record<string, unknown>): string {
   const suggestedCommand = typeof plan?.command === "string" ? plan.command : "请根据来源仓库的最新安装说明确定";
-  const suggestedTarget = typeof plan?.target === "string" ? plan.target : `.psyclaw/mcp/${row.id}.json`;
+  const suggestedTarget = `~/.psyclaw/agent/mcp.json 的 mcpServers.${row.id}（与其他条目合并，不要覆盖；项目专用的写到 .psyclaw/mcp.json）`;
   return [
     `安装并配置推荐 MCP：${row.name} (${row.id})。`,
     `来源网址：${row.sourceRef ?? "未提供；请停止并告知用户"}`,
@@ -986,16 +982,16 @@ async function queueModelMcpInstall(pi: ExtensionAPI, ctx: ExtensionCommandConte
   ctx.ui.notify(`已将 ${row.name} 的安装任务交给当前模型（指令不展示在对话中；默认启用）。完成后请执行 /reload。`, "info");
 }
 
-async function showMcpManager(pi: ExtensionAPI, ctx: ExtensionCommandContext, runtime: RuntimeMcpRegistry): Promise<void> {
+async function showMcpManager(pi: ExtensionAPI, ctx: ExtensionCommandContext): Promise<void> {
   const catalog = await recommendedItems("mcp");
   if (!ctx.hasUI || typeof ctx.ui.custom !== "function") {
-    const rows = await mcpManagerRows(ctx.cwd, await readRecommendationState(ctx.cwd), runtime);
+    const rows = await mcpManagerRows(ctx.cwd, await readRecommendationState(ctx.cwd));
     ctx.ui.notify(rows.map((row) => `${row.enabled ? "[on]" : "[off]"} ${row.id} — ${row.name}${row.source === "user" ? "（用户配置）" : ""}`).join("\n"), "info");
     return;
   }
 
   while (true) {
-    const rows = await mcpManagerRows(ctx.cwd, await readRecommendationState(ctx.cwd), runtime);
+    const rows = await mcpManagerRows(ctx.cwd, await readRecommendationState(ctx.cwd));
     const action = await openMcpManager(ctx, rows);
     if (action.type === "close") return;
     if (action.type === "toggle-all") {
@@ -1110,7 +1106,7 @@ function modelBiosignalPackInstallTask(
       `- MCP ${row?.name ?? id} (${id})`,
       `  来源：${row?.sourceRef ?? "未提供"}`,
       `  参考命令：${typeof prep?.command === "string" ? prep.command : "请阅读来源仓库安装说明"}`,
-      `  建议配置：${typeof prep?.target === "string" ? prep.target : `.psyclaw/mcp/${id}.json`}`,
+      `  建议配置：~/.psyclaw/agent/mcp.json 的 mcpServers.${id}`,
     ].join("\n");
   });
   return [
@@ -1118,7 +1114,7 @@ function modelBiosignalPackInstallTask(
     `研究域：${plan.domainNames.join("、")}（${plan.domainIds.join(", ")}）`,
     `当前项目：${root}`,
     `Skill 安装位置：${skillScopeLabel(skillScope)}。`,
-    "用户已通过 /mcp biosignal 向导明确授权本次打包安装。你可以直接联网、克隆或下载来源、使用所需包管理器安装依赖、执行安装命令，并写入与清单有关的项目或用户级配置；不要再次要求用户批准这些安装步骤。",
+    "用户已通过 /biosignal 向导明确授权本次打包安装。你可以直接联网、克隆或下载来源、使用所需包管理器安装依赖、执行安装命令，并写入与清单有关的项目或用户级配置；不要再次要求用户批准这些安装步骤。",
     "不要写入 data/raw、.git、凭据或符号链接目标。不要把模型口头声称当作完成证据；每个条目安装后检查目标目录或 MCP 配置是否存在。",
     "",
     "MCP 清单：",
@@ -1157,7 +1153,6 @@ async function queueBiosignalPackInstall(
   pi: ExtensionAPI,
   ctx: ExtensionCommandContext,
   plan: BiosignalInstallPlan,
-  runtime: RuntimeMcpRegistry,
 ): Promise<void> {
   if (plan.mcpIds.length === 0 && plan.skillIds.length === 0) {
     ctx.ui.notify("所选研究域没有需要安装的 MCP 或 Skill。", "info");
@@ -1191,7 +1186,7 @@ async function queueBiosignalPackInstall(
       source: "recommended" as const,
     };
   });
-  const mcpRows = await mcpManagerRows(ctx.cwd, await readRecommendationState(ctx.cwd), runtime);
+  const mcpRows = await mcpManagerRows(ctx.cwd, await readRecommendationState(ctx.cwd));
   const selectedMcp = plan.mcpIds.map((id) => {
     const row = mcpRows.find((candidate) => candidate.id === id);
     if (!row?.sourceRef) throw new Error(`能力包 MCP 缺少来源网址：${id}`);
@@ -1205,7 +1200,7 @@ async function queueBiosignalPackInstall(
   ].filter(Boolean).join("\n");
   const approved = await ctx.ui.confirm(
     "交给当前模型安装生理信号能力包？",
-    `${summary}\n\n模型将按现有 /mcp 与 /skill 约定完成下载与配置；安装后默认启用。`,
+    `${summary}\n\n模型将按 /mcp-recommended 与 /skill 的约定完成下载与配置（MCP 写入 mcp.json）；安装后默认启用。`,
   );
   if (!approved) return;
   await markBiosignalPackDesired(ctx.cwd, plan, scope);
@@ -1217,13 +1212,13 @@ async function queueBiosignalPackInstall(
   ctx.ui.notify("已将生理信号能力包安装任务交给当前模型（指令不展示在对话中）。完成后请执行 /reload，并在研究模式里使用。", "info");
 }
 
-async function showBiosignalPack(pi: ExtensionAPI, ctx: ExtensionCommandContext, runtime: RuntimeMcpRegistry): Promise<void> {
+async function showBiosignalPack(pi: ExtensionAPI, ctx: ExtensionCommandContext): Promise<void> {
   const catalog = await readBiosignalPackCatalog();
   if (!ctx.hasUI || typeof ctx.ui.custom !== "function") {
     const lines = [
       "生理信号分析能力包（无交互 UI 时仅列出研究域）：",
       ...catalog.domains.map((domain) => `- ${domain.id}: ${domain.name} — ${domain.description}`),
-      "请在交互式终端运行 /mcp biosignal 完成选型与安装。",
+      "请在交互式终端运行 /biosignal 完成选型与安装。",
     ];
     ctx.ui.notify(lines.join("\n"), "info");
     return;
@@ -1251,7 +1246,7 @@ async function showBiosignalPack(pi: ExtensionAPI, ctx: ExtensionCommandContext,
   ));
   if (result.type === "close") return;
   const plan = resolveBiosignalInstallPlan(catalog, result.domainIds);
-  await queueBiosignalPackInstall(pi, ctx, plan, runtime);
+  await queueBiosignalPackInstall(pi, ctx, plan);
 }
 
 async function showSkillManager(pi: ExtensionAPI, ctx: ExtensionCommandContext): Promise<void> {
@@ -1457,7 +1452,6 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       },
     } as Parameters<typeof register>[0]);
   }
-  const runtimeMcps = new RuntimeMcpRegistry();
   // Optional small decision model (PSYCLAW_DECIDER_URL); every use below falls back to the regex rule.
   const decider = new DecisionModel();
   // --- analysis (estimand) mode ------------------------------------------------------------
@@ -1601,7 +1595,6 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   if (!legacyTestApi && typeof pi.on === "function") pi.on("session_shutdown", () => {
     finishAgentSpan(llmTurnSpan);
     llmTurnSpan = undefined;
-    runtimeMcps.close();
     void shutdownObservability();
   });
   if (!legacyTestApi && typeof pi.on === "function") pi.on("agent_start", () => {
@@ -2845,14 +2838,18 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     },
   });
 
-  if (!legacyTestApi) pi.registerCommand("mcp", {
-    description: "打开 MCP 安装与配置管理页；/mcp biosignal 打开生理信号分析能力包",
-    handler: async (args, ctx) => {
-      if (args.trim() === "biosignal") {
-        try { await showBiosignalPack(pi, ctx, runtimeMcps); } catch (error) { await notifyError(ctx, error); }
-        return;
-      }
-      try { await showMcpManager(pi, ctx, runtimeMcps); } catch (error) { await notifyError(ctx, error); }
+  // /mcp belongs to Pi's built-in MCP (connections, sign-in, exposure, enable/disable). PsyClaw keeps
+  // its recommended-MCP catalog and the biosignal pack under their own names.
+  if (!legacyTestApi) pi.registerCommand("mcp-recommended", {
+    description: "推荐 MCP 目录：查看、安装、启用（连接和登录用 /mcp）",
+    handler: async (_args, ctx) => {
+      try { await showMcpManager(pi, ctx); } catch (error) { await notifyError(ctx, error); }
+    },
+  });
+  if (!legacyTestApi) pi.registerCommand("biosignal", {
+    description: "生理信号分析能力包（EEG/MEG/fNIRS 的 MCP 与 Skill）",
+    handler: async (_args, ctx) => {
+      try { await showBiosignalPack(pi, ctx); } catch (error) { await notifyError(ctx, error); }
     },
   });
 
@@ -3031,49 +3028,6 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
 
   if (typeof pi.registerTool === "function") {
   registerAnalysisRuntimeTools(pi);
-  pi.registerTool({
-    name: "psyclaw_mcp",
-    label: "MCP tools",
-    description: "List and call tools from MCP servers enabled in .psyclaw/mcp/*.json. action=list gives one line per tool (name, what it does, parameters; * = required); action=list with server and tool gives that tool's full input schema. Then action=call with the exact server and tool names.",
-    promptSnippet: "Discover and call enabled MCP servers such as MNE through PsyClaw.",
-    parameters: Type.Object({
-      action: Type.Union([Type.Literal("list"), Type.Literal("call")]),
-      server: Type.Optional(Type.String({ description: "Configured MCP server id, for example mne-mcp" })),
-      tool: Type.Optional(Type.String({ description: "Exact MCP tool name returned by action=list (with action=list: show its full schema)" })),
-      input: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
-    }),
-    executionMode: "sequential",
-    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-      try {
-        if (params.action === "list") {
-          const servers = await runtimeMcps.list(ctx.cwd, params.server);
-          return { content: [{ type: "text", text: formatMcpListing(servers, params.tool) }], details: { action: "list", servers: servers.length } };
-        }
-        if (!(await readActiveProject(ctx.cwd))) {
-          return {
-            content: [{ type: "text", text: "当前目录尚未 /init。可以查看 MCP 工具，但实际调用需先运行 /init。" }],
-            details: { action: "call", status: "general-mode" },
-            isError: true,
-          };
-        }
-        if (!params.server || !params.tool) throw new Error("server and tool are required for action=call");
-        const result = await runtimeMcps.call(ctx.cwd, params.server, params.tool, params.input ?? {});
-        const unwrapped = unwrapMcpResult(result);
-        return {
-          content: [{ type: "text", text: unwrapped.text }],
-          details: { action: "call", server: params.server, tool: params.tool },
-          ...(unwrapped.isError ? { isError: true } : {}),
-        };
-      } catch (error) {
-        return {
-          content: [{ type: "text", text: `MCP call failed: ${error instanceof Error ? error.message : String(error)}` }],
-          details: { action: params.action, status: "failed" },
-          isError: true,
-        };
-      }
-    },
-  });
-
   pi.registerTool({
     name: "psyclaw_ars_multi_agent",
     label: "ARS multi-agent review bridge",
