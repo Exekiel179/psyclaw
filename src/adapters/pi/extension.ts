@@ -2759,7 +2759,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
             "",
             listing,
           ].join("\n"));
-          ctx.ui.notify(`已把 ${union.length} 个本地 skill 的说明交给模型，按「${intent}」挑选；选好后 /reload 生效。`, "info");
+          ctx.ui.notify(`已把 ${union.length} 个本地 skill 的说明交给模型，按「${intent}」挑选；选好后 /reload 生效。选进来的 skill 不会整篇放进对话：平时只列名字，任务需要时模型先看一句话说明，再按需读正文和其中的某一节。`, "info");
         } catch (error) { await notifyError(ctx, error); }
         return;
       }
@@ -3178,7 +3178,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         if (unknown.length) return { content: [{ type: "text", text: `Not local skills: ${unknown.join(", ")}. Use exact names from the list.` }], details: { status: "failed", name: "" } as { status: string; name: string; purpose?: string }, isError: true };
         await chooseLocalSkills(ctx.cwd, names, "auto", params.intent);
         return {
-          content: [{ type: "text", text: `已按研究方向启用 ${names.length} 个本地 skill：${names.join("、") || "（无）"}；其余 ${union.length - names.length} 个不加载。Tell the researcher which ones and why in one short list; they take effect after /reload, and /skill changes them at any time.` }],
+          content: [{ type: "text", text: `已按研究方向启用 ${names.length} 个本地 skill：${names.join("、") || "（无）"}；其余 ${union.length - names.length} 个不加载。Tell the researcher which ones and why in one short list; they take effect after /reload, and /skill changes them at any time. Also tell them that a chosen skill is not put into the conversation whole: only its name is listed, and its description, body or one section is read when a task needs it.` }],
           details: { status: "chosen", name: names.join(",") } as { status: string; name: string; purpose?: string },
         };
       }
