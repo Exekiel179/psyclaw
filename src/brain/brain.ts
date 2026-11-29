@@ -61,6 +61,8 @@ export function bundledBrainDir(): string {
 }
 
 export function brainRoots(cwd: string, home = homedir(), bundled = bundledBrainDir()): Array<{ layer: BrainLayer; dir: string }> {
+  // PSYCLAW_BRAIN=off: no page loads (for comparison runs and for turning the brain off).
+  if (process.env.PSYCLAW_BRAIN === "off") return [];
   const user = join(home, ".psyclaw", "brain");
   const project = join(cwd, ".psyclaw", "brain");
   return [
@@ -152,11 +154,15 @@ function gist(body: string): string {
  * The index the model sees first: one line per confirmed page ([[id]] title — first sentence), grouped by
  * area; optionally only some areas or pages used at a stage. Drafts are not listed.
  */
-export function brainIndex(pages: readonly BrainPage[], options: { areas?: readonly string[]; stage?: string } = {}): string {
+export function brainIndex(pages: readonly BrainPage[], options: { areas?: readonly string[]; stage?: string; titlesOnly?: boolean } = {}): string {
   const shown = pages.filter((p) => p.status === "confirmed"
     && (!options.areas || options.areas.includes(areaOf(p.id)))
     && (!options.stage || p.applies_to.length === 0 || p.applies_to.includes(options.stage)));
   const areas = [...new Set(shown.map((p) => areaOf(p.id)))].sort();
+  if (options.titlesOnly) {
+    // Compact form: one line per area, each page as its id (the title is in the id's slug).
+    return areas.map((area) => `${area}: ${shown.filter((p) => areaOf(p.id) === area).map((p) => p.id.slice(area.length + 1)).join(", ")}`).join("\n");
+  }
   return areas.map((area) => [`${area}:`, ...shown.filter((p) => areaOf(p.id) === area).map((p) => `- [[${p.id}]] ${p.title}${gist(p.body) ? ` — ${gist(p.body)}` : ""}`)].join("\n")).join("\n");
 }
 

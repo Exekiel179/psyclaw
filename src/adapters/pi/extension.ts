@@ -110,7 +110,7 @@ import {
 } from "../../analysis/plan.js";
 import { bundledCoreSkillsDir, METHOD_TOPICS, mentionsLoadedSkill, methodTopicsIn, type MethodTopic } from "../../analysis/method-rules.js";
 import { appendFileSync, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { validateAnalysisPlan } from "../../analysis/hooks.js";
 import {
   composeMethodInjection,
@@ -1512,7 +1512,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   };
   setSkillPathResolver((name) => skillRegistry.find((skill) => skill.name === name)?.location ?? bundledSkillFile(name));
   // --- brain (src/brain): knowledge pages and the researcher's confirmed preferences ------------------
-  const userBrainDir = () => brainRoots(process.cwd()).find((r) => r.layer === "user")!.dir;
+  const userBrainDir = () => join(homedir(), ".psyclaw", "brain");
   const STAGE_AREAS: Record<string, string[]> = { writing: ["writing", "figures", "reporting"], analysis: ["reporting", "figures"] };
   /**
    * What the model gets from the brain each turn (small, stable within a stage): the confirmed preferences
@@ -1525,12 +1525,14 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     const prefs = pages.filter((p) => p.status === "confirmed" && areaOf(p.id) === "preferences");
     const prefText = prefs.map((p) => `- ${p.body.replace(/\s+/g, " ").slice(0, 300)}`).join("\n").slice(0, 1_800);
     const areas = STAGE_AREAS[stage ?? ""] ?? ["writing", "figures", "reporting"];
-    const index = brainIndex(pages, { areas }).slice(0, 2_500);
+    // The full index (one line with a gist per page) when it fits; else page names per area; never cut mid-list.
+    const full = brainIndex(pages, { areas });
+    const index = full.length <= 2_500 ? full : brainIndex(pages, { areas, titlesOnly: true });
     if (!prefText && !index) return "";
     return [
       "## Brain (what PsyClaw has learned)",
       ...(prefText ? ["The researcher's confirmed preferences (follow them unless they say otherwise now):", prefText] : []),
-      ...(index ? ["Know-how for this stage, one line per page; read a page with psyclaw_brain action=read id=<id> when the task needs it, and follow its [[links]] only as far as needed:", index] : []),
+      ...(index ? [`Know-how for this stage (${full.length <= 2_500 ? "one line per page" : "page names by area; psyclaw_brain action=index area=<area> gives a line each"}); read a page with psyclaw_brain action=read id=<area>/<name> when the task needs it, and follow its [[links]] only as far as needed:`, index] : []),
     ].join("\n");
   };
   let prefNoticeShown = false;
