@@ -17,6 +17,11 @@ const fail = (message) => {
   process.exit(1);
 };
 
+// --preview: publish a preview build (0.34.0-preview.1) under the npm dist-tag `preview`; `psyclaw update` on a
+// normal install only follows `latest`, so it never installs a preview. Without the flag: a patch release, or,
+// when the current version is a preview, the release it previews (0.34.0-preview.3 → 0.34.0).
+const preview = process.argv.includes("--preview");
+
 const branch = run("git", ["branch", "--show-current"], { capture: true });
 if (!branch || branch === "HEAD") fail("必须在命名分支上发布，不能在 detached HEAD 上运行");
 
@@ -25,18 +30,25 @@ const trackedChanges = status
   .split("\n")
   .filter(Boolean)
   .filter((line) => !line.startsWith("??"));
-if (trackedChanges.length === 0) fail("没有已跟踪文件的变更；未跟踪文件不会被自动加入发布");
+if (trackedChanges.length === 0 && !preview) fail("没有已跟踪文件的变更；未跟踪文件不会被自动加入发布");
 
 const packageJson = JSON.parse(fs.readFileSync("package.json", "utf8"));
-const [major, minor, patch] = packageJson.version.split(".").map(Number);
-if (![major, minor, patch].every(Number.isInteger)) fail(`无法解析版本号: ${packageJson.version}`);
+const parsed = packageJson.version.match(/^(\d+)\.(\d+)\.(\d+)(?:-preview\.(\d+))?$/);
+if (!parsed) fail(`无法解析版本号: ${packageJson.version}`);
+const [major, minor, patch] = parsed.slice(1, 4).map(Number);
+const previewNumber = parsed[4] === undefined ? undefined : Number(parsed[4]);
 const previousVersion = packageJson.version;
-const nextVersion = `${major}.${minor}.${patch + 1}`;
+const nextVersion = preview
+  ? previewNumber === undefined ? `${major}.${minor + 1}.0-preview.1` : `${major}.${minor}.${patch}-preview.${previewNumber + 1}`
+  : previewNumber === undefined ? `${major}.${minor}.${patch + 1}` : `${major}.${minor}.${patch}`;
 
 run("npm", ["version", nextVersion, "--no-git-tag-version", "--allow-same-version"]);
 const readmePath = "README.md";
 const readme = fs.readFileSync(readmePath, "utf8");
-if (readme.includes(previousVersion)) {
+// A preview leaves the README's install instructions on the release.
+if (preview) {
+  // nothing to change
+} else if (readme.includes(previousVersion)) {
   fs.writeFileSync(readmePath, readme.replaceAll(previousVersion, nextVersion));
 } else if (!readme.includes("psyclaw@latest")) {
   fail(`README.md 未包含当前版本 ${previousVersion}，也未使用 psyclaw@latest`);
@@ -50,7 +62,7 @@ const releaseNotes = (process.env.RELEASE_NOTES || "Updated PsyClaw research wor
   .map((line) => `- ${line}`)
   .join("\n");
 const releaseDate = new Date().toISOString().slice(0, 10);
-const changelogEntry = `## ${nextVersion} - ${releaseDate}\n\n${releaseNotes}\n\n`;
+const changelogEntry = `## ${nextVersion} - ${releaseDate}${preview ? "（预览版，npm install -g psyclaw@preview）" : ""}\n\n${releaseNotes}\n\n`;
 if (!changelog.startsWith("# Changelog\n\n")) fail("CHANGELOG.md 缺少标准标题");
 fs.writeFileSync(changelogPath, changelog.replace("# Changelog\n\n", `# Changelog\n\n${changelogEntry}`));
 
@@ -64,4 +76,6 @@ run("git", ["push", "origin", branch]);
 run("git", ["push", "origin", tag]);
 
 console.log(`release: pushed ${branch} and ${tag}`);
-console.log("release: GitHub Actions will run platform checks and publish the npm package");
+console.log(preview
+  ? "release: GitHub Actions will publish this preview under the npm dist-tag `preview` (latest unchanged); install with npm install -g psyclaw@preview"
+  : "release: GitHub Actions will run platform checks and publish the npm package");

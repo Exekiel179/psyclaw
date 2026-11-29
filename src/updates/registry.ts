@@ -12,7 +12,8 @@ export interface PiRelease {
 }
 
 export interface RegistryClient {
-  latestNpm(packageName: string): Promise<string | undefined>;
+  /** The version an npm dist-tag points at (default latest; e.g. preview for preview builds). */
+  latestNpm(packageName: string, tag?: string): Promise<string | undefined>;
   npmDependencies(packageName: string, version: string): Promise<Record<string, string> | undefined>;
   latestPypi(packageName: string): Promise<string | undefined>;
   latestPiRelease(): Promise<PiRelease | undefined>;
@@ -46,10 +47,10 @@ export function createHttpRegistry(
   const pypiJsonBase = (options.pypiJsonBase ?? DEFAULT_PYPI_JSON).replace(/\/$/, "");
 
   return {
-    async latestNpm(packageName: string): Promise<string | undefined> {
+    async latestNpm(packageName: string, tag = "latest"): Promise<string | undefined> {
       try {
         const response = await fetchFn(
-          `${npmRegistry}/${encodeURIComponent(packageName)}/latest`,
+          `${npmRegistry}/${encodeURIComponent(packageName)}/${encodeURIComponent(tag)}`,
           { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) },
         );
         if (!response.ok) return undefined;

@@ -7,7 +7,7 @@ import { checkUpdates } from "../../src/updates/check.js";
 import { checkSkillDrift } from "../../src/updates/skills.js";
 import { PI_AI, PI_CODING_AGENT } from "../../src/updates/manifest.js";
 import { createHttpRegistry, npmPackageName, pipxPackageName, type RegistryClient } from "../../src/updates/registry.js";
-import { compareSemver, isUnpinnedRef, versionStatus } from "../../src/updates/status.js";
+import { compareSemver, isUnpinnedRef, newerVersion, prereleaseChannel, versionStatus } from "../../src/updates/status.js";
 import { updateBundledPi, updatePsyClaw } from "../../src/updates/update.js";
 
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
@@ -21,6 +21,22 @@ describe("version status", () => {
     expect(versionStatus("0.1.0", "0.2.0")).toBe("outdated");
     expect(versionStatus("1.0.0", "1.0.0")).toBe("up-to-date");
     expect(versionStatus("1.0.0", undefined)).toBe("unavailable");
+  });
+
+  it("orders preview builds below their release and above the one before", () => {
+    expect(compareSemver("0.34.0-preview.1", "0.33.1")).toBe(1);
+    expect(compareSemver("0.34.0-preview.1", "0.34.0")).toBe(-1);
+    expect(compareSemver("0.34.0-preview.2", "0.34.0-preview.1")).toBe(1);
+    expect(compareSemver("0.34.0-preview.10", "0.34.0-preview.9")).toBe(1);
+    expect(compareSemver("0.34.0-preview.1", "0.34.0-preview.1")).toBe(0);
+    expect(prereleaseChannel("0.34.0-preview.3")).toBe("preview");
+    expect(prereleaseChannel("0.33.1")).toBeUndefined();
+    expect(newerVersion("0.33.1", "0.34.0-preview.2")).toBe("0.34.0-preview.2");
+    expect(newerVersion("0.34.0", "0.34.0-preview.2")).toBe("0.34.0");
+    expect(newerVersion(undefined, "0.33.1")).toBe("0.33.1");
+    // A preview install is not "outdated" against latest (no downgrade), but is against its own release.
+    expect(versionStatus("0.34.0-preview.1", "0.33.1")).toBe("up-to-date");
+    expect(versionStatus("0.34.0-preview.1", "0.34.0")).toBe("outdated");
   });
 
   it("treats unpinned refs as not comparable", () => {
@@ -287,6 +303,30 @@ describe("updatePsyClaw", () => {
     latestPypi: async () => undefined,
     latestPiRelease: async () => ({ version: "0.84.4", packageName: PI_CODING_AGENT }),
   };
+
+  it("keeps a normal install on latest and moves a preview install along its own channel", async () => {
+    const tags: string[] = [];
+    const channels: RegistryClient = {
+      ...registry,
+      latestNpm: async (name, tag = "latest") => { tags.push(tag); return name !== "psyclaw" ? undefined : tag === "preview" ? "0.27.0-preview.2" : "0.26.3"; },
+    };
+    // Normal install: only latest is asked, the preview is never installed.
+    const plain = await makeInstalledRoot();
+    const steps: string[] = [];
+    await updatePsyClaw({ registry: channels, packageRoot: plain, platform: "linux", readInstalledVersion: async () => "0.26.3", executor: async (step) => { steps.push(step.command); return { exitCode: 0 }; } });
+    expect(tags).toEqual(["latest"]);
+    expect(steps).toEqual(["npm install --global psyclaw@0.26.3 --registry=https://registry.npmjs.org/"]);
+    // Preview install: the newer preview, never a downgrade to latest.
+    const previewRoot = await mkdtemp(join(tmpdir(), "psyclaw-preview-update-"));
+    await writeFile(join(previewRoot, "package.json"), JSON.stringify({ name: "psyclaw", version: "0.27.0-preview.1", dependencies: { [PI_AI]: "0.84.1", [PI_CODING_AGENT]: "0.84.1" } }), "utf8");
+    const previewSteps: string[] = [];
+    await updatePsyClaw({ registry: channels, packageRoot: previewRoot, platform: "linux", readInstalledVersion: async () => "0.27.0-preview.2", executor: async (step) => { previewSteps.push(step.command); return { exitCode: 0 }; } });
+    expect(previewSteps).toEqual(["npm install --global psyclaw@0.27.0-preview.2 --registry=https://registry.npmjs.org/"]);
+    // The newest preview already installed, latest older: nothing to do.
+    await writeFile(join(previewRoot, "package.json"), JSON.stringify({ name: "psyclaw", version: "0.27.0-preview.2", dependencies: { [PI_AI]: "0.84.4", [PI_CODING_AGENT]: "0.84.4" } }), "utf8");
+    const idle = await updatePsyClaw({ registry: channels, packageRoot: previewRoot, platform: "linux", readInstalledVersion: async () => "0.27.0-preview.2", executor: async () => ({ exitCode: 0 }) });
+    expect(idle.executed).toBe(false);
+  });
 
   it("updates PsyClaw together with its tested bundled Pi", async () => {
     const root = await makeInstalledRoot();

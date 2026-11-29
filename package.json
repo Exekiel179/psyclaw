@@ -81,6 +81,7 @@
     "rebrand": "node scripts/rebrand-pi.mjs",
     "check:branding": "node scripts/check-branding.mjs",
     "release:push": "node scripts/release-push.mjs",
+    "release:preview": "node scripts/release-push.mjs --preview",
     "prepublishOnly": "pnpm check:branding && pnpm build"
   },
   "dependencies": {

@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { resolveNpmInstallRegistry } from "../network-routing.js";
 import { PI_AI, PI_CODING_AGENT, resolvePsyClawManifest } from "./manifest.js";
 import { type PiRelease, type RegistryClient } from "./registry.js";
-import { compareSemver } from "./status.js";
+import { compareSemver, newerVersion, prereleaseChannel } from "./status.js";
 
 /** A single side-effecting step for the injected executor to run. */
 export interface PiUpdateStep {
@@ -195,7 +195,13 @@ export async function updatePsyClaw(options: UpdatePsyClawOptions): Promise<PsyC
     });
   }
 
-  const publishedPsyClawVersion = await options.registry.latestNpm("psyclaw");
+  // Normal installs follow npm's latest tag only, so a preview never reaches them. A preview install
+  // follows the newer of latest and its own channel (preview), so it moves to the next preview or the release.
+  const channel = prereleaseChannel(manifest.version);
+  const publishedPsyClawVersion = newerVersion(
+    await options.registry.latestNpm("psyclaw"),
+    channel ? await options.registry.latestNpm("psyclaw", channel) : undefined,
+  );
   const latestDependencies = publishedPsyClawVersion === undefined
     ? undefined
     : await options.registry.npmDependencies("psyclaw", publishedPsyClawVersion);
@@ -422,7 +428,8 @@ export async function updateBundledPi(options: UpdateBundledPiOptions): Promise<
   // old PsyClaw code paired with a new runtime, so repair the whole product.
   const npmRegistry = options.npmRegistry ?? resolveNpmInstallRegistry();
   const command = manager === undefined
-    ? `npm install --global psyclaw@latest --registry=${npmRegistry}`
+    // A preview install repairs from its own channel, never by falling back to latest (a downgrade).
+    ? `npm install --global psyclaw@${prereleaseChannel(manifest.version) ?? "latest"} --registry=${npmRegistry}`
     : buildCommand(manager, latestVersion, npmRegistry);
 
   if (options.executor === undefined) {

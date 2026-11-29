@@ -107,6 +107,13 @@ jobs:
           test -f "$tarball" || { echo "missing tarball: $tarball" >&2; exit 1; }
           if npm view "psyclaw@${version}" version --registry=https://registry.npmjs.org/ >/dev/null 2>&1; then
             echo "psyclaw@${version} already on registry; skipping publish"
+          elif [[ "$version" == *-* ]]; then
+            # A prerelease (0.34.0-preview.1) goes under its own dist-tag (preview) and never moves `latest`,
+            # so `psyclaw update` on a normal install does not see it. Install it with psyclaw@preview.
+            channel="${version#*-}"
+            channel="${channel%%.*}"
+            echo "prerelease ${version}: publishing under dist-tag ${channel} (latest unchanged)"
+            npm publish "$tarball" --access public --tag "$channel" --registry=https://registry.npmjs.org/
           else
             latest="$(npm view psyclaw version --registry=https://registry.npmjs.org/ 2>/dev/null || true)"
             # Publishing an older missing version must not steal the `latest` dist-tag.
@@ -141,19 +148,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
+          # A prerelease is marked as such on GitHub and never becomes the "Latest" release.
+          if [[ "$RELEASE_TAG" == *-* ]]; then mark="--prerelease"; else mark="--latest"; fi
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" \
               release/psyclaw-*.tgz \
               release/SHA256SUMS.txt \
               --repo "$GITHUB_REPOSITORY" \
               --clobber
-            gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --latest
+            gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" $mark
           else
             gh release create "$RELEASE_TAG" \
               release/psyclaw-*.tgz \
               release/SHA256SUMS.txt \
               --repo "$GITHUB_REPOSITORY" \
               --title "PsyClaw $RELEASE_TAG" \
-              --latest \
+              $mark \
               --generate-notes
           fi

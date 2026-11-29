@@ -1,6 +1,6 @@
 import { KNOWN_AGENTS } from "../agents/catalog.js";
 import { checkSkillDrift, type SkillDrift } from "./skills.js";
-import { isUnpinnedRef, versionStatus, type UpdateStatus } from "./status.js";
+import { isUnpinnedRef, newerVersion, prereleaseChannel, versionStatus, type UpdateStatus } from "./status.js";
 import { npmPackageName, pipxPackageName, type RegistryClient } from "./registry.js";
 import { PI_CODING_AGENT, resolvePsyClawManifest } from "./manifest.js";
 
@@ -51,7 +51,9 @@ export interface CheckUpdatesOptions {
 export async function checkUpdates(options: CheckUpdatesOptions): Promise<UpdateReport> {
   const manifest = await resolvePsyClawManifest();
   const current = manifest?.version ?? "unknown";
-  const selfLatest = await options.registry.latestNpm("psyclaw");
+  // A preview build follows its own channel too: the newer of latest and, e.g., preview.
+  const channel = prereleaseChannel(current);
+  const selfLatest = newerVersion(await options.registry.latestNpm("psyclaw"), channel ? await options.registry.latestNpm("psyclaw", channel) : undefined);
   const self: SelfUpdate = {
     current,
     ...(selfLatest === undefined ? {} : { latest: selfLatest }),
