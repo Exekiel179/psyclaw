@@ -45,11 +45,24 @@ export interface UserSkillState {
   /** For by auto: what the researcher said they work on. */
   intent?: string;
   at?: string;
+  /**
+   * The background pick for the current task (skill-pick.ts): used while the researcher has not chosen
+   * themselves. Replaced by the next pick; never replaces their own choice.
+   */
+  auto?: { names: string[]; task?: string; at: string; by: "decider" | "model" | "words" };
 }
 
-/** Whether a local skill loads under this state. */
+/** Whether the model sees a local skill: the researcher's own choice, else the background pick. */
 export function localSkillOn(state: UserSkillState, name: string): boolean {
-  return state.chosen === true && (state.enabled ?? []).includes(name) && !state.disabled.includes(name);
+  if (state.disabled.includes(name)) return false;
+  if (state.chosen === true) return (state.enabled ?? []).includes(name);
+  return (state.auto?.names ?? []).includes(name);
+}
+
+/** Record a background pick (only used while the researcher has not chosen their skills). */
+export async function recordAutoPick(root: string, names: readonly string[], by: "decider" | "model" | "words", task?: string): Promise<void> {
+  const state = await readUserSkillState(root);
+  await saveUserSkillState(root, { ...state, auto: { names: [...new Set(names)], ...(task?.trim() ? { task: task.trim().slice(0, 200) } : {}), at: new Date().toISOString(), by } });
 }
 
 const USER_SKILL_STATE = "psyclaw/user-skill-state/v1" as const;
@@ -349,6 +362,12 @@ export async function readUserSkillState(root: string): Promise<UserSkillState> 
       ...(value.by === "user" || value.by === "auto" ? { by: value.by } : {}),
       ...(typeof value.intent === "string" ? { intent: value.intent } : {}),
       ...(typeof value.at === "string" ? { at: value.at } : {}),
+      ...(isRecord(value.auto) && Array.isArray(value.auto.names) ? { auto: {
+        names: strings(value.auto.names),
+        ...(typeof value.auto.task === "string" ? { task: value.auto.task } : {}),
+        at: typeof value.auto.at === "string" ? value.auto.at : "",
+        by: value.auto.by === "decider" || value.auto.by === "words" ? value.auto.by : "model",
+      } } : {}),
     };
   } catch {
     return { schemaVersion: USER_SKILL_STATE, disabled: [] };
@@ -363,6 +382,7 @@ async function saveUserSkillState(root: string, state: UserSkillState): Promise<
     ...(state.by ? { by: state.by } : {}),
     ...(state.intent ? { intent: state.intent } : {}),
     ...(state.at ? { at: state.at } : {}),
+    ...(state.auto ? { auto: state.auto } : {}),
   }, null, 2)}\n`);
 }
 
@@ -413,7 +433,8 @@ export interface EnabledLocalSkillPaths {
  */
 export async function enabledLocalSkillPaths(
   cwd: string,
-  options: { excludedNames?: Iterable<string> } = {},
+  /** everything: every local skill (deduplicated, minus those switched off), for Pi to know them; the model's list is filtered by localSkillOn. */
+  options: { excludedNames?: Iterable<string>; everything?: boolean } = {},
 ): Promise<EnabledLocalSkillPaths> {
   const state = await readUserSkillState(cwd);
   const excluded = new Set(
@@ -439,7 +460,7 @@ export async function enabledLocalSkillPaths(
         skipped.push({ name: skill.name, path: skill.path, reason: excluded.has(nameKey) ? "core-name" : "duplicate" });
         continue;
       }
-      if (!localSkillOn(state, skill.name)) {
+      if (options.everything ? state.disabled.includes(skill.name) : !localSkillOn(state, skill.name)) {
         // Not chosen: listed once per name for the /skill page, not loaded.
         if (!notSelected.some((other) => other.name.toLocaleLowerCase() === nameKey)) notSelected.push(skill);
         selectedNames.add(nameKey);

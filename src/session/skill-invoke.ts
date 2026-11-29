@@ -216,14 +216,19 @@ export const SKILL_LISTING_BUDGET = 5_000;
  * skill as its index and a section at a time (stage 3). The text depends only on the set of skills, so it
  * stays the same across turns (prompt cache).
  */
-export function registrySkillListing(systemPrompt: string): { systemPrompt: string; skills: RegisteredSkill[] } {
+export function registrySkillListing(
+  systemPrompt: string,
+  /** Which of the user's own skills ("Yours") the model sees: the background pick or the researcher's choice. */
+  visibleLocal?: (skill: RegisteredSkill) => boolean,
+): { systemPrompt: string; skills: RegisteredSkill[] } {
   const start = systemPrompt.indexOf("<available_skills>");
   const end = systemPrompt.indexOf("</available_skills>");
   if (start < 0 || end < start) return { systemPrompt, skills: [] };
   const skills = parseSkillListing(systemPrompt.slice(start, end + "</available_skills>".length));
   if (skills.length === 0) return { systemPrompt, skills };
+  const shown = visibleLocal ? skills.filter((s) => s.group !== "Yours" || visibleLocal(s)) : skills;
   const byGroup = (["PsyClaw", "Writing", "Yours"] as const)
-    .map((group) => [group, skills.filter((s) => s.group === group).sort((x, y) => x.name.localeCompare(y.name))] as const)
+    .map((group) => [group, shown.filter((s) => s.group === group).sort((x, y) => x.name.localeCompare(y.name))] as const)
     .filter(([, list]) => list.length > 0);
   const detailed = (list: readonly RegisteredSkill[]) => list.map((s) => `- ${s.name}: ${firstSentence(s.description, 110)}`).join("\n");
   const names = (list: readonly RegisteredSkill[]) => list.map((s) => s.name).join(", ");

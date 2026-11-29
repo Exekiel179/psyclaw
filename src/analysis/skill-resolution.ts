@@ -140,7 +140,8 @@ export async function refreshSkillResolution(cwd: string): Promise<{
 }> {
   const recommended = await enabledRecommendedSkillPaths(cwd);
   const excluded = [...coreSkillNames(), ...await skillNamesOf(recommended.paths)];
-  const local = await enabledLocalSkillPaths(cwd, { excludedNames: excluded });
+  // Pi knows every local skill (headers only); the model's list shows the picked ones (localSkillOn).
+  const local = await enabledLocalSkillPaths(cwd, { excludedNames: excluded, everything: true });
   const bundled = bundledCoreSkillsDir();
   const core = new Set(coreSkillNames().map((name) => name.toLocaleLowerCase()));
   const skipped: SkillResolutionSkipped[] = local.skipped

@@ -1,4 +1,4 @@
-import { createEditToolDefinition, DefaultPackageManager, getAgentDir, SettingsManager, type ExtensionAPI, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import { createEditToolDefinition, DefaultPackageManager, getAgentDir, SettingsManager, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { withArgRepair } from "./arg-repair.js";
 import { applyAnswers, applyReply, ATTR_ZH, cardItems, cardText, planMessage as estimandPlanMessage, toConfirm as estimandsToConfirm, gaps as estimandGaps, loadSpec, MAX_CONFIRMS, materialsText, recordResult, researchQuestionLabels, saveSpec, settleByRecommendation, SPEC_JSON, SPEC_MD, stale as estimandStale, writeSpec, type Answer } from "../../analysis/estimand.js";
 import { APPROVAL_QUESTION, ASK_RESEARCHER_QUESTION, DecisionModel, HAS_QUESTION_QUESTION, ROUTE_QUESTION, WRITING_SKILL_QUESTION } from "../../router/decision-model.js";
@@ -64,6 +64,8 @@ import {
   enabledLocalPromptPaths,
   chooseLocalSkills,
   localSkillOn,
+  recordAutoPick,
+  type UserSkillState,
   readUserSkillState,
   scanLocalSkills,
   setLocalSkillEnabled,
@@ -72,6 +74,7 @@ import {
   userSkillId,
 } from "../../skills/user-skills.js";
 import { readMcpServers, setMcpServerEnabled, type McpServerEntry } from "../../integrations/mcp-config.js";
+import { keywordPick, parsePick, pickPrompt, PICK_LIMIT, type PickRow } from "../../skills/skill-pick.js";
 import {
   classifyIrreversibleHostCommand,
   extractToolCommandText,
@@ -104,7 +107,7 @@ import {
   writeAnalysisPlan,
 } from "../../analysis/plan.js";
 import { bundledCoreSkillsDir, METHOD_TOPICS, mentionsLoadedSkill, methodTopicsIn, type MethodTopic } from "../../analysis/method-rules.js";
-import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { validateAnalysisPlan } from "../../analysis/hooks.js";
 import {
@@ -1506,10 +1509,62 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     return undefined;
   };
   setSkillPathResolver((name) => skillRegistry.find((skill) => skill.name === name)?.location ?? bundledSkillFile(name));
+  // The model sees the user's own skills that were picked for the task (background pick) or chosen by the
+  // researcher; recommended skills they enabled always show. skillRegistry keeps every skill so a named or
+  // searched one can still be loaded.
+  let skillState: UserSkillState | undefined;
+  const recommendedLocation = (location: string) => /[\\/]\.psyclaw[\\/]imports[\\/]recommended[\\/]/.test(location) || location.startsWith(join(getAgentDir(), "skills"));
+  const visibleLocal = (skill: RegisteredSkill) => recommendedLocation(skill.location) || (skillState ? localSkillOn(skillState, skill.name) : false);
   const registry = (prompt: string): string => {
-    const listed = registrySkillListing(prompt);
+    const listed = registrySkillListing(prompt, visibleLocal);
     if (listed.skills.length) skillRegistry = listed.skills;
     return listed.systemPrompt;
+  };
+  let pickedThisSession = false;
+  /**
+   * Background skill pick (skill-pick.ts): the decision model when it runs, else one side call with the
+   * session's model, else word overlap. Recorded in .psyclaw/user-skills.json (auto) and logged with its
+   * usage in .psyclaw/skill-pick.jsonl. Never used once the researcher has chosen their skills.
+   */
+  const pickSkillsFor = async (ctx: ExtensionContext, task: string): Promise<{ names: string[]; by: "decider" | "model" | "words" } | undefined> => {
+    const union = (await scanLocalSkills(ctx.cwd, { includeManaged: false })).filter((skill) => !CORE_SKILLS.has(skill.name));
+    if (union.length === 0) return undefined;
+    const rows: PickRow[] = union.map((skill) => ({ name: skill.name, description: skill.description }));
+    const names = rows.map((row) => row.name);
+    let picked: { names: string[]; by: "decider" | "model" | "words" } | undefined;
+    let usage: unknown;
+    if (decider.enabled) {
+      const questions = Object.fromEntries(rows.map((row, i) => [`s${i}`, { type: "noul" as const, instructions: `Is this task likely to use the skill "${row.name}": ${row.description.slice(0, 200)}?` }]));
+      const answers = await decider.ask("skill-pick", { task: task.slice(0, 3000) }, questions);
+      if (answers) {
+        const scored = rows.map((row, i) => ({ name: row.name, p: (answers[`s${i}`] as { noul?: number } | undefined)?.noul ?? 0 })).filter((x) => x.p >= 0.5).sort((a, b) => b.p - a.p);
+        picked = { names: scored.slice(0, PICK_LIMIT).map((x) => x.name), by: "decider" };
+      }
+    }
+    const registryApi = (ctx as unknown as { modelRegistry?: { complete?: (m: unknown, c: unknown, o?: unknown) => Promise<{ content?: Array<{ type: string; text?: string }>; usage?: unknown }> } }).modelRegistry;
+    const model = (ctx as unknown as { model?: unknown }).model;
+    if (!picked && model && typeof registryApi?.complete === "function") {
+      try {
+        const prompt = pickPrompt(task, rows);
+        const reply = await Promise.race([
+          registryApi.complete(model, { systemPrompt: prompt.system, messages: [{ role: "user", content: prompt.user, timestamp: Date.now() }] }, { maxTokens: 400 }),
+          new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 30_000)),
+        ]);
+        if (reply) {
+          usage = reply.usage;
+          const text = (reply.content ?? []).filter((part) => part.type === "text").map((part) => part.text ?? "").join("");
+          if (/\[/.test(text)) picked = { names: parsePick(text, names), by: "model" };
+        }
+      } catch { /* fall back to words */ }
+    }
+    picked ??= { names: keywordPick(task, rows), by: "words" };
+    await recordAutoPick(ctx.cwd, picked.names, picked.by, task.split("\n").find((line) => line.trim()) ?? "");
+    try {
+      mkdirSync(join(ctx.cwd, ".psyclaw"), { recursive: true });
+      appendFileSync(join(ctx.cwd, ".psyclaw", "skill-pick.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), by: picked.by, of: union.length, names: picked.names, ...(usage ? { usage } : {}) })}\n`);
+    } catch { /* the log is a convenience */ }
+    skillState = await readUserSkillState(ctx.cwd);
+    return picked;
   };
   let arsModeEditor: ArsModeEditor | undefined;
   let arsUiContext: { sessionManager: Parameters<typeof isArsPiActive>[0]; isIdle: () => boolean; hasUI: boolean; ui: { setStatus: (key: string, text: string | undefined) => void } } | undefined;
@@ -1670,6 +1725,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     if (prompt) return { systemPrompt: `${event.systemPrompt}\n\n${prompt}` };
   });
   if (!legacyTestApi && typeof pi.on === "function") pi.on("before_agent_start", async (event, ctx) => {
+    if (ctx?.cwd) skillState = await readUserSkillState(ctx.cwd).catch(() => skillState);
     const restored = restoreSessionMode(ctx?.sessionManager);
     sessionMode = restored;
     syncModeTools(restored);
@@ -1714,7 +1770,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           // Local skills are opt-in: until the researcher chooses, none of them loads; say so once per session.
           const local = await enabledLocalSkillPaths(ctx.cwd, { excludedNames: coreSkillNames() }).catch(() => undefined);
           if (local && !local.chosen && local.notSelected.length > 0) {
-            ctx.ui.notify(`发现 ${local.notSelected.length} 个本地 skill（各目录同名的只算一个），还没选择启用哪些，所以暂不加载。/skill 勾选要用的，或 /skill pick 你的研究方向（如「问卷调查的中介分析」）让模型挑选。`, "info");
+            ctx.ui.notify(`发现 ${local.notSelected.length} 个本地 skill（各目录同名的只算一个）。收到任务后会在后台挑出可能用到的几个，模型只看到它们的说明；其余的连说明都不载入。/skill 可以自己选，选过之后以你的为准。`, "info");
           }
           for (const [name, paths] of byName) {
             ctx.ui.notify(`核心 skill「${name}」不能被同名 skill 覆盖，已跳过：${paths.join("、")}。请改名后再启用。`, "warning");
@@ -1798,6 +1854,19 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
 
     const mode = arsModeEditor?.getMode() ?? restoreSessionMode(ctx.sessionManager);
     const trimmed = event.text.trim();
+    // Background skill pick on the first task message of a session, while the researcher has not chosen.
+    if (!pickedThisSession && trimmed && !trimmed.startsWith("/") && existsSync(join(ctx.cwd, ".psyclaw"))) {
+      pickedThisSession = true;
+      try {
+        const state = await readUserSkillState(ctx.cwd);
+        if (!state.chosen) {
+          const picked = await pickSkillsFor(ctx, event.text);
+          if (picked && ctx.hasUI) ctx.ui.notify(picked.names.length
+            ? `已在后台为这项任务挑出 ${picked.names.length} 个 skill：${picked.names.join("、")}。模型只看到它们的名字和一句话说明，需要时再按节读；其余的连说明都不载入。/skill 可以调整。`
+            : "后台挑选 skill：这项任务没有用得上的本地 skill，都不载入。/skill 可以手动加。", "info");
+        }
+      } catch { /* the pick never blocks the message */ }
+    }
     // Research mode: every message of the researcher goes into the intent record word for word (intent.ts),
     // before any routing, so the plan is checked against their words and a later session can read them back.
     if (mode === "research" && !trimmed.startsWith("/") && existsSync(join(ctx.cwd, ".psyclaw"))) {
@@ -2750,16 +2819,12 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           let intent = rest.join(" ").trim();
           if (!intent && ctx.hasUI && typeof ctx.ui.input === "function") intent = ((await ctx.ui.input("你主要做什么研究？（例如：问卷调查的中介分析；EEG 的 ERP 分析）")) ?? "").trim();
           if (!intent) { ctx.ui.notify("用法：/skill pick 你的研究方向，例如 /skill pick 问卷调查的中介分析", "info"); return; }
-          const union = await scanLocalSkills(ctx.cwd, { includeManaged: false });
-          if (union.length === 0) { ctx.ui.notify("没有找到本地 skill。", "info"); return; }
-          const listing = union.map((skill) => `- ${skill.name}: ${firstSentence(skill.description, 140)}`).join("\n");
-          queueHiddenInstallTask(pi, ctx, [
-            `The researcher wants PsyClaw to load only the local skills that fit their work. Their words: "${intent}".`,
-            "From the list below, choose the skills that fit this work (few: only what this kind of study needs; leave out skills for other data types or other agents' tooling). Then call psyclaw_skill action=choose with names = the exact names and intent = their words. Do nothing else.",
-            "",
-            listing,
-          ].join("\n"));
-          ctx.ui.notify(`已把 ${union.length} 个本地 skill 的说明交给模型，按「${intent}」挑选；选好后 /reload 生效。选进来的 skill 不会整篇放进对话：平时只列名字，任务需要时模型先看一句话说明，再按需读正文和其中的某一节。`, "info");
+          const state = await readUserSkillState(ctx.cwd);
+          if (state.chosen) { ctx.ui.notify("你已经在 /skill 里自己选过 skill，后台挑选不会覆盖它；要改请直接在 /skill 里勾选。", "info"); return; }
+          const picked = await pickSkillsFor(ctx, intent);
+          ctx.ui.notify(!picked ? "没有找到本地 skill。" : picked.names.length
+            ? `按「${intent}」挑出 ${picked.names.length} 个 skill：${picked.names.join("、")}。模型只看到它们的名字和一句话说明，需要时再按节读；其余的连说明都不载入。`
+            : `按「${intent}」没有挑出用得上的本地 skill。`, "info");
         } catch (error) { await notifyError(ctx, error); }
         return;
       }
@@ -3183,10 +3248,14 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         };
       }
       if (params.action === "find" || (!params.name && params.query)) {
-        const hits = findSkills(skillRegistry, params.query ?? params.name ?? "");
+        // Skills in the model's list first; only when none fits, the ones not picked for this task.
+        const query = params.query ?? params.name ?? "";
+        const listedHits = findSkills(skillRegistry.filter((skill) => skill.group !== "Yours" || visibleLocal(skill)), query);
+        const hits = listedHits.length ? listedHits : findSkills(skillRegistry, query);
+        const hidden = !listedHits.length && hits.length > 0;
         const text = hits.length
-          ? hits.map((skill) => `- ${skill.name} (${skill.group}): ${firstSentence(skill.description, 220)}`).join("\n")
-          : "No listed skill matches those words. Try other words, or work without a skill.";
+          ? `${hidden ? "None of the skills picked for this task fits; these were not picked (load one only if the task really needs it):\n" : ""}${hits.map((skill) => `- ${skill.name} (${skill.group}): ${firstSentence(skill.description, 220)}`).join("\n")}`
+          : "No skill matches those words. Try other words, or work without a skill.";
         return { content: [{ type: "text", text }], details: { status: "found", name: hits.map((skill) => skill.name).join(",") } as { status: string; name: string; purpose?: string } };
       }
       const name = (params.name ?? "").trim();
