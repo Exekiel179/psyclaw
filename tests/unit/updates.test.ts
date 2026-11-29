@@ -123,7 +123,8 @@ describe("checkUpdates orchestration", () => {
     expect(report.self.latest).toBe("999.0.0");
 
     expect(report.runtime.packageName).toBe(PI_CODING_AGENT);
-    expect(report.runtime.current).toBe("0.84.4");
+    // The bundled runtime pinned in package.json (1.7.0 since the Pi upgrade).
+    expect(report.runtime.current).toBe(JSON.parse(await readFile(join(__dirname, "..", "..", "package.json"), "utf8")).dependencies[PI_CODING_AGENT]);
     expect(report.runtime.latest).toBe("0.84.2");
     expect(report.runtime.status).toBe("up-to-date");
 

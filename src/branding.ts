@@ -128,6 +128,27 @@ export async function ensureQuietStartup(
 }
 
 /**
+ * Pi 1.x ships a built-in MCP extension (builtin:mcp) that registers /mcp, which PsyClaw also registers
+ * with its own MCP layer; with both, Pi warns at every start and skips its own. Disable the built-in one
+ * in PsyClaw's settings, unless the user turned it on explicitly (+builtin:mcp).
+ */
+export async function ensureBuiltinMcpOff(settingsPath?: string): Promise<{ path: string; wrote: boolean }> {
+  const path = settingsPath ?? join(getAgentDir(), "settings.json");
+  let existing: Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse(await readFile(path, "utf8")) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) existing = parsed as Record<string, unknown>;
+  } catch {
+    existing = {};
+  }
+  const extensions = Array.isArray(existing.extensions) ? (existing.extensions as unknown[]).filter((x): x is string => typeof x === "string") : [];
+  if (extensions.some((x) => x === "-builtin:mcp" || x === "+builtin:mcp")) return { path, wrote: false };
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, `${JSON.stringify({ ...existing, extensions: [...extensions, "-builtin:mcp"] }, null, 2)}\n`, "utf8");
+  return { path, wrote: true };
+}
+
+/**
  * Keep Pi's release notes available through `/changelog` without showing them
  * automatically when PsyClaw starts after a bundled runtime update.
  */

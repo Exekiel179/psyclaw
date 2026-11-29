@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   acknowledgeBundledPiChangelog,
   ensurePsyClawTheme,
+  ensureBuiltinMcpOff,
   ensureQuietStartup,
   PSYCLAW_IDENTITY_PROMPT,
 } from "./branding.js";
@@ -134,6 +135,7 @@ export async function prepareAgentLaunch(options: AgentLaunchPrepareOptions = {}
   const manifest = await resolvePsyClawManifest();
   if (!quietPrep) {
     await ensureQuietStartup();
+    await ensureBuiltinMcpOff();
     await ensurePsyClawTheme();
     await maybeShowTelemetryNotice();
     if (manifest?.piVersion !== undefined) {

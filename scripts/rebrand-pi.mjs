@@ -17,7 +17,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const NAME = "PsyClaw";
-const LOCKED_PI_VERSION = "0.84.4";
+const LOCKED_PI_VERSION = "1.7.0";
 // PsyClaw's own user config directory. Retained as the sole Pi config dir so
 // models, themes, packages, and skills live under `~/.psyclaw` consistently
 // with the project data directory name.
@@ -370,8 +370,10 @@ async function applyModePatches(modePath) {
   // that a previous build appended to, instead of declaring the banner twice.
   const dynamicBannerRegex = /(?:const (?:bannerCandidates|wideBannerVariants|BANNER_VARIANTS)[\s\S]*?const logo = \[[\s\S]*?\]\.join\("\\n"\);|const logo = (?:`[\s\S]*?`|\[[\s\S]*?\]\.join\("\\n"\)|theme\.bold[^;]*);)/g;
   const matches = [...content.matchAll(dynamicBannerRegex)];
-  if (matches.length !== 1) throw new Error(`Expected exactly one Pi startup banner, found ${matches.length}`);
-  const currentMatch = matches[0];
+  // Pi 1.x draws a two-line logo from components/pi-logo.js instead (patched in applyLogoPatches).
+  const logoHeader = content.includes("piLogoLines()");
+  if (matches.length !== 1 && !logoHeader) throw new Error(`Expected exactly one Pi startup banner, found ${matches.length}`);
+  const currentMatch = matches.length === 1 ? matches[0] : undefined;
   if (currentMatch && currentMatch[0] !== PSYCLAW_DYNAMIC_BANNER) {
     content = `${content.slice(0, currentMatch.index)}${PSYCLAW_DYNAMIC_BANNER}${content.slice(currentMatch.index + currentMatch[0].length)}`;
     applied.push("const logo = ... [Updated Curated 4-Style psyclaw Banner Rotation Pool]");
@@ -403,6 +405,62 @@ const SETTINGS_PATCHES = [
     next: "return this.settings.hideThinkingBlock ?? true;",
   },
 ];
+
+// Pi 1.x keeps setting defaults in core/settings-defaults.js.
+const SETTINGS_DEFAULTS_PATCHES = [
+  { old: "    hideThinkingBlock: false,", next: "    hideThinkingBlock: true," },
+];
+
+// Pi 1.x: the header shows a two-line logo (the version beside the top line, key hints beside the bottom
+// line) and hides itself under quietStartup. PsyClaw shows its own name there and keeps the header.
+const PSYCLAW_LOGO_LINES = `export function piLogoLines() {
+    const mode = theme.getColorMode();
+    const fg = (color) => foregroundAnsi(color, mode);
+    // PsyClaw: the name in the research-mode teal; the bottom line pads to the same width for the key hints.
+    const top = \`\${fg(rgbColor(46, 196, 182))}ψ PsyClaw\${RESET}\`;
+    const bottom = " ".repeat(9);
+    return [top, bottom];
+}`;
+const PSYCLAW_WORDMARK = `export function piWordmark() {
+    const mode = theme.getColorMode();
+    return \`\${foregroundAnsi(rgbColor(46, 196, 182), mode)}ψ PsyClaw\${RESET}\`;
+}`;
+const HEADER_PATCHES = [
+  {
+    // The header shows PsyClaw's version (psyclaw.mjs sets PSYCLAW_VERSION), not the bundled Pi's.
+    old: 'theme.fg("dim", `v${this.version}`)',
+    next: 'theme.fg("dim", `v${process.env.PSYCLAW_VERSION ?? this.version}`)',
+    all: true,
+  },
+  {
+    old: "return this.options.verbose === true || this.settingsManager.getQuietStartup() !== true;",
+    next: "return true; // PsyClaw keeps its header even when quietStartup hides inventories",
+  },
+];
+
+async function applyLogoPatches(pkgDir) {
+  const applied = [];
+  const logoPath = join(pkgDir, "dist", "modes", "interactive", "components", "pi-logo.js");
+  let logo;
+  try { logo = await readFile(logoPath, "utf8"); } catch { return applied; } // Pi 0.84: no such file
+  const next = logo
+    .replace(/export function piLogoLines\(\) \{[\s\S]*?\n\}/, PSYCLAW_LOGO_LINES)
+    .replace(/export function piWordmark\(\) \{[\s\S]*?\n\}/, PSYCLAW_WORDMARK);
+  if (next !== logo) { await atomicReplace(logoPath, next, true); applied.push("ψ PsyClaw logo"); }
+  const modePath = join(pkgDir, "dist", "modes", "interactive", "interactive-mode.js");
+  let mode = await readFile(modePath, "utf8");
+  let headerChanged = false;
+  for (const { old, next: n, all } of HEADER_PATCHES) if (mode.includes(old)) { mode = all ? mode.replaceAll(old, n) : mode.replace(old, n); headerChanged = true; applied.push(`header: ${old.slice(0, 40)}`); }
+  if (headerChanged) await atomicReplace(modePath, mode, true);
+  const defaultsPath = join(pkgDir, "dist", "core", "settings-defaults.js");
+  try {
+    let defaults = await readFile(defaultsPath, "utf8");
+    let changed = false;
+    for (const { old, next: n } of SETTINGS_DEFAULTS_PATCHES) if (defaults.includes(old)) { defaults = defaults.replace(old, n); changed = true; }
+    if (changed) { await atomicReplace(defaultsPath, defaults, true); applied.push("thinking collapsed by default"); }
+  } catch { /* Pi 0.84: defaults live in settings-manager.js */ }
+  return applied;
+}
 
 // PsyClaw owns provider setup through /provider. Keep Pi's authentication
 // implementation available underneath, but do not expose its lower-level
@@ -544,6 +602,7 @@ export async function rebrandPiRuntime(options = {}) {
   const footerApplied = await applyFooterPatches(footerPath);
   const commandApplied = await applySlashCommandPatches(slashCommandsPath);
   const managedToolsRestored = await restoreManagedToolManager(toolsManagerPath);
+  applied.push(...await applyLogoPatches(pkgDir));
 
   if (!options.quiet) {
     process.stdout.write(

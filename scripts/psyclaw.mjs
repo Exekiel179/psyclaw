@@ -21,6 +21,11 @@ try {
   // first imported. Prepare the locked runtime before loading PsyClaw's CLI so
   // a clean first launch cannot create the legacy ~/.pi directory.
   await rebrandPiRuntime({ quiet: true });
+  // The startup header shows PsyClaw's version (rebrand patches Pi 1.x to read it from here).
+  try {
+    const { readFileSync } = await import("node:fs");
+    process.env.PSYCLAW_VERSION ??= JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "package.json"), "utf8")).version;
+  } catch { /* the header falls back to the runtime version */ }
   // Use an explicit file:// URL so Windows absolute paths never reach the ESM
   // loader as protocol `c:` (ERR_UNSUPPORTED_ESM_URL_SCHEME).
   const cliUrl = pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), "..", "dist", "src", "cli.js")).href;
