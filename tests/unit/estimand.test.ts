@@ -69,3 +69,18 @@ describe("research question labels", () => {
     expect(researchQuestionLabels("We test H1 and H2a.")).toEqual(["H1", "H2A"]);
   });
 });
+
+describe("time-limit settlement", () => {
+  it("settles open attributes by recommendation, marks them, and confirms", async () => {
+    const { settleByRecommendation } = await import("../../src/analysis/estimand.js");
+    const s: any = { cards: 0, estimands: { E1: { rq: "RQ1", quantity: "q", shell: "s", changed_at: "x", attrs: {
+      population: { value: "all", by: "brief", quote: "q" }, outcome: { by: "open", options: ["a", "b"], recommended: 2 }, contrast: { value: "t vs c", by: "brief", quote: "q" },
+      summary: { by: "analyst", options: ["d", "or"], recommended: 1, reason: "r", value: "d" }, model: { by: "analyst", options: ["m1", "m2"], recommended: 1, reason: "r", value: "m1" },
+      adjustment: { by: "analyst", options: ["none", "base"], recommended: 1, reason: "r", value: "none" }, missing: { by: "analyst", options: ["cc", "mi"], recommended: 1, reason: "r", value: "cc" }, interval: { by: "analyst", options: ["w", "b"], recommended: 1, reason: "r", value: "w" } } } } };
+    const notes = settleByRecommendation(s, "E1", "not put to the researcher because of the time limit");
+    expect(s.estimands.E1.confirmed_at).toBeTruthy();
+    expect(s.estimands.E1.attrs.outcome).toMatchObject({ by: "analyst", value: "b" });
+    expect(s.estimands.E1.report_notes).toContain("not put to the researcher because of the time limit");
+    expect(notes).toHaveLength(1);
+  });
+});

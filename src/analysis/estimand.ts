@@ -349,3 +349,23 @@ export const ESTIMAND_PROMPT = [
   "5. Write the report the request asks for (default analysis/report.md) with every recorded number. Give coefficients on the model's own scale (log-odds for logit models, with 95% intervals) and say which direction a positive value means; list every interaction term of a moderation model in the report itself. Code writes analysis/spec.md; do not edit it. psyclaw_spec action=status lists what is still missing.",
   "If the researcher changes a choice later, update the estimand with action=write (by \"researcher\", with their words); code marks its result for recomputing.",
 ].join("\n");
+
+/**
+ * Settle what is still open in an estimand by its recommendations, marked as not asked because of the
+ * time limit (the analysis must run before the budget is gone). Returns the notes.
+ */
+export function settleByRecommendation(s: Spec, id: string, reason: string): string[] {
+  const e = s.estimands[id]!;
+  const notes: string[] = [];
+  for (const name of ATTRS) {
+    const a = e.attrs[name];
+    if (a.by !== "analyst" && a.by !== "open") continue;
+    if (a.by === "open") {
+      e.attrs[name] = { ...a, by: "analyst", reason: `${reason}; recommendation used`, value: a.options![(a.recommended ?? 1) - 1]! };
+      notes.push(`${id}.${name}: ${reason}; used the recommendation "${e.attrs[name].value}".`);
+    }
+  }
+  e.confirmed_at = new Date().toISOString();
+  (e.report_notes ??= []).push(reason);
+  return notes;
+}

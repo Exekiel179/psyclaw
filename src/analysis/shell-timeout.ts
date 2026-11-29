@@ -91,6 +91,12 @@ export class ShellClock {
 
   private lastBudgetNote = Number.NEGATIVE_INFINITY;
 
+  /** Share of the time budget still left (0-1), or undefined without a budget. */
+  budgetLeftShare(): number | undefined {
+    if (this.budgetMinutes === undefined) return undefined;
+    return Math.max(0, 1 - (this.now() - this.origin) / 60_000 / this.budgetMinutes);
+  }
+
   /**
    * With a time budget, a one-line reminder of the minutes left, at most every 3 minutes (every
    * minute in the last quarter). Undefined without a budget or when not due.

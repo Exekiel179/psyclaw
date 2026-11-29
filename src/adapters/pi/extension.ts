@@ -1,6 +1,6 @@
 import { createEditToolDefinition, DefaultPackageManager, getAgentDir, SettingsManager, type ExtensionAPI, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { withArgRepair } from "./arg-repair.js";
-import { applyAnswers, ATTR_ZH, cardItems, cardText, gaps as estimandGaps, loadSpec, MAX_CONFIRMS, materialsText, recordResult, researchQuestionLabels, saveSpec, SPEC_JSON, SPEC_MD, stale as estimandStale, writeSpec, type Answer } from "../../analysis/estimand.js";
+import { applyAnswers, ATTR_ZH, cardItems, cardText, gaps as estimandGaps, loadSpec, MAX_CONFIRMS, materialsText, recordResult, researchQuestionLabels, saveSpec, settleByRecommendation, SPEC_JSON, SPEC_MD, stale as estimandStale, writeSpec, type Answer } from "../../analysis/estimand.js";
 import { APPROVAL_QUESTION, ASK_RESEARCHER_QUESTION, DecisionModel, HAS_QUESTION_QUESTION, ROUTE_QUESTION, WRITING_SKILL_QUESTION } from "../../router/decision-model.js";
 import { lacksResearchQuestion } from "../../analysis/stats-router.js";
 import { isInstructionResult, isObservationEvidence, maskedPlaceholderReason, maskHeavyParts, maskToolObservationsStable, observationSettledLimit } from "./observation-mask.js";
@@ -3355,6 +3355,13 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           return out("Before the first confirmation, ask the researcher in chat, openly, how they planned to analyse each research question (sample, outcome coding, model, covariates, what to report), and stop until they answer. Then put their words into the specification (by \"researcher\" with the quote) and confirm what is still open.", true);
         }
         if ((e.confirms ?? 0) >= MAX_CONFIRMS) throw new Error(`${id} was already put to the researcher ${MAX_CONFIRMS} times. Use your recommendation for what is still open (by "analyst" with the reason "the researcher did not choose") and go on.`);
+        // Time budget: with under 40% left, settle the rest by recommendation so the analysis can run.
+        const share = shellClock.budgetLeftShare();
+        if (share !== undefined && share < 0.4) {
+          const notes = settleByRecommendation(s, id, "not put to the researcher because of the time limit");
+          saveSpec(cwd, s);
+          return out([`${id}: confirmed without a card (time budget nearly used).`, ...notes, "Run the analysis and record the results now; say in the report which choices the researcher did not see."].join("\n"));
+        }
         const items = cardItems(e);
         if (!ctx.hasUI) {
           return out(`No terminal to show the confirmation. Ask the researcher in chat, then write their answers with action=write (by "researcher", their words as the quote):\n${cardText(id, e, items)}`, true);
