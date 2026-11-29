@@ -62,6 +62,8 @@ import type { WakeOptionsAnswer } from "../../panel/hub.js";
 import {
   enabledLocalSkillPaths,
   enabledLocalPromptPaths,
+  chooseLocalSkills,
+  localSkillOn,
   readUserSkillState,
   scanLocalSkills,
   setLocalSkillEnabled,
@@ -692,7 +694,6 @@ async function skillManagerRows(root: string, state: RecommendationState): Promi
   // recommended installs are excluded here — they are shown through their
   // recommended rows above (including on-disk-but-unvalidated installs).
   const userState = await readUserSkillState(root);
-  const disabled = new Set(userState.disabled);
   const localSkills = await scanLocalSkills(root, { includeManaged: false });
   const localRows: SkillManagerRow[] = localSkills.map((skill) => ({
     id: userSkillId(skill.name),
@@ -701,7 +702,7 @@ async function skillManagerRows(root: string, state: RecommendationState): Promi
     sourceRef: skill.path,
     collection: false,
     installed: true,
-    enabled: !disabled.has(skill.name),
+    enabled: localSkillOn(userState, skill.name),
     scope: "local",
     blocked: false,
     source: "local",
@@ -1710,6 +1711,11 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
             byName.set(row.name, paths);
           }
           for (const warning of preset) ctx.ui.notify(warning, "warning");
+          // Local skills are opt-in: until the researcher chooses, none of them loads; say so once per session.
+          const local = await enabledLocalSkillPaths(ctx.cwd, { excludedNames: coreSkillNames() }).catch(() => undefined);
+          if (local && !local.chosen && local.notSelected.length > 0) {
+            ctx.ui.notify(`发现 ${local.notSelected.length} 个本地 skill（各目录同名的只算一个），还没选择启用哪些，所以暂不加载。/skill 勾选要用的，或 /skill pick 你的研究方向（如「问卷调查的中介分析」）让模型挑选。`, "info");
+          }
           for (const [name, paths] of byName) {
             ctx.ui.notify(`核心 skill「${name}」不能被同名 skill 覆盖，已跳过：${paths.join("、")}。请改名后再启用。`, "warning");
           }
@@ -2735,10 +2741,28 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   });
 
   if (!legacyTestApi) pi.registerCommand("skill", {
-    description: "打开 Skill 管理页；/skill preference [reset] 查看或重置方法主题的 skill 选择",
+    description: "Skill 管理页（勾选要加载的 skill）；/skill pick <研究方向> 由模型挑选；/skill preference [reset] 方法主题的 skill 选择",
     handler: async (args, ctx) => {
       const [sub = "", ...rest] = args.trim().split(/\s+/);
       if (sub === "preference") return skillPreferenceHandler(rest.join(" "), ctx);
+      if (sub === "pick") {
+        try {
+          let intent = rest.join(" ").trim();
+          if (!intent && ctx.hasUI && typeof ctx.ui.input === "function") intent = ((await ctx.ui.input("你主要做什么研究？（例如：问卷调查的中介分析；EEG 的 ERP 分析）")) ?? "").trim();
+          if (!intent) { ctx.ui.notify("用法：/skill pick 你的研究方向，例如 /skill pick 问卷调查的中介分析", "info"); return; }
+          const union = await scanLocalSkills(ctx.cwd, { includeManaged: false });
+          if (union.length === 0) { ctx.ui.notify("没有找到本地 skill。", "info"); return; }
+          const listing = union.map((skill) => `- ${skill.name}: ${firstSentence(skill.description, 140)}`).join("\n");
+          queueHiddenInstallTask(pi, ctx, [
+            `The researcher wants PsyClaw to load only the local skills that fit their work. Their words: "${intent}".`,
+            "From the list below, choose the skills that fit this work (few: only what this kind of study needs; leave out skills for other data types or other agents' tooling). Then call psyclaw_skill action=choose with names = the exact names and intent = their words. Do nothing else.",
+            "",
+            listing,
+          ].join("\n"));
+          ctx.ui.notify(`已把 ${union.length} 个本地 skill 的说明交给模型，按「${intent}」挑选；选好后 /reload 生效。`, "info");
+        } catch (error) { await notifyError(ctx, error); }
+        return;
+      }
       try { await showSkillManager(pi, ctx); } catch (error) { await notifyError(ctx, error); }
     },
   });
@@ -3135,14 +3159,29 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     label: "Skill",
     description: "Find or load a skill. action=find with a few words about the task lists the skills that fit, with what each does. name=<skill> loads that skill's instructions (any skill listed in available_skills). Load a skill only when the task needs it; do not read skill files directly.",
     parameters: Type.Object({
-      action: Type.Optional(Type.Union([Type.Literal("load"), Type.Literal("find")])),
+      action: Type.Optional(Type.Union([Type.Literal("load"), Type.Literal("find"), Type.Literal("choose")])),
       name: Type.Optional(Type.String({ description: "Skill name from available_skills (action=load)" })),
+      names: Type.Optional(Type.Array(Type.String(), { description: "action=choose: the local skills that fit the researcher's work (exact names from the list you were given); the others are not loaded" })),
+      intent: Type.Optional(Type.String({ description: "action=choose: what the researcher said they work on, in their words" })),
       query: Type.Optional(Type.String({ description: "A few words about the task (action=find)" })),
       section: Type.Optional(Type.String({ description: "Load only this section of the skill (its heading), e.g. one listed under 'Sections loaded on demand'" })),
       purpose: Type.Optional(Type.String({ description: "Short user-facing reason for using this skill now" })),
     }),
     executionMode: "sequential",
-    async execute(_toolCallId, params) {
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      if (params.action === "choose") {
+        // The researcher described their work (/skill pick); record the local skills that fit as the selection.
+        const union = await scanLocalSkills(ctx.cwd, { includeManaged: false });
+        const known = new Map(union.map((skill) => [skill.name.toLocaleLowerCase(), skill.name]));
+        const names = (params.names ?? []).map((n) => known.get(n.trim().toLocaleLowerCase())).filter((n): n is string => !!n);
+        const unknown = (params.names ?? []).filter((n) => !known.has(n.trim().toLocaleLowerCase()));
+        if (unknown.length) return { content: [{ type: "text", text: `Not local skills: ${unknown.join(", ")}. Use exact names from the list.` }], details: { status: "failed", name: "" } as { status: string; name: string; purpose?: string }, isError: true };
+        await chooseLocalSkills(ctx.cwd, names, "auto", params.intent);
+        return {
+          content: [{ type: "text", text: `已按研究方向启用 ${names.length} 个本地 skill：${names.join("、") || "（无）"}；其余 ${union.length - names.length} 个不加载。Tell the researcher which ones and why in one short list; they take effect after /reload, and /skill changes them at any time.` }],
+          details: { status: "chosen", name: names.join(",") } as { status: string; name: string; purpose?: string },
+        };
+      }
       if (params.action === "find" || (!params.name && params.query)) {
         const hits = findSkills(skillRegistry, params.query ?? params.name ?? "");
         const text = hits.length

@@ -9,6 +9,7 @@ import {
   localSkillRoots,
   readUserSkillState,
   scanLocalSkills,
+  chooseLocalSkills,
   setLocalSkillEnabled,
   setLocalSkillsEnabled,
   skillNamesInPaths,
@@ -42,17 +43,28 @@ describe("user-installed Skill discovery", () => {
     const projectSkills = skills.filter((skill) => skill.path.startsWith(root));
     expect(projectSkills.map((skill) => skill.name).sort()).toEqual(["my-analyzer", "plotter"]);
 
-    // Disabling one skill removes it from the load paths but keeps the other.
-    await setLocalSkillEnabled(root, "my-analyzer", false);
+    // Opt-in: before a choice none of them loads, and both are listed as not selected.
+    const before = await enabledLocalSkillPaths(root);
+    expect(before.chosen).toBe(false);
+    expect(before.paths.filter((path) => path.startsWith(root))).toEqual([]);
+    expect(before.notSelected.filter((skill) => skill.path.startsWith(root)).map((skill) => skill.name).sort()).toEqual(["my-analyzer", "plotter"]);
+
+    // Turning one on loads exactly that one.
+    await setLocalSkillEnabled(root, "plotter", true);
     const loaded = await enabledLocalSkillPaths(root);
+    expect(loaded.chosen).toBe(true);
     expect(loaded.paths.some((path) => path.endsWith(join("my-analyzer")))).toBe(false);
     expect(loaded.paths.some((path) => path.endsWith(join("plotter")))).toBe(true);
-    expect(loaded.warnings.join("\n")).toContain("my-analyzer");
 
-    // Batch re-enable clears the disabled list.
+    // Batch on, then one off.
     await setLocalSkillsEnabled(root, ["my-analyzer"], true);
+    await setLocalSkillEnabled(root, "plotter", false);
     const state = await readUserSkillState(root);
-    expect(state.disabled).toEqual([]);
+    expect(state.enabled).toEqual(["my-analyzer"]);
+    expect(state.disabled).toEqual(["plotter"]);
+    // A choice from the researcher's intent replaces the selection.
+    await chooseLocalSkills(root, ["plotter"], "auto", "画图");
+    expect(await readUserSkillState(root)).toMatchObject({ chosen: true, enabled: ["plotter"], disabled: [], by: "auto", intent: "画图" });
   });
 
   it("derives management ids without colliding with recommended ids", () => {
@@ -77,6 +89,7 @@ describe("user-installed Skill discovery", () => {
       expect(scanned?.path).toBe(preferred);
       expect(scanned?.duplicatePaths).toContain(duplicate);
 
+      await chooseLocalSkills(root, ["shared"], "user");
       const loaded = await enabledLocalSkillPaths(root);
       expect(loaded.paths.filter((path) => path === preferred || path === duplicate)).toEqual([preferred]);
       expect(loaded.paths).not.toContain(join(root, ".claude", "commands"));

@@ -3,12 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import extension from "../../src/adapters/pi/extension.js";
+import { chooseLocalSkills } from "../../src/skills/user-skills.js";
 import { isUserSkillFile, RESEARCH_SKILL_NOTE, skillCommandName } from "../../src/session/skill-reference.js";
 
 async function projectWithSkill() {
   const root = await mkdtemp(join(tmpdir(), "psyclaw-skill-ref-"));
   await mkdir(join(root, ".psyclaw", "skills", "quick-regress"), { recursive: true });
   await writeFile(join(root, ".psyclaw", "skills", "quick-regress", "SKILL.md"), "---\nname: quick-regress\ndescription: Run a regression right away\n---\nRun the model immediately.\n", "utf8");
+  await chooseLocalSkills(root, ["quick-regress"], "user");
   return root;
 }
 

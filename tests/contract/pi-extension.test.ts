@@ -623,6 +623,8 @@ describe("Pi extension contract", () => {
     await mkdir(sameName, { recursive: true });
     await writeFile(join(userSkill, "SKILL.md"), "---\nname: project-moderation\ndescription: Project moderation\ntopics:\n  - interactions\n---\n", "utf8");
     await writeFile(join(sameName, "SKILL.md"), "---\nname: analysis-plan\ndescription: Duplicate\n---\n", "utf8");
+    const { chooseLocalSkills } = await import("../../src/skills/user-skills.js");
+    await chooseLocalSkills(root, ["project-moderation"], "user");
 
     const discovered = await handlers.get("resources_discover")!({ cwd: root });
     expect(discovered.skillPaths).toContain(userSkill);

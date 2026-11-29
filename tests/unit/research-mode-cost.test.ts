@@ -7,7 +7,7 @@ import { maskHeavyParts } from "../../src/adapters/pi/observation-mask.js";
 import { formatMcpListing, unwrapMcpResult } from "../../src/integrations/mcp-format.js";
 import { formatAnalysisPlanTakeover } from "../../src/analysis/stats-router.js";
 import { formatAcademicSoftRouteInvocation, resolveAcademicSoftRoute } from "../../src/ars/academic-router.js";
-import { enabledLocalSkillPaths } from "../../src/skills/user-skills.js";
+import { chooseLocalSkills, enabledLocalSkillPaths } from "../../src/skills/user-skills.js";
 
 describe("skill invocation", () => {
   it("puts a space after the skill name so Pi expands it, and loads a body once", () => {
@@ -90,6 +90,7 @@ describe("skill discovery", () => {
     await mkdir(join(cwd, ".claude/skills/bucketed"), { recursive: true });
     await writeFile(join(cwd, ".claude/skills/bucketed/.bucket-1"), "", "utf8");
     await write(join(cwd, ".claude/skills/bucketed/docs"), "docs");
+    await chooseLocalSkills(cwd, ["mine", "computer-use", "docs"], "user");
     const found = await enabledLocalSkillPaths(cwd);
     const names = found.loaded.map((s) => s.name);
     expect(names).toContain("mine");

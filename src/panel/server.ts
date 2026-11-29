@@ -43,6 +43,7 @@ import {
 } from "../skills/recommended.js";
 import { buildRecommendedSkillInstallTask } from "../skills/install-guidance.js";
 import {
+  localSkillOn,
   readUserSkillState,
   scanLocalSkills,
   setLocalSkillEnabled,
@@ -1322,13 +1323,12 @@ export function createPanelServer(root: string, options: PanelServerOptions = {}
         // User-installed (non-catalog) skills from the expanded discovery
         // roots, with their individual enable state.
         const userSkillState = await readUserSkillState(root);
-        const disabledUserSkills = new Set(userSkillState.disabled);
         const localSkills = (await scanLocalSkills(root, { includeManaged: false })).map((skill) => ({
           id: userSkillId(skill.name),
           name: skill.name,
           description: skill.description,
           path: skill.path,
-          enabled: !disabledUserSkills.has(skill.name),
+          enabled: localSkillOn(userSkillState, skill.name),
           installed: true,
         }));
         response.writeHead(200, { "content-type": "application/json" });

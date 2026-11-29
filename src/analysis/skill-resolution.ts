@@ -386,13 +386,15 @@ export async function composeMethodInjection(options: {
   return { text: rendered.text, resolution: await recordInjection(options.cwd, rows) };
 }
 
-function skillMatchesTopic(
+export function skillMatchesTopic(
   skill: { name: string; description: string; topics: readonly string[] },
   topic: MethodTopic,
   coreName: string,
 ): boolean {
-  if (skill.topics.includes(topic) || skill.topics.includes(coreName)) return true;
-  return methodTopicsIn(`${skill.name}\n${skill.description}`).includes(topic);
+  // Only a skill that declares the topic (frontmatter `topics`) stands in for the core method rules. Words in a
+  // description are not a claim: an EEG ERP skill mentions baselines and condition contrasts, and was injected
+  // into a survey analysis as "change-scores" and "multilevel" (11-29, 15k characters).
+  return skill.topics.includes(topic) || skill.topics.includes(coreName);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -27,10 +27,29 @@ export interface LocalSkillInfo {
   topics: string[];
 }
 
+/**
+ * Local skills are opt-in (11-29): the skills from every folder are one set, deduplicated by name, and only
+ * the ones the researcher chose load. Until they choose (`chosen` unset), no local skill loads; core and
+ * enabled recommended skills always do. They choose on the /skill page, or describe their work with
+ * /skill pick and the model picks (`by: "auto"`); turning one on later adds it.
+ */
 export interface UserSkillState {
   schemaVersion: "psyclaw/user-skill-state/v1";
-  /** Skill ids the user explicitly turned off. Absent list means "all enabled". */
+  /** Skill ids the user explicitly turned off. */
   disabled: string[];
+  /** Whether a selection was made; without one no local skill loads. */
+  chosen?: boolean;
+  /** The local skills that load (by name). */
+  enabled?: string[];
+  by?: "user" | "auto";
+  /** For by auto: what the researcher said they work on. */
+  intent?: string;
+  at?: string;
+}
+
+/** Whether a local skill loads under this state. */
+export function localSkillOn(state: UserSkillState, name: string): boolean {
+  return state.chosen === true && (state.enabled ?? []).includes(name) && !state.disabled.includes(name);
 }
 
 const USER_SKILL_STATE = "psyclaw/user-skill-state/v1" as const;
@@ -285,10 +304,15 @@ export async function readUserSkillState(root: string): Promise<UserSkillState> 
   try {
     const value = JSON.parse(await readFile(userSkillStatePath(root), "utf8")) as unknown;
     if (!isRecord(value) || value.schemaVersion !== USER_SKILL_STATE) throw new Error("invalid state");
-    const disabled = Array.isArray(value.disabled)
-      ? value.disabled.filter((id): id is string => typeof id === "string")
-      : [];
-    return { schemaVersion: USER_SKILL_STATE, disabled: [...new Set(disabled)].sort() };
+    const strings = (v: unknown) => (Array.isArray(v) ? v.filter((id): id is string => typeof id === "string") : []);
+    return {
+      schemaVersion: USER_SKILL_STATE,
+      disabled: [...new Set(strings(value.disabled))].sort(),
+      ...(value.chosen === true ? { chosen: true, enabled: [...new Set(strings(value.enabled))].sort() } : {}),
+      ...(value.by === "user" || value.by === "auto" ? { by: value.by } : {}),
+      ...(typeof value.intent === "string" ? { intent: value.intent } : {}),
+      ...(typeof value.at === "string" ? { at: value.at } : {}),
+    };
   } catch {
     return { schemaVersion: USER_SKILL_STATE, disabled: [] };
   }
@@ -298,23 +322,34 @@ async function saveUserSkillState(root: string, state: UserSkillState): Promise<
   await atomicWriteFile(userSkillStatePath(root), `${JSON.stringify({
     schemaVersion: USER_SKILL_STATE,
     disabled: [...new Set(state.disabled)].sort(),
+    ...(state.chosen ? { chosen: true, enabled: [...new Set(state.enabled ?? [])].sort() } : {}),
+    ...(state.by ? { by: state.by } : {}),
+    ...(state.intent ? { intent: state.intent } : {}),
+    ...(state.at ? { at: state.at } : {}),
   }, null, 2)}\n`);
 }
 
+/** Turn one local skill on or off (this is a choice: from now on only chosen skills load). */
 export async function setLocalSkillEnabled(root: string, id: string, enabled: boolean): Promise<void> {
-  const state = await readUserSkillState(root);
-  const current = new Set(state.disabled);
-  if (enabled) current.delete(id); else current.add(id);
-  await saveUserSkillState(root, { schemaVersion: USER_SKILL_STATE, disabled: [...current] });
+  await setLocalSkillsEnabled(root, [id], enabled);
 }
 
 export async function setLocalSkillsEnabled(root: string, ids: readonly string[], enabled: boolean): Promise<void> {
   const state = await readUserSkillState(root);
-  const current = new Set(state.disabled);
+  const on = new Set(state.enabled ?? []);
+  const off = new Set(state.disabled);
   for (const id of ids) {
-    if (enabled) current.delete(id); else current.add(id);
+    if (enabled) { on.add(id); off.delete(id); } else { on.delete(id); off.add(id); }
   }
-  await saveUserSkillState(root, { schemaVersion: USER_SKILL_STATE, disabled: [...current] });
+  await saveUserSkillState(root, { ...state, chosen: true, enabled: [...on], disabled: [...off], by: state.by ?? "user", at: new Date().toISOString() });
+}
+
+/** Replace the selection with exactly these local skills (by the researcher, or picked from their intent). */
+export async function chooseLocalSkills(root: string, names: readonly string[], by: "user" | "auto", intent?: string): Promise<void> {
+  await saveUserSkillState(root, {
+    schemaVersion: USER_SKILL_STATE, disabled: [], chosen: true, enabled: [...new Set(names)], by,
+    ...(intent?.trim() ? { intent: intent.trim() } : {}), at: new Date().toISOString(),
+  });
 }
 
 export interface SkippedLocalSkill {
@@ -328,6 +363,10 @@ export interface EnabledLocalSkillPaths {
   warnings: string[];
   loaded: LocalSkillInfo[];
   skipped: SkippedLocalSkill[];
+  /** Local skills found but not selected (one per name). */
+  notSelected: LocalSkillInfo[];
+  /** Whether the researcher has chosen their local skills. */
+  chosen: boolean;
 }
 
 /**
@@ -340,7 +379,6 @@ export async function enabledLocalSkillPaths(
   options: { excludedNames?: Iterable<string> } = {},
 ): Promise<EnabledLocalSkillPaths> {
   const state = await readUserSkillState(cwd);
-  const disabled = new Set(state.disabled);
   const excluded = new Set(
     [...(options.excludedNames ?? [])].map((name) => name.trim().toLocaleLowerCase()),
   );
@@ -349,6 +387,7 @@ export async function enabledLocalSkillPaths(
   const warnings: string[] = [];
   const loaded: LocalSkillInfo[] = [];
   const skipped: SkippedLocalSkill[] = [];
+  const notSelected: LocalSkillInfo[] = [];
   const seen = new Set<string>();
   for (const root of localSkillRoots(cwd)) {
     const exists = await lstat(root).then((stat) => stat.isDirectory()).catch(() => false);
@@ -363,8 +402,10 @@ export async function enabledLocalSkillPaths(
         skipped.push({ name: skill.name, path: skill.path, reason: excluded.has(nameKey) ? "core-name" : "duplicate" });
         continue;
       }
-      if (disabled.has(skill.id)) {
-        warnings.push(`User Skill '${skill.id}' is disabled and was not loaded.`);
+      if (!localSkillOn(state, skill.name)) {
+        // Not chosen: listed once per name for the /skill page, not loaded.
+        if (!notSelected.some((other) => other.name.toLocaleLowerCase() === nameKey)) notSelected.push(skill);
+        selectedNames.add(nameKey);
         continue;
       }
       const key = process.platform === "win32" ? skill.path.toLocaleLowerCase() : skill.path;
@@ -376,7 +417,7 @@ export async function enabledLocalSkillPaths(
       }
     }
   }
-  return { paths, warnings, loaded, skipped };
+  return { paths, warnings, loaded, skipped, notSelected, chosen: state.chosen === true };
 }
 
 export function userSkillId(name: string): string {
