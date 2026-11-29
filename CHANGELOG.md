@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.34.0-preview.2 - 2026-11-29（预览版，npm install -g psyclaw@preview）
+
+- Research mode: the researcher's intent first — ask openly, restate with their own words, confirm before any plan
+- The whole plan in one numbered message, in four blocks: key decisions, the other open ones, analyses the agent adds, conventions
+- The analyst can settle only conventions; sample, coding, primary outcome, model, covariates, missing data and decision rules go to the researcher
+- 做法对照 at delivery: what you asked for (checked against evidence in the files), what was added, what was changed, what you have not seen
+- Three modes: basic, research, analysis (estimand specification)
+- Preview build: install with npm install -g psyclaw@preview; psyclaw update on a normal install stays on latest
+- preview.1 was not published (CI branding check); this is the first published preview
+
 ## 0.34.0-preview.1 - 2026-11-29（预览版，npm install -g psyclaw@preview）
 
 - Research mode: the researcher's intent first — ask openly, restate with their own words, confirm before any plan
