@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.34.0-preview.1 - 2026-11-29（预览版，npm install -g psyclaw@preview）
+
+- Research mode: the researcher's intent first — ask openly, restate with their own words, confirm before any plan
+- The whole plan in one numbered message, in four blocks: key decisions, the other open ones, analyses the agent adds, conventions
+- The analyst can settle only conventions; sample, coding, primary outcome, model, covariates, missing data and decision rules go to the researcher
+- 做法对照 at delivery: what you asked for (checked against evidence in the files), what was added, what was changed, what you have not seen
+- Three modes: basic, research, analysis (estimand specification)
+- Preview build: install with npm install -g psyclaw@preview; psyclaw update on a normal install stays on latest
+
 ## 0.33.1 - 2026-11-11
 
 - Publish the prior interaction mode. The 0.33.0 tag failed the branding check because package governance apiVersion was still 0.31
