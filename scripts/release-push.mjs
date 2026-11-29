@@ -43,6 +43,15 @@ const nextVersion = preview
   : previewNumber === undefined ? `${major}.${minor}.${patch + 1}` : `${major}.${minor}.${patch}`;
 
 run("npm", ["version", nextVersion, "--no-git-tag-version", "--allow-same-version"]);
+// package.json.psyclaw apiVersion is the package's major.minor (check:branding enforces it): a preview of the
+// next minor (0.33.1 → 0.34.0-preview.1) moves it too. The 0.34.0-preview.1 tag failed CI on exactly this.
+const governancePath = "package.json.psyclaw";
+const governanceText = fs.readFileSync(governancePath, "utf8");
+const nextApi = nextVersion.split(".").slice(0, 2).join(".");
+if (JSON.parse(governanceText).apiVersion !== nextApi) {
+  // Change only that value, so the file keeps its layout.
+  fs.writeFileSync(governancePath, governanceText.replace(/("apiVersion"\s*:\s*")[^"]*(")/, `$1${nextApi}$2`));
+}
 const readmePath = "README.md";
 const readme = fs.readFileSync(readmePath, "utf8");
 // A preview leaves the README's install instructions on the release.
@@ -67,7 +76,7 @@ if (!changelog.startsWith("# Changelog\n\n")) fail("CHANGELOG.md 缺少标准标
 fs.writeFileSync(changelogPath, changelog.replace("# Changelog\n\n", `# Changelog\n\n${changelogEntry}`));
 
 run("git", ["add", "-u"]);
-run("git", ["add", "package.json", readmePath, changelogPath]);
+run("git", ["add", "package.json", governancePath, readmePath, changelogPath]);
 const tag = `v${nextVersion}`;
 const subject = process.env.RELEASE_MESSAGE || `release: psyclaw ${nextVersion}`;
 run("git", ["commit", "-m", subject]);
