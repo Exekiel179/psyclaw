@@ -51,8 +51,21 @@ describe("skill digest", () => {
     expect(block).toContain('"Version History", "Model Tiering"');
     expect(readSkillSection(file, "version history")).toContain(big);
     setSkillPathResolver((name) => (name === "demo" ? file : undefined));
-    expect(invokeSkill("demo", "do it", false)).toMatch(/^<skill name="demo"[\s\S]*<\/skill>\n\ndo it$/);
+    // A large skill goes into a message as its index: what it is for, one line per section.
+    const invoked = invokeSkill("demo", "do it", false);
+    expect(invoked).toMatch(/^<skill-index name="demo"[\s\S]*<\/skill-index>\n\ndo it$/);
+    expect(invoked).toContain("- Quick Start — Use it.");
+    expect(invoked).toContain('psyclaw_skill name=demo section="<heading>"');
+    expect(invoked).not.toContain(big);
     expect(invokeSkill("other", "do it", false)).toBe("/skill:other do it");
     setSkillPathResolver(undefined);
+  });
+
+  it("puts a small skill in whole and counts an index as loaded", async () => {
+    const { skillIndexFromText, skillLoaded } = await import("../../src/session/skill-invoke.js");
+    expect(skillIndexFromText("tiny", "---\nname: tiny\n---\n## A\nshort\n## B\nshort\n")).toBeUndefined();
+    const branch = [{ message: { role: "user", content: '<skill-index name="analysis-plan" location="x">…</skill-index>' } }];
+    expect(skillLoaded(branch as never, "analysis-plan")).toBe(true);
+    expect(skillLoaded(branch as never, "other")).toBe(false);
   });
 });

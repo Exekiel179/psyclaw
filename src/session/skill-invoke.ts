@@ -22,10 +22,13 @@ function textOf(content: unknown): string {
 /** Whether the skill body is already in this conversation (Pi wraps it in `<skill name="...">`). */
 export function skillLoaded(branch: readonly unknown[] | undefined, name: string): boolean {
   if (!branch) return false;
-  const marker = `<skill name="${name}"`;
+  // The whole skill (<skill …>) or its index (<skill-index …>) earlier in the conversation.
+  const markers = [`<skill name="${name}"`, `<skill-index name="${name}"`];
   return branch.some((entry) => {
     const message = (entry as BranchEntry)?.message;
-    return message?.role === "user" && textOf(message.content).includes(marker);
+    if (message?.role !== "user") return false;
+    const text = textOf(message.content);
+    return markers.some((marker) => text.includes(marker));
   });
 }
 
@@ -35,11 +38,12 @@ export function skillLoaded(branch: readonly unknown[] | undefined, name: string
  */
 export function invokeSkill(name: string, rest: string, loaded: boolean): string {
   const body = rest.trim();
-  if (loaded) return `[The ${name} skill is loaded earlier in this conversation; keep following it.]\n\n${body}`;
+  if (loaded) return `[The ${name} skill is loaded earlier in this conversation (whole or as its index; load a section with psyclaw_skill name=${name} section="<heading>" when you reach it); keep following it.]\n\n${body}`;
   const path = skillPathResolver?.(name);
   if (path) {
-    const digest = skillDigestBlock(name, path);
-    if (digest) return `${digest}\n\n${body}`;
+    // Large skills go in as an index; the model loads sections as the task reaches them.
+    const index = skillIndexBlock(name, path);
+    if (index) return `${index}\n\n${body}`;
   }
   return `/skill:${name} ${body}`;
 }
@@ -82,6 +86,53 @@ export function skillDigestBlock(name: string, path: string): string | undefined
   if (dropped.length === 0) return undefined;
   const note = `\n## Sections loaded on demand\nNot included here: ${dropped.map((h) => `"${h}"`).join(", ")}. When the task needs one, load it with psyclaw_skill name=${name} section="<heading>".`;
   return `<skill name="${name}" location="${path}">\nReferences are relative to ${dirname(path)}.\n\n${kept.map((section) => section.text).join("").trim()}\n${note}\n</skill>`;
+}
+
+/** A skill of this size or more is put into a message as an index; smaller ones go in whole. */
+export const SKILL_INDEX_MIN_CHARS = 3_000;
+
+function frontmatterDescription(text: string): string {
+  const m = /^---[\s\S]*?\n---/.exec(text);
+  const d = m ? /^description:\s*(.+)$/m.exec(m[0]) : null;
+  return d ? d[1]!.replace(/^["']|["']$/g, "").trim() : "";
+}
+
+/** The first sentence of a section, without markdown, for its index line. */
+function sectionGist(text: string): string {
+  const line = text.split("\n").slice(1).map((l) => l.trim()).find((l) => l && !l.startsWith("#") && !l.startsWith("|") && !/^[-:| ]+$/.test(l)) ?? "";
+  return firstSentence(line.replace(/^[-*>\d.)\s]+/, "").replace(/\*\*|`/g, ""), 160);
+}
+
+/**
+ * Progressive disclosure (11-29): a skill goes into a message as an index (what it is for, the text before
+ * its first section, one line per section), and the model loads a section with psyclaw_skill section=… when
+ * the task reaches it. Returns undefined for a small skill, which goes in whole.
+ */
+export function skillIndexFromText(name: string, text: string, location?: string): string | undefined {
+  if (text.length < SKILL_INDEX_MIN_CHARS) return undefined;
+  const description = frontmatterDescription(text);
+  const sections = skillSections(stripFrontmatter(text).trim());
+  const preamble = sections[0] && !sections[0].heading ? sections[0].text.trim() : "";
+  const listed = sections.filter((section) => section.heading);
+  if (listed.length < 2) return undefined;
+  return [
+    `<skill-index name="${name}"${location ? ` location="${location}"` : ""}>`,
+    ...(description ? [`What it is for: ${firstSentence(description, 300)}`] : []),
+    ...(preamble ? ["", preamble.length > 800 ? `${preamble.slice(0, 799)}…` : preamble] : []),
+    "",
+    "Sections (load the one the task needs now with psyclaw_skill name=" + name + ' section="<heading>"; follow it, then load the next when you get there):',
+    ...listed.map((section) => `- ${section.heading}${sectionGist(section.text) ? ` — ${sectionGist(section.text)}` : ""}`),
+    `</skill-index>`,
+  ].join("\n");
+}
+
+/** The index of a skill file on disk, or undefined when it is small or unreadable. */
+export function skillIndexBlock(name: string, path: string): string | undefined {
+  try {
+    return skillIndexFromText(name, readFileSync(path, "utf8"), path);
+  } catch {
+    return undefined;
+  }
 }
 
 /** One "## " section of a skill file, by heading (case-insensitive prefix match). */

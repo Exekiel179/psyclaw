@@ -5,6 +5,7 @@
  * child exits. Injection dedup is the session, not the file: a new process
  * injects again.
  */
+import { skillIndexFromText } from "../session/skill-invoke.js";
 import { readFile, stat } from "node:fs/promises";
 import { basename, relative, resolve } from "node:path";
 import { atomicWriteFile } from "../project/jsonl.js";
@@ -371,6 +372,13 @@ export async function composeMethodInjection(options: {
       blocks.push({ topic, skill: user.name, path: user.path, source: "user", body: `${note}\n\n${user.body}` });
     }
   }
+  // Progressive disclosure: a large method skill (most user skills) goes in as its index; small core
+  // method rules (under SKILL_INDEX_MIN_CHARS) stay whole.
+  const disclosed = blocks.map((block) => {
+    const index = skillIndexFromText(block.skill, block.body, block.path);
+    return index ? { ...block, body: index } : block;
+  });
+  blocks.splice(0, blocks.length, ...disclosed);
   const rendered = renderMethodBlocks(blocks);
   if (!rendered.text) return { text: "" };
   const rows: SkillResolutionInjected[] = [
