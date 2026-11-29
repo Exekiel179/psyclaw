@@ -123,8 +123,15 @@ describe("decision tools", () => {
     expect(await runScript("r2", "python3 analysis/scripts/explore_data.py")).toBeUndefined();
     expect(await runScript("r2b", "ls analysis")).toBeUndefined();
 
+    // The plan is built on the researcher's confirmed intent.
+    await handlers.get("input")!({ text: "我想比较两组的平均分", source: "interactive" }, ctx);
+    await tools.get("psyclaw_intent").execute("i1", { action: "restate", items: [{ field: "question", text: "Do the two groups differ?", quote: "我想比较两组的平均分" }] }, undefined, undefined, ctx);
+    await handlers.get("input")!({ text: "对", source: "interactive" }, ctx);
+    await tools.get("psyclaw_intent").execute("i2", { action: "confirm", quote: "对" }, undefined, undefined, ctx);
+
     const submitted = await tools.get("psyclaw_plan").execute("p1", {
-      action: "submit", primaryOutcome: "rt", primaryAnalysis: "Welch t test", missingDataPlan: "listwise", multiplicityPlan: "single test", exclusionCriteria: "none",
+      action: "submit", primaryOutcome: "rt", primaryAnalysis: "Welch t test",
+      missingDataPlan: "listwise", multiplicityPlan: "single test", exclusionCriteria: "none",
     }, undefined, undefined, ctx);
     expect(submitted.content[0].text).toContain("已提交");
     expect((await readActiveAnalysisPlan(root))?.status).toBe("awaiting-confirm");
@@ -145,8 +152,35 @@ describe("decision tools", () => {
       ui: { notify() {}, select: async () => undefined },
       sessionManager: { getBranch: () => [{ type: "custom", customType: "psyclaw-session-mode", data: { mode: "research" } }] },
     };
+    // The plan waits for the researcher's confirmed intent.
+    const early = await tools.get("psyclaw_plan").execute("p0", { action: "submit", primaryAnalysis: "Welch t test", decisions: [] }, undefined, undefined, ctx);
+    expect(early.isError).toBe(true);
+    expect(early.content[0].text).toContain("研究者还没确认研究意图");
+    await handlers.get("input")!({ text: "我想知道干预组的反应时是不是更快，主要看平均反应时，我原本打算用 t 检验。", source: "interactive" }, ctx);
+    const restated = await tools.get("psyclaw_intent").execute("i1", {
+      action: "restate", flow: "theory",
+      items: [
+        { field: "question", label: "RQ1", text: "Is reaction time faster in the intervention group?", quote: "干预组的反应时是不是更快" },
+        { field: "outcome", text: "mean reaction time", quote: "主要看平均反应时" },
+        { field: "approach", text: "t test", quote: "我原本打算用 t 检验" },
+        { field: "data", text: "one trial per participant" },
+      ],
+    }, undefined, undefined, ctx);
+    expect(restated.content[0].text).toContain("## 我理解的研究意图");
+    expect(restated.content[0].text).toContain("（你说：「主要看平均反应时」）");
+    expect(restated.content[0].text).toMatch(/这些是我推断的[\s\S]*one trial per participant/);
+    const badQuote = await tools.get("psyclaw_intent").execute("i0", { action: "restate", items: [{ field: "question", text: "x", quote: "从来没说过的一句很长的话" }] }, undefined, undefined, ctx);
+    expect(badQuote.isError).toBe(true);
+    const yes = await handlers.get("input")!({ text: "对，就是这样", source: "interactive" }, ctx);
+    expect(yes.action).toBe("transform");
+    expect(yes.text).toContain("psyclaw_intent action=confirm");
+    const confirmed = await tools.get("psyclaw_intent").execute("i2", { action: "confirm", quote: "对，就是这样" }, undefined, undefined, ctx);
+    expect(confirmed.content[0].text).toContain("已由研究者确认");
+    expect(existsSync(join(root, ".psyclaw", "intent.jsonl"))).toBe(true);
+
     const submitted = await tools.get("psyclaw_plan").execute("p1", {
       action: "submit", primaryOutcome: "rt", primaryAnalysis: "Welch t test",
+      agentAdditions: [{ analysis: "Median RT as a robustness check", reason: "RT is skewed" }],
       decisions: [
         { question: "Outliers", options: ["trim 2.5 SD", "keep all"], recommended: 1 },
         { question: "Covariates", options: ["none", "age"], recommended: 2 },
@@ -175,5 +209,41 @@ describe("decision tools", () => {
     const decisions = await readDecisions(root);
     expect(decisions.find((d) => d.id.endsWith(":D2"))).toMatchObject({ status: "settled", by: "researcher", choice: "none" });
     expect(decisions.find((d) => d.id.endsWith(":D1"))).toMatchObject({ status: "settled", choice: "trim 2.5 SD" });
+    expect(decisions.find((d) => d.id.endsWith(":A1"))).toMatchObject({ status: "settled", by: "researcher", choice: "by sex" });
+    expect(decisions.find((d) => d.id.endsWith(":X1"))).toMatchObject({ status: "settled", by: "added", choice: "Median RT as a robustness check" });
+
+    // While executing: a later addition and a change to what the researcher settled.
+    const added = await tools.get("psyclaw_decide").execute("x1", { action: "add", question: "Equivalence test", reason: "a null result needs it" }, undefined, undefined, ctx);
+    expect(added.content[0].text).toContain("我补的");
+    const changed = await tools.get("psyclaw_decide").execute("x2", { action: "change", id: `${plan!.id}:D1`, choice: "keep all", reason: "only 3 trials beyond 2.5 SD" }, undefined, undefined, ctx);
+    expect(changed.content[0].text).toContain("trim 2.5 SD → keep all");
+    const refusedChange = await tools.get("psyclaw_decide").execute("x3", { action: "change", id: `${plan!.id}:D3`, choice: "0.01", reason: "x" }, undefined, undefined, ctx);
+    expect(refusedChange.isError).toBe(true);
+
+    // 做法对照: one check per item the researcher asked for.
+    const incomplete = await tools.get("psyclaw_plan").execute("c1", { action: "compare", checks: [] }, undefined, undefined, ctx);
+    expect(incomplete.isError).toBe(true);
+    expect(incomplete.content[0].text).toContain("No check yet for");
+    const { mkdir, writeFile } = await import("node:fs/promises");
+    await mkdir(join(root, "analysis", "scripts"), { recursive: true });
+    await writeFile(join(root, "analysis", "scripts", "01_t.R"), "t.test()\n");
+    const missingFile = await tools.get("psyclaw_plan").execute("c2", { action: "compare", checks: [
+      { d: "D2", status: "done", where: "analysis/scripts/nope.R" }, { d: "A1", status: "done", where: "analysis/scripts/01_t.R" }, { d: "I1", status: "done", where: "analysis/scripts/01_t.R" },
+    ] }, undefined, undefined, ctx);
+    expect(missingFile.content[0].text).toContain("does not exist");
+    const compared = await tools.get("psyclaw_plan").execute("c3", { action: "compare", checks: [
+      { d: "D2", status: "done", where: "analysis/scripts/01_t.R" },
+      { d: "A1", status: "not-done", note: "sex was not recorded" },
+      { d: "I1", status: "done", where: "analysis/scripts/01_t.R" },
+    ] }, undefined, undefined, ctx);
+    const practice = compared.content[0].text;
+    expect(practice).toContain("## 做法对照");
+    expect(practice).toMatch(/### 你要的（3 项）[\s\S]*\| D2 \| Covariates：none \| 你定的 \| 照做 \| analysis\/scripts\/01_t.R \|/);
+    expect(practice).toMatch(/\| A1 \| 研究者要补的分析：by sex \| 你定的 \| 没做 \| sex was not recorded \|/);
+    expect(practice).toMatch(/\| I1 RQ1 \| 研究问题：Is reaction time faster/);
+    expect(practice).toMatch(/### 我补的（2 项）[\s\S]*Median RT as a robustness check[\s\S]*Equivalence test/);
+    expect(practice).toMatch(/### 我改的（1 项，请你确认）[\s\S]*\| D1 \| Outliers：trim 2.5 SD \| keep all \| only 3 trials beyond 2.5 SD \|/);
+    expect(practice).toMatch(/### 这些选择你没看过（按惯例定的，1 项）[\s\S]*\| D3 \| Alpha/);
+    expect(await readFile(join(root, "analysis", "practice_comparison.md"), "utf8")).toBe(practice.slice(practice.indexOf("## 做法对照")));
   });
 });

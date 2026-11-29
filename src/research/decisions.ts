@@ -10,7 +10,12 @@
  * - brief: the research brief or materials say so (quote them);
  * - researcher: the researcher's own words or the option they picked (quote them);
  * - analyst: the analyst settled it by a stated convention (give the reason);
- * - open: the researcher should decide and has not yet.
+ * - open: the researcher should decide and has not yet;
+ * - added: an analysis the analyst adds beyond the request (give the reason); shown to the researcher as
+ *   「我补的」, never mixed with what they asked for.
+ *
+ * A change of a decision the researcher or the brief settled is a deviation: it carries what it replaces
+ * (`deviatesFrom`) and stays listed as「我改的」until the researcher settles that decision again.
  *
  * `notes/decisions.md` is written from this record by code. Older stores
  * (`.psyclaw/choices.jsonl`) are read once and folded in, so nothing is lost.
@@ -26,7 +31,7 @@ export const DECISIONS_PATH = ".psyclaw/decisions.jsonl" as const;
 export const DECISIONS_MARKDOWN_PATH = "notes/decisions.md" as const;
 const LEGACY_CHOICES_PATH = ".psyclaw/choices.jsonl";
 
-export const DECISION_SOURCES = ["brief", "researcher", "analyst", "open"] as const;
+export const DECISION_SOURCES = ["brief", "researcher", "analyst", "open", "added"] as const;
 export type DecisionSource = (typeof DECISION_SOURCES)[number];
 
 export interface DecisionOption {
@@ -51,6 +56,18 @@ export interface DecisionEvent {
   via?: "terminal" | "panel" | "text" | "legacy";
   planId?: string;
   context?: string;
+  /** A change of a researcher or brief decision: what it replaces. */
+  deviatesFrom?: { choice: string; by: DecisionSource };
+}
+
+export interface Deviation {
+  from: string;
+  fromBy: DecisionSource;
+  to: string;
+  reason: string;
+  at: string;
+  /** The researcher settled the decision again after the change. */
+  confirmed: boolean;
 }
 
 export interface Decision {
@@ -69,6 +86,7 @@ export interface Decision {
   history: Array<{ at: string; by: DecisionSource; choice: string }>;
   planId?: string;
   context?: string;
+  deviation?: Deviation;
 }
 
 const clean = (value: string | undefined): string | undefined => {
@@ -129,9 +147,10 @@ export async function recordSettled(root: string, input: {
   options?: DecisionOption[];
   planId?: string;
   context?: string;
+  deviatesFrom?: { choice: string; by: DecisionSource };
 }): Promise<DecisionEvent> {
   if (!DECISION_SOURCES.includes(input.by) || input.by === "open") {
-    throw new Error(`by must be one of brief, researcher, analyst (got ${String(input.by)})`);
+    throw new Error(`by must be one of brief, researcher, analyst, added (got ${String(input.by)})`);
   }
   const choice = clean(input.choice);
   if (!choice) throw new Error("a settled decision needs the choice");
@@ -139,6 +158,7 @@ export async function recordSettled(root: string, input: {
     throw new Error(`by "${input.by}" needs a quote: the ${input.by === "brief" ? "words in the materials" : "researcher's words or the option they picked"}`);
   }
   if (input.by === "analyst" && !clean(input.reason)) throw new Error('by "analyst" needs a reason (the convention followed)');
+  if (input.by === "added" && !clean(input.reason)) throw new Error('by "added" needs a reason (why this analysis is added)');
   const existing = input.id ? (await readDecisions(root)).find((d) => d.id === input.id) : undefined;
   const question = clean(input.question) ?? existing?.question;
   if (!question) throw new Error(input.id ? `no decision with id ${input.id}; give the question` : "a decision needs a question");
@@ -157,10 +177,27 @@ export async function recordSettled(root: string, input: {
     ...(input.options?.length ? { options: input.options.map((o) => ({ ...o })) } : {}),
     ...(clean(input.planId) ? { planId: clean(input.planId)! } : {}),
     ...(clean(input.context) ? { context: clean(input.context)! } : {}),
+    ...(input.deviatesFrom ? { deviatesFrom: { ...input.deviatesFrom } } : {}),
   };
   await appendJsonl(await recordPath(root), event);
   await writeDecisionsMarkdown(root).catch(() => undefined);
   return event;
+}
+
+/**
+ * Change a decision the researcher or the brief settled (a deviation). Needs the reason; the decision
+ * then shows as「我改的」until the researcher settles it again. Tell the researcher in the next message.
+ */
+export async function recordDeviation(root: string, input: { id: string; choice: string; reason: string; planId?: string }): Promise<DecisionEvent> {
+  const existing = (await readDecisions(root)).find((d) => d.id === input.id);
+  if (!existing || existing.status !== "settled") throw new Error(`no settled decision with id ${input.id}`);
+  if (existing.by !== "researcher" && existing.by !== "brief") throw new Error(`${input.id} was settled by ${existing.by}, not by the researcher or the brief: record the new choice with by analyst instead`);
+  if (!clean(input.reason)) throw new Error("a deviation needs the reason");
+  return recordSettled(root, {
+    id: input.id, by: "analyst", choice: input.choice, reason: input.reason, context: "deviation",
+    deviatesFrom: { choice: existing.choice ?? "", by: existing.by },
+    ...(input.planId ? { planId: input.planId } : {}),
+  });
 }
 
 interface LegacyChoice {
@@ -243,6 +280,11 @@ export function foldDecisions(events: DecisionEvent[]): Decision[] {
       if (event.via) base.via = event.via;
       base.settledAt = event.at;
       base.history.push({ at: event.at, by: base.by, choice: base.choice });
+      if (event.deviatesFrom) {
+        base.deviation = { from: event.deviatesFrom.choice, fromBy: event.deviatesFrom.by, to: base.choice, reason: event.reason ?? "", at: event.at, confirmed: false };
+      } else if (base.deviation && base.by === "researcher") {
+        base.deviation = { ...base.deviation, to: base.choice, confirmed: true };
+      }
     }
     byId.set(event.id, base);
   }
@@ -262,6 +304,7 @@ const SOURCE_LABEL: Record<DecisionSource, string> = {
   researcher: "研究者",
   analyst: "分析者按惯例",
   open: "待研究者定",
+  added: "分析者补充",
 };
 
 const cell = (value: string | undefined): string => (value ?? "").replace(/\|/g, "\\|").replace(/\r?\n/g, " ").trim();

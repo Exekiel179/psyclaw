@@ -103,10 +103,10 @@ export function materialsText(cwd: string): string {
   return out.join("\n");
 }
 
-/** Research-question labels the materials use (RQ1, H2a, ...), in order of first appearance. */
+/** Research-question labels the materials use (RQ1, H2a, ...), in order of first appearance. H0 (a null hypothesis) is not a label. */
 export function researchQuestionLabels(text: string): string[] {
   const seen: string[] = [];
-  for (const m of text.matchAll(/\b(RQ\s?\d+[a-z]?|H\d+[a-z]?)\b/gi)) {
+  for (const m of text.matchAll(/\b(RQ\s?[1-9]\d*[a-z]?|H[1-9]\d*[a-z]?)\b/gi)) {
     const label = m[1]!.toUpperCase().replace(/\s+/g, "");
     if (!seen.includes(label)) seen.push(label);
   }
@@ -120,6 +120,15 @@ export function researchQuestionLabels(text: string): string[] {
 }
 
 // --- specification -------------------------------------------------------------------------
+
+/** A table shell given as text, a list or an object (rows / columns / cells) as one line of text. */
+export function shellText(shell: unknown): string {
+  if (shell === null || shell === undefined) return "";
+  if (typeof shell === "string") return shell.trim();
+  if (Array.isArray(shell)) return shell.map(shellText).filter(Boolean).join("; ");
+  if (typeof shell === "object") return Object.entries(shell as Record<string, unknown>).map(([k, v]) => `${k}: ${shellText(v)}`).filter((x) => !/:\s*$/.test(x)).join("; ");
+  return String(shell).trim();
+}
 
 const same = (a?: Attr, b?: Attr) => !!a && !!b && a.value === b.value && a.by === b.by && JSON.stringify(a.options ?? []) === JSON.stringify(b.options ?? []);
 
@@ -152,7 +161,7 @@ export function writeSpec(cwd: string, input: any, rqs: string[], materials: str
   for (const [id, e] of Object.entries<any>(input)) {
     if (!/^E\d+$/.test(id)) { problems.push(`Estimand id "${id}" must look like E1, E2, ...`); continue; }
     if (e === null) { if (next[id]?.result) problems.push(`${id} has a result; waive it with a reason instead of removing it.`); else delete next[id]; continue; }
-    if (!String(e?.rq ?? "").trim() || !String(e?.quantity ?? "").trim() || !String(e?.shell ?? "").trim()) { problems.push(`${id} needs rq, quantity (what is estimated, in research language) and shell (the table to be reported: rows, columns, what each cell holds).`); continue; }
+    if (!String(e?.rq ?? "").trim() || !String(e?.quantity ?? "").trim() || !shellText(e?.shell)) { problems.push(`${id} needs rq, quantity (what is estimated, in research language) and shell (the table to be reported: rows, columns, what each cell holds).`); continue; }
     const prev = old.estimands[id];
     const attrs = {} as Record<AttrName, Attr>;
     let bad = false;
@@ -166,7 +175,7 @@ export function writeSpec(cwd: string, input: any, rqs: string[], materials: str
     }
     if (bad) continue;
     const changed = !prev || ATTRS.some((n) => !same(prev.attrs[n], attrs[n]));
-    const est: Estimand = { ...(prev ?? {}), rq: String(e.rq).trim(), quantity: String(e.quantity).trim(), shell: String(e.shell).trim(), attrs, changed_at: changed ? now() : prev!.changed_at };
+    const est: Estimand = { ...(prev ?? {}), rq: String(e.rq).trim(), quantity: String(e.quantity).trim(), shell: shellText(e.shell), attrs, changed_at: changed ? now() : prev!.changed_at };
     if (prev?.confirmed_at && changed) {
       const byOthers = ATTRS.some((n) => !same(prev.attrs[n], attrs[n]) && attrs[n].by !== "researcher" && attrs[n].by !== "brief");
       if (byOthers) { delete est.confirmed_at; notes.push(`${id} changed after the researcher confirmed it: confirm it again.`); }

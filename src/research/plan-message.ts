@@ -8,6 +8,8 @@
  * same every time; the model posts it and waits. Cards are only for what the reply leaves unclear.
  */
 
+export type PointImpact = "key" | "intent" | "convention";
+
 export interface PlanPoint {
   rq?: string;
   question: string;
@@ -18,6 +20,13 @@ export interface PlanPoint {
   by?: "open" | "brief" | "analyst";
   quote?: string;
   reason?: string;
+  /**
+   * key: the choice changes the answer to a research question or the conclusion; intent: it depends on
+   * what the researcher wants; convention: the field settles it. Default: open → intent, else convention.
+   */
+  impact?: PointImpact;
+  /** key points: one line on what changes depending on the choice. */
+  why?: string;
 }
 
 export interface NumberedPoint extends PlanPoint {
@@ -25,31 +34,77 @@ export interface NumberedPoint extends PlanPoint {
   /** Decision-record id: <planId>:D<n>. */
   id: string;
   open: boolean;
+  impact: PointImpact;
+  /** Submitted as settled by the analyst, but it is a research-intent decision: put to the researcher. */
+  promoted?: boolean;
 }
 
 export const pointId = (planId: string, n: number): string => `${planId}:D${n}`;
 export const isPlanPointId = (id: string): boolean => /:D\d+$/.test(id);
 export const pointLabel = (id: string): string => id.replace(/^.*:(D\d+)$/, "$1");
 
+/** Key decisions shown in full at once: working memory holds about four chunks (Cowan, 2001). */
+export const MAX_KEY = 4;
+/** Options per open decision: decision time grows with the number of options (Hick–Hyman). */
+export const MAX_OPTIONS = 3;
+
 /**
- * Numbers the points. A point is open unless it is settled by the brief (with a quote) or by the
- * analyst (with a reason); an open point needs at least two options. Returns the problems found
- * instead when a point cannot be put to the researcher.
+ * Decisions settled by the researcher's intent, not by convention (the 11-28 list: sample rules, coding
+ * and scoring, missing data, model specification, inference and decision rules, plus the primary outcome).
+ * Alpha and sidedness are not in it: they are declarations settled as a stated convention (11-09).
+ * The 11-29 run on paper 72 settled 13 of 17 points "by analyst", among them which outcome is primary,
+ * the sign coding and the verdict rules. Only ever promotes a point to the researcher.
  */
-export function numberPoints(planId: string, points: PlanPoint[]): { points: NumberedPoint[]; problems: string[] } {
+export const INTENT_PATTERN = /\b(primary|exclu|inclu|sample|respondents?|participants? (?:enter|included)|cod(?:e|es|ing)\b|scor(?:e|es|ing)|sign\b|direction|revers|covariat|control(?:s|ling)? for|adjust|model|estimator|missing|imput|threshold|verdict|counts? as support|multiplicity|subgroup|moderat|reference (?:group|category|level)|operationali[sz])|主要结果|主结果|排除|纳入|样本|计分|编码|方向|反向|协变量|控制|调整|模型|缺失|插补|阈值|判定|多重比较|亚组|调节|参照|操作化/i;
+
+const TIER: Record<PointImpact, number> = { key: 0, intent: 1, convention: 2 };
+
+/**
+ * Numbers the points. A point is open unless the brief settles it (with a quote) or it is a convention the
+ * analyst settles (with a reason). The analyst cannot settle a research-intent decision: one marked key or
+ * intent, one that matches INTENT_PATTERN, or one in `promote` (the decision model's judgement, by index)
+ * is put to the researcher with the analyst's choice as the recommendation. Open points need 2–3 options;
+ * key points need `why`. Points are numbered key first, then the other open ones, then the settled ones.
+ */
+export function numberPoints(planId: string, points: PlanPoint[], promote: ReadonlySet<number> = new Set()): { points: NumberedPoint[]; problems: string[]; promoted: string[] } {
   const problems: string[] = [];
-  const out: NumberedPoint[] = [];
+  const staged: Array<Omit<NumberedPoint, "n" | "id">> = [];
   points.forEach((p, i) => {
-    const n = i + 1;
+    const at = `point ${i + 1}`;
     const question = String(p.question ?? "").trim();
-    if (!question) { problems.push(`D${n}: no question.`); return; }
-    const options = (p.options ?? []).map((o) => String(o).trim()).filter(Boolean);
-    const settled = (p.by === "brief" && !!p.quote?.trim()) || (p.by === "analyst" && !!p.reason?.trim());
-    if (!settled && options.length < 2) problems.push(`D${n} (${question}): an open point needs at least two options, or by brief with the quote / by analyst with the reason.`);
-    const recommended = Number.isInteger(p.recommended) && p.recommended! >= 1 && p.recommended! <= options.length ? p.recommended! : 1;
-    out.push({ ...p, question, options, recommended, n, id: pointId(planId, n), open: !settled });
+    if (!question) { problems.push(`${at}: no question.`); return; }
+    let options = (p.options ?? []).map((o) => String(o).trim()).filter(Boolean);
+    let recommended = Number.isInteger(p.recommended) && p.recommended! >= 1 && p.recommended! <= options.length ? p.recommended! : 1;
+    const brief = p.by === "brief" && !!p.quote?.trim();
+    const analyst = p.by === "analyst" && !!p.reason?.trim();
+    const impact0: PointImpact = p.impact === "key" || p.impact === "intent" || p.impact === "convention" ? p.impact : (brief || analyst ? "convention" : "intent");
+    const promoted = analyst && (impact0 !== "convention" || INTENT_PATTERN.test(question) || promote.has(i));
+    const open = !brief && !(analyst && !promoted);
+    const impact: PointImpact = open ? (impact0 === "key" ? "key" : "intent") : "convention";
+    if (open && options.length < 2) {
+      problems.push(promoted
+        ? `${at} (${question}): this depends on the researcher's intent, so the analyst cannot settle it; give 2-${MAX_OPTIONS} options with your choice as the recommendation.`
+        : `${at} (${question}): an open point needs 2-${MAX_OPTIONS} options, or by brief with the quote / by analyst with the reason for a convention.`);
+    }
+    if (open && options.length > MAX_OPTIONS) {
+      if (promoted) {
+        // Keep the recommended option and the first others.
+        const keep = [options[recommended - 1]!, ...options.filter((_o, k) => k !== recommended - 1)].slice(0, MAX_OPTIONS);
+        options = keep; recommended = 1;
+      } else problems.push(`${at} (${question}): at most ${MAX_OPTIONS} options; keep the ones used in the field (the researcher can still write their own).`);
+    }
+    if (impact === "key" && !p.why?.trim()) problems.push(`${at} (${question}): a key point needs why: one line on what changes in the result depending on the choice.`);
+    staged.push({ ...p, question, options, recommended, open, impact, ...(p.why?.trim() ? { why: p.why.trim() } : {}), ...(promoted ? { promoted: true } : {}) });
   });
-  return { points: out, problems };
+  const ordered = staged.map((x, i) => ({ x, i })).sort((a, b) => TIER[a.x.impact] - TIER[b.x.impact] || a.i - b.i).map(({ x }) => x);
+  const out: NumberedPoint[] = ordered.map((x, k) => ({ ...x, n: k + 1, id: pointId(planId, k + 1) }));
+  return { points: out, problems, promoted: out.filter((x) => x.promoted).map((x) => `D${x.n}`) };
+}
+
+/** The first sentence or line of a long text, at most `max` characters (the goal row, not the whole brief). */
+export function oneLine(text: string, max = 100): string {
+  const first = text.trim().split(/\r?\n|(?<=[。！？])|(?<=[.!?])\s/)[0]!.replace(/^#+\s*/, "").trim();
+  return first.length > max ? `${first.slice(0, max - 1)}…` : first;
 }
 
 export interface PlanSummary {
@@ -63,35 +118,63 @@ export interface PlanSummary {
   exclusionCriteria?: string;
 }
 
-/** The message for the researcher: the plan, every open point numbered with options, the settled ones, and how to reply. */
-export function renderPlanMessage(plan: PlanSummary, points: NumberedPoint[]): string {
+export interface AgentAddition {
+  analysis: string;
+  reason: string;
+}
+
+/**
+ * The message for the researcher, in four blocks by what they need to do (design 11-29, A3–A4):
+ * 1. key decisions (at most MAX_KEY, in full, each with what changes);
+ * 2. the other open decisions, one line each with the recommendation;
+ * 3. analyses the analyst adds beyond the request, with the reason;
+ * 4. what the materials or conventions settle, one line each, open to change.
+ */
+export function renderPlanMessage(plan: PlanSummary, points: NumberedPoint[], additions: AgentAddition[] = []): string {
   const open = points.filter((p) => p.open);
+  const key = open.filter((p) => p.impact === "key").slice(0, MAX_KEY);
+  const rest = open.filter((p) => !key.includes(p));
   const settled = points.filter((p) => !p.open);
-  const lines: string[] = [`## 分析方案（${open.length} 项待你定，回复一次即可）`, ""];
+  const lines: string[] = [`## 分析方案（${open.length} 项待你定${key.length ? `，其中 ${key.length} 项关键` : ""}；回复一次即可）`, ""];
   const row = (label: string, value?: string) => { if (value?.trim()) lines.push(`- ${label}：${value.trim()}`); };
-  row("目标", plan.goal);
+  row("目标", plan.goal ? oneLine(plan.goal) : undefined);
   row("主要结果", plan.primaryOutcome);
   row("主分析", plan.primaryAnalysis);
   if (plan.proposedMethods?.length) row("其他分析", plan.proposedMethods.join("；"));
-  if (plan.exploratoryAnalyses?.length) row("探索性分析", plan.exploratoryAnalyses.join("；"));
+  // "待澄清后声明" is the new plan's placeholder, not an analysis.
+  const exploratory = (plan.exploratoryAnalyses ?? []).filter((x) => x.trim() && x.trim() !== "待澄清后声明");
+  if (exploratory.length) row("探索性分析", exploratory.join("；"));
   row("排除标准", plan.exclusionCriteria);
   row("缺失值", plan.missingDataPlan);
   row("多重比较", plan.multiplicityPlan);
-  if (open.length) {
-    lines.push("", "### 待你定的决定");
-    let rq: string | undefined;
-    for (const p of open) {
-      if (p.rq && p.rq !== rq) { rq = p.rq; lines.push("", `**${rq}**`); }
-      lines.push(`- **D${p.n}** ${p.question}`);
-      p.options!.forEach((o, i) => lines.push(`  ${i + 1}) ${o}${i + 1 === p.recommended ? "（推荐）" : ""}`));
+  const tag = (p: NumberedPoint) => (p.rq ? `（${p.rq}）` : "");
+  let block = 0;
+  const heading = (text: string) => { block += 1; lines.push("", `### ${"一二三四"[block - 1]}、${text}`); };
+  if (key.length) {
+    heading("关键决定（会改变结论，请逐项看）");
+    for (const p of key) {
+      lines.push("", `**D${p.n}**${tag(p)} ${p.question}`);
+      if (p.why) lines.push(`选哪个会改变：${p.why}`);
+      p.options!.forEach((o, i) => lines.push(`${i + 1}) ${o}${i + 1 === p.recommended ? "（推荐）" : ""}`));
     }
   }
+  if (rest.length) {
+    heading(key.length ? "其余待你定的（不写就按推荐）" : "待你定的（不写就按推荐）");
+    for (const p of rest) {
+      const others = p.options!.map((o, i) => ({ o, i })).filter(({ i }) => i + 1 !== p.recommended).map(({ o, i }) => `${i + 1}) ${o}`);
+      lines.push(`- **D${p.n}**${tag(p)} ${p.question}：推荐 ${p.recommended}) ${p.options![p.recommended! - 1]}${others.length ? `；也可以 ${others.join("；")}` : ""}`);
+    }
+  }
+  if (additions.length) {
+    heading("我打算补的分析（不需要的说一声）");
+    for (const a of additions) lines.push(`- ${a.analysis}：${a.reason}`);
+  }
   if (settled.length) {
-    lines.push("", "### 已按材料或惯例定下（不同意可以改）");
+    heading("按材料或惯例定下的（不同意可以改）");
     for (const p of settled) {
       const basis = p.by === "brief" ? `材料：「${p.quote!.trim()}」` : `惯例：${p.reason!.trim()}`;
       const choice = p.options?.[p.recommended! - 1];
-      lines.push(`- **D${p.n}** ${p.question}${choice ? `：${choice}` : ""}（${basis}）`);
+      lines.push(`- **D${p.n}**${tag(p)} ${p.question}${choice ? `：${choice}` : ""}（${basis}）`);
     }
   }
   lines.push(

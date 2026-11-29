@@ -37,7 +37,7 @@ describe("session modes", () => {
 
   it("research mode carries both workflows; basic mode keeps skills and MCP without gates", () => {
     const research = sessionModePrompt("research");
-    expect(research).toContain("Pipeline: clarify");
+    expect(research).toContain("Pipeline: intent (open questions → restated intent confirmed)");
     expect(research).toContain("psyclaw_ars_multi_agent");
     expect(research).toContain("a skill is reference material");
     expect(research).not.toContain("我已审阅并批准本方案");

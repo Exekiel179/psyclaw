@@ -54,7 +54,9 @@ import {
 import { panelHub } from "../../panel/hub.js";
 import { formatMcpListing, unwrapMcpResult } from "../../integrations/mcp-format.js";
 import { branchOf, findSkills, firstSentence, invokeSkill, readSkillSection, registrySkillListing, setSkillPathResolver, skillLoaded, type RegisteredSkill } from "../../session/skill-invoke.js";
-import { formatDecisionsBrief, openDecisions, readDecisions, recordAsked, recordSettled } from "../../research/decisions.js";
+import { formatDecisionsBrief, openDecisions, readDecisions, recordAsked, recordDeviation, recordSettled } from "../../research/decisions.js";
+import { askedRows, checkProblems, PRACTICE_PATH, renderPractice, type PracticeCheck } from "../../research/practice.js";
+import { confirmIntent, INTENT_FIELDS, intentBrief, readIntent, recordSaid, renderIntent, restateIntent } from "../../research/intent.js";
 import { isPlanPointId, numberPoints, pointLabel, renderPlanMessage, settleFromReply, type PlanPoint } from "../../research/plan-message.js";
 import type { WakeOptionsAnswer } from "../../panel/hub.js";
 import {
@@ -104,7 +106,7 @@ import {
   writeAnalysisPlan,
 } from "../../analysis/plan.js";
 import { bundledCoreSkillsDir, METHOD_TOPICS, mentionsLoadedSkill, methodTopicsIn, type MethodTopic } from "../../analysis/method-rules.js";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { validateAnalysisPlan } from "../../analysis/hooks.js";
 import {
@@ -1474,6 +1476,8 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   const estimandReport = (cwd: string) => (existsSync(join(cwd, "results", "report.md")) ? "results/report.md" : "analysis/report.md");
   let estimandNudges = 0;
   let planSubmitTries = 0;
+  let intentGateTries = 0;
+  let practiceNudges = 0;
   let estimandWorkStarted = false;
   // Skills seen in the last system prompt; psyclaw_skill finds and loads from it.
   let skillRegistry: RegisteredSkill[] = [];
@@ -1531,7 +1535,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   // Tools each mode leaves out. basic: only Pi's tools, skills, MCP and the choice box. research: the
   // research workflow, no estimand tool. analysis (estimand): data tools and psyclaw_spec, no research
   // workflow tools. Other active tools, such as ones added on the command line, are kept.
-  const MANAGED_TOOLS = ["psyclaw_workbench", "psyclaw_data_profile", "psyclaw_read_results", "psyclaw_recall_output", "psyclaw_plan", "psyclaw_cite", "psyclaw_ars_multi_agent", "psyclaw_ensure_pdf_engine", "psyclaw_spec"];
+  const MANAGED_TOOLS = ["psyclaw_workbench", "psyclaw_data_profile", "psyclaw_read_results", "psyclaw_recall_output", "psyclaw_plan", "psyclaw_cite", "psyclaw_ars_multi_agent", "psyclaw_ensure_pdf_engine", "psyclaw_spec", "psyclaw_intent"];
   const MODE_TOOLS: Record<PsyClawSessionMode, string[]> = {
     basic: [],
     research: MANAGED_TOOLS.filter((name) => name !== "psyclaw_spec"),
@@ -1635,6 +1639,22 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         }
       }
     } catch { /* the gate never blocks the turn's bookkeeping */ }
+    // Research mode: a report without 做法对照 (or with one older than the decision record) gets a nudge, twice at most.
+    try {
+      if (restoreSessionMode(ctx?.sessionManager) === "research" && ctx?.cwd && practiceNudges < 2) {
+        const plan = await readActiveAnalysisPlan(ctx.cwd).catch(() => null);
+        const report = ["results/report.md", "analysis/report.md", "analysis/HANDOFF.md"].find((f) => existsSync(join(ctx.cwd, f)));
+        if (plan && (plan.status === "running" || plan.status === "completed") && report) {
+          const practice = join(ctx.cwd, PRACTICE_PATH);
+          const record = join(ctx.cwd, ".psyclaw", "decisions.jsonl");
+          const stale = existsSync(practice) && existsSync(record) && statSync(record).mtimeMs > statSync(practice).mtimeMs + 1000;
+          if (!existsSync(practice) || stale) {
+            practiceNudges += 1;
+            pi.sendUserMessage(`[psyclaw] ${stale ? "做法对照 is older than the decision record" : `${report} has no 做法对照 yet`}: call psyclaw_plan action=compare with one check per item the researcher asked for, and put the section it returns at the top of ${report}.`, { deliverAs: "followUp" });
+          }
+        }
+      }
+    } catch { /* never blocks */ }
     const fallback = ctxProviderModel(ctx);
     finishAgentSpan(llmTurnSpan, piTurnSpanAttributes(fallback));
     llmTurnSpan = undefined;
@@ -1769,6 +1789,11 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
 
     const mode = arsModeEditor?.getMode() ?? restoreSessionMode(ctx.sessionManager);
     const trimmed = event.text.trim();
+    // Research mode: every message of the researcher goes into the intent record word for word (intent.ts),
+    // before any routing, so the plan is checked against their words and a later session can read them back.
+    if (mode === "research" && !trimmed.startsWith("/") && existsSync(join(ctx.cwd, ".psyclaw"))) {
+      await recordSaid(ctx.cwd, event.text).catch(() => false);
+    }
     // Research mode: a user-installed skill opened with /skill:<name> is reference material (skill-reference.ts).
     const named = mode === "research" ? skillCommandName(trimmed) : undefined;
     if (named) {
@@ -1803,6 +1828,20 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         const answers = await decider.ask("plan-approval", { reply: trimmed }, { meaning: APPROVAL_QUESTION });
         const meaning = DecisionModel.confident(answers?.meaning);
         if (meaning) approves = meaning === "approve";
+      }
+    }
+    // A reply while the restated intent waits for the researcher: confirm it or restate again.
+    if (mode === "research" && !trimmed.startsWith("/") && existsSync(join(ctx.cwd, ".psyclaw"))) {
+      const intent = await readIntent(ctx.cwd).catch(() => undefined);
+      if (intent?.current && !intent.current.confirmed) {
+        return {
+          action: "transform",
+          text: [
+            event.text,
+            "",
+            `[psyclaw] This is the researcher's reply to the restated intent (v${intent.current.version}). If it confirms it, call psyclaw_intent action=confirm with quote = the reply unchanged (and corrections = their corrections, if any, in their words). If it corrects or adds something substantial, restate again with psyclaw_intent action=restate, post the new message and wait. Do not submit the plan before the intent is confirmed.`,
+          ].join("\n"),
+        };
       }
     }
     // The researcher's reply to the numbered plan message settles every point at once (plan-message.ts).
@@ -3452,11 +3491,54 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   });
 
   pi.registerTool({
+    name: "psyclaw_intent",
+    label: "研究意图",
+    description: "The researcher's intent, kept in the project (.psyclaw/intent.jsonl). Research mode, before the plan: first ask the researcher openly (no options) what they want to find out, what outcome matters most and how they planned to analyse it. Then action=restate with items (field question|outcome|approach|hypothesis|data|scope, optional label such as RQ1, text, and quote = their words or the materials' words unchanged; leave quote out for what you infer) and flow (theory: hypotheses first, then data; data: explore first, then literature). Code returns one message: post it as your whole reply and wait. When they reply, action=confirm with quote = the reply unchanged; if they correct something substantial, restate again. action=status shows the record. psyclaw_plan action=submit waits until the intent is confirmed.",
+    parameters: Type.Object({
+      action: Type.Union([Type.Literal("restate"), Type.Literal("confirm"), Type.Literal("status")]),
+      items: Type.Optional(Type.Array(Type.Object({
+        field: Type.String({ description: INTENT_FIELDS.join(" | ") }),
+        label: Type.Optional(Type.String({ description: "Research-question label, e.g. RQ1 or H2" })),
+        text: Type.String({ description: "The point, in research language" }),
+        quote: Type.Optional(Type.String({ description: "The researcher's or the materials' words, unchanged; leave out for your inference" })),
+      }))),
+      flow: Type.Optional(Type.Union([Type.Literal("theory"), Type.Literal("data")])),
+      quote: Type.Optional(Type.String({ description: "confirm: the researcher's reply, unchanged" })),
+      corrections: Type.Optional(Type.String({ description: "confirm: their corrections, in their words" })),
+    }),
+    executionMode: "sequential",
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      try {
+        if (params.action === "status") {
+          const state = await readIntent(ctx.cwd);
+          return { content: [{ type: "text", text: intentBrief(state) || "还没有复述过研究意图。" }], details: { version: state.current?.version ?? 0, confirmed: !!state.current?.confirmed } };
+        }
+        if (params.action === "confirm") {
+          const { version } = await confirmIntent(ctx.cwd, params.quote ?? "", params.corrections);
+          return { content: [{ type: "text", text: `研究意图 v${version} 已由研究者确认。${params.corrections?.trim() ? "Take their corrections into the plan. " : ""}Now build the plan against it: psyclaw_plan action=submit.` }], details: { version } };
+        }
+        const state = await readIntent(ctx.cwd);
+        const said = [state.said.map((x) => x.text).join("\n"), userTexts(ctx)].join("\n");
+        const result = await restateIntent(ctx.cwd, { items: (params.items ?? []) as never, ...(params.flow ? { flow: params.flow } : {}), materials: materialsText(ctx.cwd), said });
+        if (result.problems.length) {
+          return { content: [{ type: "text", text: ["研究意图还没记下：", ...result.problems.map((p) => `- ${p}`), "Fix these and restate again."].join("\n") }], details: { status: "refused" }, isError: true };
+        }
+        return {
+          content: [{ type: "text", text: [`研究意图 v${result.version} 已记下。Post the message below to the researcher as your whole reply, unchanged, then stop and wait.`, "", renderIntent(result.items, params.flow)].join("\n") }],
+          details: { version: result.version },
+        };
+      } catch (error) {
+        return { content: [{ type: "text", text: `研究意图记录失败：${error instanceof Error ? error.message : String(error)}` }], details: { status: "failed" }, isError: true };
+      }
+    },
+  });
+
+  pi.registerTool({
     name: "psyclaw_plan",
     label: "分析方案",
     description: "The analysis plan for this project (research mode). action=submit records the proposal (primary outcome, primary analysis, methods, missing data, multiplicity, exclusions) with every decision point in `decisions`; code numbers them D1…Dn and returns one message for the researcher, which you post as your whole reply, then stop. action=answers records the researcher's one reply to that message (all points in one call) and approves the plan when they approved and nothing is left open. action=status shows the plan, its open decisions and what is missing. Running project scripts (other than explore/eda/profile/check ones) waits until the plan is approved.",
     parameters: Type.Object({
-      action: Type.Union([Type.Literal("submit"), Type.Literal("answers"), Type.Literal("status")]),
+      action: Type.Union([Type.Literal("submit"), Type.Literal("answers"), Type.Literal("status"), Type.Literal("compare")]),
       goal: Type.Optional(Type.String({ description: "Research goal; used when no plan exists yet" })),
       decisions: Type.Optional(Type.Array(Type.Object({
         rq: Type.Optional(Type.String({ description: "Research-question label, e.g. RQ2" })),
@@ -3466,6 +3548,8 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         by: Type.Optional(Type.Union([Type.Literal("open"), Type.Literal("brief"), Type.Literal("analyst")], { description: "open (default): the researcher decides; brief: the materials settle it (quote); analyst: a convention settles it (reason)" })),
         quote: Type.Optional(Type.String()),
         reason: Type.Optional(Type.String()),
+        impact: Type.Optional(Type.Union([Type.Literal("key"), Type.Literal("intent"), Type.Literal("convention")], { description: "key: the choice changes the answer to a research question or the conclusion (at most 4 shown in full); intent: depends on what the researcher wants; convention: the field settles it" })),
+        why: Type.Optional(Type.String({ description: "key points: one line on what changes in the result depending on the choice" })),
       }), { description: "submit: every decision point of the plan, per research question (sample and exclusions, outcome coding, contrast, summary measure, model, covariates and reference groups, missing data, intervals and multiplicity, what to report)" })),
       answers: Type.Optional(Type.Array(Type.Object({
         d: Type.String({ description: "The point, e.g. D3" }),
@@ -3476,6 +3560,14 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       approved: Type.Optional(Type.Boolean({ description: "answers: true when the reply approves the plan" })),
       quote: Type.Optional(Type.String({ description: "answers: the researcher's reply, unchanged" })),
       additions: Type.Optional(Type.Array(Type.String(), { description: "answers: analyses the researcher says the plan missed; they are added to the plan" })),
+      agentAdditions: Type.Optional(Type.Array(Type.Object({ analysis: Type.String(), reason: Type.String() }), { description: "submit: analyses you add beyond what the brief and the researcher asked for, each with the reason; shown to the researcher as 我打算补的分析" })),
+      checks: Type.Optional(Type.Array(Type.Object({
+        d: Type.String({ description: "The label of what the researcher asked for (D3, A1, I1 …)" }),
+        status: Type.Union([Type.Literal("done"), Type.Literal("changed"), Type.Literal("not-done")]),
+        where: Type.Optional(Type.String({ description: "done: the script(s) or table(s) that show it, comma-separated, relative paths" })),
+        to: Type.Optional(Type.String({ description: "changed: what was done instead" })),
+        note: Type.Optional(Type.String({ description: "changed / not-done: why" })),
+      }), { description: "compare: one check per item the researcher asked for" })),
       primaryOutcome: Type.Optional(Type.String()),
       primaryAnalysis: Type.Optional(Type.String()),
       proposedMethods: Type.Optional(Type.Array(Type.String())),
@@ -3494,6 +3586,31 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           const findings = validateAnalysisPlan(plan).findings.map((f) => `- ${f.severity}: ${f.message}`);
           return { content: [{ type: "text", text: [formatAnalysisPlanStatus(plan, open.length), ...(findings.length ? ["缺口：", ...findings] : [])].join("\n") }], details: { planId: plan.id, status: plan.status } };
         }
+        if (params.action === "compare") {
+          // 做法对照 (practice.ts): what the researcher asked for against what was done, from the records.
+          const intent = await readIntent(ctx.cwd).catch(() => undefined);
+          const planDecisions = async () => (await readDecisions(ctx.cwd)).filter((d) => !plan || !d.planId || d.planId === plan.id);
+          let decisions = await planDecisions();
+          const checks = (params.checks ?? []) as PracticeCheck[];
+          const rows = askedRows(decisions, intent);
+          const problems = checkProblems(ctx.cwd, rows, checks);
+          if (problems.length) {
+            return { content: [{ type: "text", text: [
+              "做法对照还没生成：", ...problems.map((p) => `- ${p}`), "",
+              "Items the researcher asked for:", ...rows.map((r) => `- ${r.label}: ${r.asked}`),
+              "Give one check per item and call compare again.",
+            ].join("\n") }], details: { status: "refused" }, isError: true };
+          }
+          for (const c of checks) {
+            const row = rows.find((r) => r.key === c.d || r.label.split(" ")[0] === c.d.trim().toUpperCase() || r.key.endsWith(`:${c.d.trim().toUpperCase()}`));
+            if (c.status === "changed" && row?.decisionId) await recordDeviation(ctx.cwd, { id: row.decisionId, choice: c.to!, reason: c.note!, ...(plan ? { planId: plan.id } : {}) });
+          }
+          decisions = await planDecisions();
+          const markdown = renderPractice(decisions, askedRows(decisions, intent), checks);
+          mkdirSync(join(ctx.cwd, "analysis"), { recursive: true });
+          writeFileSync(join(ctx.cwd, PRACTICE_PATH), markdown);
+          return { content: [{ type: "text", text: [`已写入 ${PRACTICE_PATH}。Put this section at the top of the report, unchanged, and tell the researcher about every item under 我改的.`, "", markdown].join("\n") }], details: { path: PRACTICE_PATH } };
+        }
         if (params.action === "answers") {
           if (!plan || !["awaiting-confirm", "ready", "reviewing"].includes(plan.status)) {
             return { content: [{ type: "text", text: `没有等研究者回复的方案（状态：${plan?.status ?? "无"}）。` }], details: { status: plan?.status ?? "none" }, isError: true };
@@ -3508,6 +3625,11 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           const additions = (params.additions ?? []).map((a) => a.trim()).filter(Boolean);
           if (additions.length) {
             plan = await writeAnalysisPlan(ctx.cwd, advanceAnalysisPlan(plan, { type: "draft", exploratoryAnalyses: [...(plan.exploratoryAnalyses ?? []), ...additions] }));
+            // The researcher's own additions are decisions they made: they go into 做法对照 as 你要的.
+            const prior = (await readDecisions(ctx.cwd)).filter((d) => new RegExp(`^${plan!.id}:A\\d+$`).test(d.id)).length;
+            for (const [k, a] of additions.entries()) {
+              await recordSettled(ctx.cwd, { id: `${plan.id}:A${prior + k + 1}`, question: "研究者要补的分析", by: "researcher", choice: a, quote, via: "text", planId: plan.id });
+            }
           }
           const stillOpen = await openDecisions(ctx.cwd, plan.id);
           const lines = [
@@ -3536,10 +3658,36 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         if (plan.status === "running") {
           return { content: [{ type: "text", text: `方案 ${plan.id} 已批准并在执行。要改方案，先把改动告诉研究者；改了的决定用 psyclaw_decide 记录（同一个 id）。` }], details: { planId: plan.id, status: plan.status }, isError: true };
         }
+        // The plan is built on the researcher's confirmed intent (intent.ts). Interactive sessions only;
+        // after two refusals it goes through, with the gap stated.
+        if (ctx.hasUI && restoreSessionMode(ctx.sessionManager) === "research") {
+          const intent = await readIntent(ctx.cwd).catch(() => undefined);
+          if (!intent?.current?.confirmed) {
+            intentGateTries += 1;
+            if (intentGateTries <= 2) {
+              return { content: [{ type: "text", text: [
+                "方案还没提交：研究者还没确认研究意图。",
+                intent?.current
+                  ? `Restated intent v${intent.current.version} is waiting for the researcher's reply: wait for it, then psyclaw_intent action=confirm.`
+                  : "First ask the researcher openly (no options) what they want to find out, the outcome that matters most and how they planned to analyse it; then psyclaw_intent action=restate, post the message and wait.",
+              ].join("\n") }], details: { planId: plan.id, status: plan.status, intent: "unconfirmed" }, isError: true };
+            }
+          }
+        }
         // Decision coverage: each research question needs its analysis choices settled before the plan
         // goes to the researcher (the 11-29 PI run asked 4 cards for 5 RQs and scored lowest).
         // Asked twice already: let it through, with the gap stated.
-        const numbered = numberPoints(plan.id, (params.decisions ?? []) as PlanPoint[]);
+        // The decision model may promote a convention to the researcher (never the reverse).
+        const submitted = (params.decisions ?? []) as PlanPoint[];
+        const promote = new Set<number>();
+        if (decider.enabled) {
+          for (const [i, p] of submitted.entries()) {
+            if (p.by !== "analyst" || !p.reason?.trim()) continue;
+            const answers = await decider.ask("ask-researcher", { question: p.question, choice: p.options?.[(p.recommended ?? 1) - 1] ?? "", reason: p.reason }, { intent: ASK_RESEARCHER_QUESTION });
+            if (DecisionModel.yesNo(answers?.intent) === true) promote.add(i);
+          }
+        }
+        const numbered = numberPoints(plan.id, submitted, promote);
         if (numbered.problems.length) {
           return { content: [{ type: "text", text: ["方案还没提交：", ...numbered.problems.map((p) => `- ${p}`), "Fix these points and submit again."].join("\n") }], details: { planId: plan.id, status: plan.status }, isError: true };
         }
@@ -3586,10 +3734,15 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           for (const d of await openDecisions(ctx.cwd, plan.id)) {
             if (isPlanPointId(d.id) && !kept.has(d.id)) await recordSettled(ctx.cwd, { id: d.id, by: "analyst", choice: "（不再需要）", reason: "removed from the resubmitted plan", planId: plan.id });
           }
-          const message = renderPlanMessage(plan, numbered.points);
+          const agentAdditions = (params.agentAdditions ?? []).map((a) => ({ analysis: a.analysis.trim(), reason: a.reason.trim() })).filter((a) => a.analysis && a.reason);
+          for (const [k, a] of agentAdditions.entries()) {
+            await recordSettled(ctx.cwd, { id: `${plan.id}:X${k + 1}`, question: "分析者补充的分析", by: "added", choice: a.analysis, reason: a.reason, planId: plan.id });
+          }
+          const message = renderPlanMessage(plan, numbered.points, agentAdditions);
           return {
             content: [{ type: "text", text: [
               `方案 ${plan.id} 已提交。Post the message below to the researcher as your whole reply, unchanged, then stop and wait. Do not ask cards before their reply.`,
+              ...(numbered.promoted.length ? [`(${numbered.promoted.join(", ")} ${numbered.promoted.length === 1 ? "depends" : "depend"} on the researcher's intent, so ${numbered.promoted.length === 1 ? "it is" : "they are"} put to the researcher with your choice as the recommendation.)`] : []),
               "",
               message,
             ].join("\n") }],
@@ -3617,7 +3770,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     label: "记录决定",
     description: "Record a research decision in the project's one decision record (.psyclaw/decisions.jsonl; notes/decisions.md is written from it). Use it when the researcher answered in text instead of through psyclaw_ask (by=researcher, quote their words, reuse the id psyclaw_ask gave), when the materials settle a choice (by=brief, quote them), or when you settle it by a stated convention (by=analyst, give the reason). Answers given through psyclaw_ask are recorded by code; do not record them again. Call with action=list to see every decision and which are still open.",
     parameters: Type.Object({
-      action: Type.Optional(Type.Union([Type.Literal("record"), Type.Literal("list")], { description: "record (default) or list" })),
+      action: Type.Optional(Type.Union([Type.Literal("record"), Type.Literal("list"), Type.Literal("add"), Type.Literal("change")], { description: "record (default), list, add (an analysis you add beyond the request: question = the analysis, reason = why), or change (you change a decision the researcher or the brief settled: id, choice = what you do instead, reason = why; tell the researcher in your next message)" })),
       id: Type.Optional(Type.String({ description: "The decision id (from psyclaw_ask, or an earlier record) to settle or change" })),
       question: Type.Optional(Type.String({ description: "What was decided; required for a new decision" })),
       by: Type.Optional(Type.Union([Type.Literal("researcher"), Type.Literal("brief"), Type.Literal("analyst")])),
@@ -3633,8 +3786,20 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           const decisions = await readDecisions(ctx.cwd);
           return { content: [{ type: "text", text: formatDecisionsBrief(decisions) }], details: { decisions } };
         }
-        if (!params.by || !params.choice) throw new Error("record needs by and choice");
         const plan = await readActiveAnalysisPlan(ctx.cwd).catch(() => null);
+        const planRef = plan && plan.status !== "completed" ? { planId: plan.id } : {};
+        if (params.action === "add") {
+          const analysis = (params.question ?? params.choice ?? "").trim();
+          if (!analysis || !params.reason?.trim()) throw new Error("add needs question (the analysis you add) and reason (why)");
+          const event = await recordSettled(ctx.cwd, { question: "分析者补充的分析", by: "added", choice: analysis, reason: params.reason, ...planRef });
+          return { content: [{ type: "text", text: `已记录 ${event.id}（我补的）：${analysis}。It is listed under 我补的 in 做法对照.` }], details: { event } };
+        }
+        if (params.action === "change") {
+          if (!params.id || !params.choice || !params.reason) throw new Error("change needs id, choice (what you do instead) and reason");
+          const event = await recordDeviation(ctx.cwd, { id: params.id, choice: params.choice, reason: params.reason, ...planRef });
+          return { content: [{ type: "text", text: `已记录改动 ${event.id}：${event.deviatesFrom?.choice} → ${event.choice}。Tell the researcher in your next message: what they decided, what you do instead and why; it stays under 我改的 until they settle it again.` }], details: { event } };
+        }
+        if (!params.by || !params.choice) throw new Error("record needs by and choice");
         const event = await recordSettled(ctx.cwd, {
           ...(params.id === undefined ? {} : { id: params.id }),
           ...(params.question === undefined ? {} : { question: params.question }),
@@ -3643,7 +3808,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           ...(params.quote === undefined ? {} : { quote: params.quote }),
           ...(params.reason === undefined ? {} : { reason: params.reason }),
           via: params.by === "researcher" ? "text" : undefined,
-          ...(plan && plan.status !== "completed" ? { planId: plan.id } : {}),
+          ...planRef,
           ...(params.context === undefined ? {} : { context: params.context }),
         });
         const open = await openDecisions(ctx.cwd);
