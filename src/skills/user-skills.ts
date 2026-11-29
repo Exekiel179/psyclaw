@@ -320,7 +320,7 @@ export async function setLocalSkillsEnabled(root: string, ids: readonly string[]
 export interface SkippedLocalSkill {
   name: string;
   path: string;
-  reason: "core-name" | "duplicate";
+  reason: "core-name" | "recommended-name" | "duplicate";
 }
 
 export interface EnabledLocalSkillPaths {

@@ -1706,11 +1706,19 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         const discovered = await refreshSkillResolution(ctx.cwd);
         try { pi.appendEntry(SKILL_RESOLUTION_ENTRY, discovered.resolution); } catch { /* session may not be open */ }
         if (ctx.hasUI) {
+          // Only a real core-name conflict is worth a warning, one per skill name with every path it skipped.
+          // A local copy of an enabled recommended skill is expected and stays in skill-resolution.json only.
+          const byName = new Map<string, string[]>();
+          const preset: string[] = [];
           for (const row of discovered.resolution.skipped.filter((item) => item.reason === "core-name")) {
-            ctx.ui.notify(
-              row.warning ?? `核心 skill「${row.name}」不能被同名 skill 覆盖，已跳过 ${row.path}。请改名后再启用。`,
-              "warning",
-            );
+            if (row.warning) { if (!preset.includes(row.warning)) preset.push(row.warning); continue; }
+            const paths = byName.get(row.name) ?? [];
+            if (!paths.includes(row.path)) paths.push(row.path);
+            byName.set(row.name, paths);
+          }
+          for (const warning of preset) ctx.ui.notify(warning, "warning");
+          for (const [name, paths] of byName) {
+            ctx.ui.notify(`核心 skill「${name}」不能被同名 skill 覆盖，已跳过：${paths.join("、")}。请改名后再启用。`, "warning");
           }
         }
       } catch { /* discovery must not block the session */ }

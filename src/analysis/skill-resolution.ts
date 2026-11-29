@@ -37,7 +37,13 @@ export interface SkillResolutionLoaded {
 export interface SkillResolutionSkipped {
   name: string;
   path: string;
-  reason: "core-name" | "duplicate";
+  /**
+   * core-name: a local skill with a core skill's name (the core one wins; the user should rename theirs);
+   * recommended-name: a local copy of a recommended skill the user enabled (the enabled one is loaded, the
+   * copy is skipped quietly; e.g. the same skill installed for Claude Code in ~/.claude/skills);
+   * duplicate: a second local skill with the same name.
+   */
+  reason: "core-name" | "recommended-name" | "duplicate";
   warning?: string;
 }
 
@@ -135,7 +141,12 @@ export async function refreshSkillResolution(cwd: string): Promise<{
   const excluded = [...coreSkillNames(), ...await skillNamesOf(recommended.paths)];
   const local = await enabledLocalSkillPaths(cwd, { excludedNames: excluded });
   const bundled = bundledCoreSkillsDir();
-  const skipped: SkillResolutionSkipped[] = local.skipped.filter((row) => !isInside(row.path, bundled));
+  const core = new Set(coreSkillNames().map((name) => name.toLocaleLowerCase()));
+  const skipped: SkillResolutionSkipped[] = local.skipped
+    .filter((row) => !isInside(row.path, bundled))
+    // A same-name copy of an enabled recommended skill is not a core conflict.
+    .map((row) => (row.reason === "core-name" && !core.has(row.name.toLocaleLowerCase()) ? { ...row, reason: "recommended-name" as const } : row))
+    .filter((row, i, all) => all.findIndex((o) => o.name === row.name && o.path === row.path && o.reason === row.reason) === i);
   for (const warning of recommended.warnings) {
     if (!warning.includes("conflicts with a PsyClaw core Skill")) continue;
     skipped.push({ name: /Skill '([^']+)'/.exec(warning)?.[1] ?? warning, path: "", reason: "core-name", warning });
