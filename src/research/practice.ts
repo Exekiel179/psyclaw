@@ -4,13 +4,16 @@
  *
  * Four parts:
  * - 你要的: every decision the researcher or the brief settled, and every research question in the
- *   confirmed intent; each needs a check from the analyst (done + where, changed + to/reason, not done + why);
+ *   confirmed intent; each needs a check from the analyst (done + where + evidence, changed + to/reason,
+ *   not done + why). "done" is the analyst's claim, so it must point at text code can find: a verbatim
+ *   excerpt of the script or table that shows it (the 11-29 run marked a reference-group decision done
+ *   that the script did not follow; an excerpt of the script's real reference coding would have shown it);
  * - 我补的: analyses the analyst added (by "added"), with the reason;
  * - 我改的: decisions changed after the researcher or brief settled them, with the reason and whether the
  *   researcher has settled them again;
  * - 你没看过的: choices the analyst settled by convention.
  */
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Decision } from "./decisions.js";
 import type { IntentState } from "./intent.js";
@@ -23,6 +26,8 @@ export interface PracticeCheck {
   status: "done" | "changed" | "not-done";
   /** done: the file(s) that show it (script, table), comma-separated, relative to the project. */
   where?: string;
+  /** done: words copied from that file that show it (a code line, a column name, a row), found verbatim. */
+  evidence?: string;
   /** changed: what was done instead. */
   to?: string;
   /** changed / not-done: why. */
@@ -39,6 +44,9 @@ export interface AskedRow {
 
 const cell = (v: string | undefined) => (v ?? "").replace(/\|/g, "\\|").replace(/\r?\n/g, " ").trim();
 const short = (id: string) => id.replace(/^.*:((?:D|A|X)\d+)$/, "$1");
+/** The first word of a label or of what the analyst wrote for it, upper case: "I1 RQ1" → "I1". */
+const head = (text: string) => text.trim().split(/\s+/)[0]!.replace(/[：:，,]$/, "").toUpperCase();
+const squash = (text: string) => text.replace(/\s+/g, " ").trim();
 
 /** The rows the researcher asked for: their decisions, the brief's, and the research questions of the intent. */
 export function askedRows(decisions: Decision[], intent?: IntentState): AskedRow[] {
@@ -52,12 +60,28 @@ export function askedRows(decisions: Decision[], intent?: IntentState): AskedRow
   }
   const questions = intent?.current?.items.filter((x) => x.field === "question") ?? [];
   questions.forEach((q, i) => rows.push({ key: `I${i + 1}`, label: `I${i + 1}${q.label ? ` ${q.label}` : ""}`, asked: `研究问题：${q.text}`, basis: q.source === "inferred" ? "意图（推断）" : "你的研究问题" }));
+  // Two rows with the same short label (a decision the model named "A3" next to the plan's A3): use the full id.
+  const count = new Map<string, number>();
+  for (const r of rows) count.set(head(r.label), (count.get(head(r.label)) ?? 0) + 1);
+  for (const r of rows) if ((count.get(head(r.label)) ?? 0) > 1 && r.decisionId) r.label = r.decisionId;
   return rows;
 }
 
-function rowFor(rows: AskedRow[], d: string): AskedRow | undefined {
+/** The row a check names: its full id or label, or the first word of its label (I1 for "I1 RQ1"), any case. */
+export function rowFor(rows: AskedRow[], d: string): AskedRow | undefined {
   const k = d.trim();
-  return rows.find((r) => r.key === k || r.label.split(" ")[0] === k.toUpperCase() || short(r.key) === k.toUpperCase());
+  if (!k) return undefined;
+  return rows.find((r) => r.key === k || r.label === k)
+    ?? rows.find((r) => head(r.label) === head(k))
+    ?? (() => {
+      const bySuffix = rows.filter((r) => r.decisionId && short(r.decisionId).toUpperCase() === head(k));
+      return bySuffix.length === 1 ? bySuffix[0] : undefined; // two decisions end in A3: name the full id
+    })();
+}
+
+/** Paths a check names: comma-separated, each its first word, without a #anchor or :line suffix. */
+export function pathsOf(where: string | undefined): string[] {
+  return String(where ?? "").split(/[,;，；]/).map((x) => x.trim().split(/\s+/)[0]!.replace(/[#:].*$/, "")).filter(Boolean);
 }
 
 /** Checks every asked row has a check, and every check is complete. Returns the problems (empty when fine). */
@@ -69,9 +93,15 @@ export function checkProblems(cwd: string, rows: AskedRow[], checks: PracticeChe
     if (!row) { problems.push(`${c.d}: not something the researcher asked for (use the labels listed).`); continue; }
     covered.add(row.key);
     if (c.status === "done") {
-      const files = String(c.where ?? "").split(",").map((x) => x.trim().replace(/[#:].*$/, "")).filter(Boolean);
+      const files = pathsOf(c.where);
       if (!files.length) problems.push(`${row.label}: done needs where (the script or table that shows it).`);
-      for (const f of files) if (!existsSync(join(cwd, f))) problems.push(`${row.label}: ${f} does not exist.`);
+      const present = files.filter((f) => existsSync(join(cwd, f)) && statSync(join(cwd, f)).isFile());
+      for (const f of files) if (!present.includes(f)) problems.push(`${row.label}: ${f} is not a file in the project.`);
+      const ev = squash(c.evidence ?? "");
+      if (ev.length < 4) problems.push(`${row.label}: done needs evidence: words copied from ${files[0] ?? "the file"} that show it was done as decided (a code line, a column name, a row).`);
+      else if (present.length && !present.some((f) => squash(readFileSync(join(cwd, f), "utf8")).includes(ev))) {
+        problems.push(`${row.label}: the evidence is not found word for word in ${present.join(", ")}. Copy it from the file; if the file does not do what was decided, mark the item changed (to, note) or fix the analysis first.`);
+      }
     } else if (c.status === "changed") {
       if (!c.to?.trim() || !c.note?.trim()) problems.push(`${row.label}: changed needs to (what was done instead) and note (why).`);
     } else if (c.status === "not-done") {
@@ -92,7 +122,7 @@ export function renderPractice(decisions: Decision[], rows: AskedRow[], checks: 
   for (const r of rows) {
     const c = byKey.get(r.key);
     const status = !c ? "未核对" : c.status === "done" ? "照做" : c.status === "changed" ? `改了：${c.to}` : "没做";
-    const where = !c ? "" : c.status === "done" ? c.where : c.note;
+    const where = !c ? "" : c.status === "done" ? `${c.where}${c.evidence ? `：\`${squash(c.evidence).slice(0, 80)}\`` : ""}` : c.note;
     lines.push(`| ${cell(r.label)} | ${cell(r.asked)} | ${r.basis} | ${cell(status)} | ${cell(where)} |`);
   }
   const added = decisions.filter((d) => d.status === "settled" && d.by === "added");

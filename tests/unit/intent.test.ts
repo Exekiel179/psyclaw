@@ -92,3 +92,28 @@ describe("step-0 fixes", () => {
     expect(shellText(undefined)).toBe("");
   });
 });
+
+describe("11-29 run fixes", () => {
+  it("matches a comparison label by its first word and keeps duplicates apart", async () => {
+    const { askedRows, rowFor, pathsOf } = await import("../../src/research/practice.js");
+    const base = { options: [], status: "settled" as const, by: "researcher" as const, history: [], quote: "q" };
+    const rows = askedRows([
+      { ...base, id: "ap_1:A3", question: "研究者要补的分析", choice: "balance check" },
+      { ...base, id: "x:A3", question: "Balance test status", choice: "check only" },
+      { ...base, id: "ap_1:D2", question: "Covariates", choice: "none" },
+    ], { said: [], versions: 1, current: { version: 1, at: "", items: [{ field: "question", label: "RQ1", text: "q1", source: "researcher", quote: "q1" }] } });
+    expect(rows.map((r) => r.label)).toEqual(["ap_1:A3", "x:A3", "D2", "I1 RQ1"]);
+    expect(rowFor(rows, "I1 RQ1")?.key).toBe("I1");
+    expect(rowFor(rows, "i1")?.key).toBe("I1");
+    expect(rowFor(rows, "d2")?.key).toBe("ap_1:D2");
+    expect(rowFor(rows, "x:A3")?.key).toBe("x:A3");
+    expect(rowFor(rows, "A3")).toBeUndefined(); // ambiguous
+    expect(pathsOf("results/analysis.py (REF and cov_term), results/t1.csv#row2")).toEqual(["results/analysis.py", "results/t1.csv"]);
+  });
+
+  it("does not read daily time on social media as a daily-diary design", async () => {
+    const { methodTopicsIn } = await import("../../src/analysis/method-rules.js");
+    expect(methodTopicsIn("The survey recorded daily time on social media.")).not.toContain("multilevel");
+    expect(methodTopicsIn("Participants completed daily diary entries for 14 days.")).toContain("multilevel");
+  });
+});

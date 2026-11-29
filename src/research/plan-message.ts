@@ -16,8 +16,8 @@ export interface PlanPoint {
   options?: string[];
   /** 1-based index of the recommended option. */
   recommended?: number;
-  /** Who already settled it; open (default) goes to the researcher. */
-  by?: "open" | "brief" | "analyst";
+  /** Who already settled it; open (default) goes to the researcher. researcher: they already said it (quote them). */
+  by?: "open" | "brief" | "analyst" | "researcher";
   quote?: string;
   reason?: string;
   /**
@@ -75,7 +75,8 @@ export function numberPoints(planId: string, points: PlanPoint[], promote: Reado
     if (!question) { problems.push(`${at}: no question.`); return; }
     let options = (p.options ?? []).map((o) => String(o).trim()).filter(Boolean);
     let recommended = Number.isInteger(p.recommended) && p.recommended! >= 1 && p.recommended! <= options.length ? p.recommended! : 1;
-    const brief = p.by === "brief" && !!p.quote?.trim();
+    // Settled by words already on record: the materials' (brief) or the researcher's own (researcher).
+    const brief = (p.by === "brief" || p.by === "researcher") && !!p.quote?.trim();
     const analyst = p.by === "analyst" && !!p.reason?.trim();
     const impact0: PointImpact = p.impact === "key" || p.impact === "intent" || p.impact === "convention" ? p.impact : (brief || analyst ? "convention" : "intent");
     const promoted = analyst && (impact0 !== "convention" || INTENT_PATTERN.test(question) || promote.has(i));
@@ -84,7 +85,7 @@ export function numberPoints(planId: string, points: PlanPoint[], promote: Reado
     if (open && options.length < 2) {
       problems.push(promoted
         ? `${at} (${question}): this depends on the researcher's intent, so the analyst cannot settle it; give 2-${MAX_OPTIONS} options with your choice as the recommendation.`
-        : `${at} (${question}): an open point needs 2-${MAX_OPTIONS} options, or by brief with the quote / by analyst with the reason for a convention.`);
+        : `${at} (${question}): an open point needs 2-${MAX_OPTIONS} options, or by brief / by researcher with the quote, or by analyst with the reason for a convention.`);
     }
     if (open && options.length > MAX_OPTIONS) {
       if (promoted) {
@@ -170,9 +171,9 @@ export function renderPlanMessage(plan: PlanSummary, points: NumberedPoint[], ad
     for (const a of additions) lines.push(`- ${a.analysis}：${a.reason}`);
   }
   if (settled.length) {
-    heading("按材料或惯例定下的（不同意可以改）");
+    heading("按你说过的、材料或惯例定下的（不同意可以改）");
     for (const p of settled) {
-      const basis = p.by === "brief" ? `材料：「${p.quote!.trim()}」` : `惯例：${p.reason!.trim()}`;
+      const basis = p.by === "researcher" ? `你说过：「${p.quote!.trim()}」` : p.by === "brief" ? `材料：「${p.quote!.trim()}」` : `惯例：${p.reason!.trim()}`;
       const choice = p.options?.[p.recommended! - 1];
       lines.push(`- **D${p.n}**${tag(p)} ${p.question}${choice ? `：${choice}` : ""}（${basis}）`);
     }

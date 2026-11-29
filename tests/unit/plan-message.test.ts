@@ -64,7 +64,13 @@ describe("plan message", () => {
     expect(msg).toMatch(/### 一、关键决定[\s\S]*\*\*D1\*\*（RQ2） Primary model\n选哪个会改变：the sign and size of the effect differ\n1\) ANCOVA（推荐）\n2\) ordinal logit\n3\) change score/);
     expect(msg).toMatch(/### 二、其余待你定的[\s\S]*- \*\*D2\*\*（RQ1） Covariates：推荐 2\) age, sex；也可以 1\) none/);
     expect(msg).toMatch(/### 三、我打算补的分析[\s\S]*- Per-country estimates：countries may differ/);
-    expect(msg).toMatch(/### 四、按材料或惯例定下的[\s\S]*\*\*D3\*\* Decimals/);
+    expect(msg).toMatch(/### 四、按你说过的、材料或惯例定下的[\s\S]*\*\*D3\*\* Decimals/);
+  });
+
+  it("settles a point the researcher already said, with their words", () => {
+    const r = numberPoints("ap_1", [{ question: "Countries", by: "researcher", quote: "分国家模型", options: ["per country", "pooled"] }]);
+    expect(r.points[0]!.open).toBe(false);
+    expect(renderPlanMessage({}, r.points)).toContain("Countries：per country（你说过：「分国家模型」）");
   });
 
   it("asks a key point for why and an open point for at most three options", () => {

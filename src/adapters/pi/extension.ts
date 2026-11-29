@@ -55,8 +55,8 @@ import { panelHub } from "../../panel/hub.js";
 import { formatMcpListing, unwrapMcpResult } from "../../integrations/mcp-format.js";
 import { branchOf, findSkills, firstSentence, invokeSkill, readSkillSection, registrySkillListing, setSkillPathResolver, skillLoaded, type RegisteredSkill } from "../../session/skill-invoke.js";
 import { formatDecisionsBrief, openDecisions, readDecisions, recordAsked, recordDeviation, recordSettled } from "../../research/decisions.js";
-import { askedRows, checkProblems, PRACTICE_PATH, renderPractice, type PracticeCheck } from "../../research/practice.js";
-import { confirmIntent, INTENT_FIELDS, intentBrief, readIntent, recordSaid, renderIntent, restateIntent } from "../../research/intent.js";
+import { askedRows, checkProblems, PRACTICE_PATH, renderPractice, rowFor, type PracticeCheck } from "../../research/practice.js";
+import { confirmIntent, INTENT_FIELDS, intentBrief, quoted, readIntent, recordSaid, renderIntent, restateIntent } from "../../research/intent.js";
 import { isPlanPointId, numberPoints, pointLabel, renderPlanMessage, settleFromReply, type PlanPoint } from "../../research/plan-message.js";
 import type { WakeOptionsAnswer } from "../../panel/hub.js";
 import {
@@ -1478,6 +1478,8 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   let planSubmitTries = 0;
   let intentGateTries = 0;
   let practiceNudges = 0;
+  let askGateTries = 0;
+  let restateGateTries = 0;
   let estimandWorkStarted = false;
   // Skills seen in the last system prompt; psyclaw_skill finds and loads from it.
   let skillRegistry: RegisteredSkill[] = [];
@@ -3518,6 +3520,11 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           return { content: [{ type: "text", text: `研究意图 v${version} 已由研究者确认。${params.corrections?.trim() ? "Take their corrections into the plan. " : ""}Now build the plan against it: psyclaw_plan action=submit.` }], details: { version } };
         }
         const state = await readIntent(ctx.cwd);
+        // Ask openly before restating: with only the brief on record, "how they planned to analyse it" would be a guess.
+        if (ctx.hasUI && restoreSessionMode(ctx.sessionManager) === "research" && !state.current && state.said.length <= 1 && restateGateTries < 2) {
+          restateGateTries += 1;
+          return { content: [{ type: "text", text: "研究意图还没复述：研究者只发了任务说明。First ask them openly, with no options, in one message: what they most want to find out, the outcome that matters most, how they themselves planned to analyse it, and anything the brief leaves out. Restate after their answer." }], details: { status: "refused" }, isError: true };
+        }
         const said = [state.said.map((x) => x.text).join("\n"), userTexts(ctx)].join("\n");
         const result = await restateIntent(ctx.cwd, { items: (params.items ?? []) as never, ...(params.flow ? { flow: params.flow } : {}), materials: materialsText(ctx.cwd), said });
         if (result.problems.length) {
@@ -3545,7 +3552,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         question: Type.String(),
         options: Type.Optional(Type.Array(Type.String())),
         recommended: Type.Optional(Type.Number({ description: "1-based index of your recommended option" })),
-        by: Type.Optional(Type.Union([Type.Literal("open"), Type.Literal("brief"), Type.Literal("analyst")], { description: "open (default): the researcher decides; brief: the materials settle it (quote); analyst: a convention settles it (reason)" })),
+        by: Type.Optional(Type.Union([Type.Literal("open"), Type.Literal("brief"), Type.Literal("researcher"), Type.Literal("analyst")], { description: "open (default): the researcher decides; brief: the materials settle it (quote them); researcher: the researcher already said it (quote their words); analyst: a convention settles it (reason)" })),
         quote: Type.Optional(Type.String()),
         reason: Type.Optional(Type.String()),
         impact: Type.Optional(Type.Union([Type.Literal("key"), Type.Literal("intent"), Type.Literal("convention")], { description: "key: the choice changes the answer to a research question or the conclusion (at most 4 shown in full); intent: depends on what the researcher wants; convention: the field settles it" })),
@@ -3565,6 +3572,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         d: Type.String({ description: "The label of what the researcher asked for (D3, A1, I1 …)" }),
         status: Type.Union([Type.Literal("done"), Type.Literal("changed"), Type.Literal("not-done")]),
         where: Type.Optional(Type.String({ description: "done: the script(s) or table(s) that show it, comma-separated, relative paths" })),
+        evidence: Type.Optional(Type.String({ description: "done: words copied verbatim from that file that show it was done as decided (the code line, the column, the row)" })),
         to: Type.Optional(Type.String({ description: "changed: what was done instead" })),
         note: Type.Optional(Type.String({ description: "changed / not-done: why" })),
       }), { description: "compare: one check per item the researcher asked for" })),
@@ -3597,12 +3605,12 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           if (problems.length) {
             return { content: [{ type: "text", text: [
               "做法对照还没生成：", ...problems.map((p) => `- ${p}`), "",
-              "Items the researcher asked for:", ...rows.map((r) => `- ${r.label}: ${r.asked}`),
+              "Items the researcher asked for (use these labels):", ...rows.map((r) => `- ${r.label}: ${r.asked}`),
               "Give one check per item and call compare again.",
             ].join("\n") }], details: { status: "refused" }, isError: true };
           }
           for (const c of checks) {
-            const row = rows.find((r) => r.key === c.d || r.label.split(" ")[0] === c.d.trim().toUpperCase() || r.key.endsWith(`:${c.d.trim().toUpperCase()}`));
+            const row = rowFor(rows, c.d);
             if (c.status === "changed" && row?.decisionId) await recordDeviation(ctx.cwd, { id: row.decisionId, choice: c.to!, reason: c.note!, ...(plan ? { planId: plan.id } : {}) });
           }
           decisions = await planDecisions();
@@ -3688,6 +3696,24 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           }
         }
         const numbered = numberPoints(plan.id, submitted, promote);
+        // Quotes are checked against their source. by brief: the materials or a message (briefs are often pasted);
+        // by researcher: their messages or their answers on cards (which live in the decision record).
+        {
+          const messages = [(await readIntent(ctx.cwd).catch(() => undefined))?.said.map((x) => x.text).join("\n") ?? "", userTexts(ctx)].join("\n");
+          const answers = (await readDecisions(ctx.cwd).catch(() => [])).filter((d) => d.status === "settled" && d.by === "researcher").map((d) => `${d.choice ?? ""}\n${d.quote ?? ""}`).join("\n");
+          const briefText = `${materialsText(ctx.cwd)}\n${messages}`;
+          const researcherText = `${messages}\n${answers}`;
+          submitted.forEach((p, i) => {
+            const quote = p.quote?.trim();
+            if (!quote || (p.by !== "brief" && p.by !== "researcher")) return;
+            if (p.by === "brief" && !quoted(quote, briefText)) {
+              numbered.problems.push(`point ${i + 1} (${p.question}): the quote is not found word for word in the materials or the messages.${quoted(quote, answers) ? " It is the researcher's answer on a card: use by researcher." : " Quote them exactly, or make the point open."}`);
+            }
+            if (p.by === "researcher" && !quoted(quote, researcherText)) {
+              numbered.problems.push(`point ${i + 1} (${p.question}): the quote is not found word for word in the researcher's messages or answers. Quote them exactly, or make the point open.`);
+            }
+          });
+        }
         if (numbered.problems.length) {
           return { content: [{ type: "text", text: ["方案还没提交：", ...numbered.problems.map((p) => `- ${p}`), "Fix these points and submit again."].join("\n") }], details: { planId: plan.id, status: plan.status }, isError: true };
         }
@@ -3725,7 +3751,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
             const question = `${p.rq ? `${p.rq} ` : ""}${p.question}`;
             if (settledBefore.get(p.id)?.question === question) continue;
             if (!p.open) {
-              await recordSettled(ctx.cwd, { id: p.id, question, by: p.by as "brief" | "analyst", choice: p.options![p.recommended! - 1] ?? p.quote ?? p.reason!, ...(p.quote ? { quote: p.quote } : {}), ...(p.reason ? { reason: p.reason } : {}), options, planId: plan.id });
+              await recordSettled(ctx.cwd, { id: p.id, question, by: p.by as "brief" | "analyst" | "researcher", choice: p.options![p.recommended! - 1] ?? p.quote ?? p.reason!, ...(p.quote ? { quote: p.quote } : {}), ...(p.reason ? { reason: p.reason } : {}), ...(p.by === "researcher" ? { via: "text" as const } : {}), options, planId: plan.id });
             } else {
               await recordAsked(ctx.cwd, { id: p.id, question, options, recommendation: p.options![p.recommended! - 1]!, planId: plan.id, context: "plan-message" });
             }
@@ -3857,6 +3883,23 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     executionMode: "sequential",
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
       try {
+        // Research mode (11-29): analysis decisions go into the one plan message, not cards. While the restated
+        // intent waits for the researcher, or after it is confirmed and before the plan is submitted, a choice
+        // card is refused (three times at most); checklists and cards after the plan's reply stay allowed.
+        if (ctx.hasUI && params.mode === "choice" && restoreSessionMode(ctx.sessionManager) === "research" && existsSync(join(ctx.cwd, ".psyclaw")) && askGateTries < 3) {
+          const intent = await readIntent(ctx.cwd).catch(() => undefined);
+          const pending = await readActiveAnalysisPlan(ctx.cwd).catch(() => null);
+          const beforePlan = !pending || pending.status === "clarifying" || pending.status === "drafting" || pending.status === "completed";
+          const reason = intent?.current && !intent.current.confirmed
+            ? "The restated intent is waiting for the researcher's reply. Wait for it; if something is unclear, ask in your text reply, not on a card."
+            : intent?.current?.confirmed && beforePlan
+              ? "The intent is confirmed and the plan is not submitted yet: put this decision into the plan (psyclaw_plan action=submit, in decisions, with options and your recommendation). Cards are only for what the researcher's reply to the plan leaves unclear."
+              : "";
+          if (reason) {
+            askGateTries += 1;
+            return { content: [{ type: "text", text: `没有发卡片。${reason}` }], details: { status: "refused" }, isError: true };
+          }
+        }
         // An approval card is one decision: approve, or revise one element. Never a checklist.
         const approveOption = params.options.find((option) => /^approve$/i.test(option.id) || /^(批准|approve)\b/i.test(option.label));
         // A single choice always ends with "write my own": the researcher's plan may not be among the options.

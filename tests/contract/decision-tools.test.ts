@@ -156,6 +156,11 @@ describe("decision tools", () => {
     const early = await tools.get("psyclaw_plan").execute("p0", { action: "submit", primaryAnalysis: "Welch t test", decisions: [] }, undefined, undefined, ctx);
     expect(early.isError).toBe(true);
     expect(early.content[0].text).toContain("研究者还没确认研究意图");
+    await handlers.get("input")!({ text: "请分析这份反应时数据，比较干预组和对照组。", source: "interactive" }, ctx);
+    // Only the brief so far: ask openly before restating.
+    const tooEarly = await tools.get("psyclaw_intent").execute("i-1", { action: "restate", items: [{ field: "question", text: "x", quote: "比较干预组和对照组" }] }, undefined, undefined, ctx);
+    expect(tooEarly.content[0].text).toContain("First ask them openly");
+    // No decision card before the plan either (here: before the intent is even restated, allowed; see below).
     await handlers.get("input")!({ text: "我想知道干预组的反应时是不是更快，主要看平均反应时，我原本打算用 t 检验。", source: "interactive" }, ctx);
     const restated = await tools.get("psyclaw_intent").execute("i1", {
       action: "restate", flow: "theory",
@@ -171,12 +176,19 @@ describe("decision tools", () => {
     expect(restated.content[0].text).toMatch(/这些是我推断的[\s\S]*one trial per participant/);
     const badQuote = await tools.get("psyclaw_intent").execute("i0", { action: "restate", items: [{ field: "question", text: "x", quote: "从来没说过的一句很长的话" }] }, undefined, undefined, ctx);
     expect(badQuote.isError).toBe(true);
+    const cardWhileWaiting = await tools.get("psyclaw_ask").execute("a1", { title: "Outliers", mode: "choice", options: [{ id: "a", label: "trim" }, { id: "b", label: "keep" }] }, undefined, undefined, ctx);
+    expect(cardWhileWaiting.content[0].text).toContain("waiting for the researcher's reply");
     const yes = await handlers.get("input")!({ text: "对，就是这样", source: "interactive" }, ctx);
     expect(yes.action).toBe("transform");
     expect(yes.text).toContain("psyclaw_intent action=confirm");
     const confirmed = await tools.get("psyclaw_intent").execute("i2", { action: "confirm", quote: "对，就是这样" }, undefined, undefined, ctx);
     expect(confirmed.content[0].text).toContain("已由研究者确认");
     expect(existsSync(join(root, ".psyclaw", "intent.jsonl"))).toBe(true);
+    const cardBeforePlan = await tools.get("psyclaw_ask").execute("a2", { title: "Outliers", mode: "choice", options: [{ id: "a", label: "trim" }, { id: "b", label: "keep" }] }, undefined, undefined, ctx);
+    expect(cardBeforePlan.content[0].text).toContain("put this decision into the plan");
+    // A brief quote must be in the materials or the messages.
+    const badBrief = await tools.get("psyclaw_plan").execute("p0b", { action: "submit", primaryAnalysis: "t", decisions: [{ question: "Design", by: "brief", quote: "a sentence nobody ever wrote here" }] }, undefined, undefined, ctx);
+    expect(badBrief.content[0].text).toContain("not found word for word in the materials or the messages");
 
     const submitted = await tools.get("psyclaw_plan").execute("p1", {
       action: "submit", primaryOutcome: "rt", primaryAnalysis: "Welch t test",
@@ -185,6 +197,7 @@ describe("decision tools", () => {
         { question: "Outliers", options: ["trim 2.5 SD", "keep all"], recommended: 1 },
         { question: "Covariates", options: ["none", "age"], recommended: 2 },
         { question: "Alpha", by: "analyst", reason: "0.05 two-sided" },
+        { question: "Groups compared", by: "brief", quote: "比较干预组和对照组" },
       ],
     }, undefined, undefined, ctx);
     const text = submitted.content[0].text;
@@ -226,19 +239,27 @@ describe("decision tools", () => {
     expect(incomplete.content[0].text).toContain("No check yet for");
     const { mkdir, writeFile } = await import("node:fs/promises");
     await mkdir(join(root, "analysis", "scripts"), { recursive: true });
-    await writeFile(join(root, "analysis", "scripts", "01_t.R"), "t.test()\n");
+    await writeFile(join(root, "analysis", "scripts", "01_t.R"), "fit <- t.test(rt ~ group, data = d)  # covariates: none\n");
     const missingFile = await tools.get("psyclaw_plan").execute("c2", { action: "compare", checks: [
-      { d: "D2", status: "done", where: "analysis/scripts/nope.R" }, { d: "A1", status: "done", where: "analysis/scripts/01_t.R" }, { d: "I1", status: "done", where: "analysis/scripts/01_t.R" },
+      { d: "D2", status: "done", where: "analysis/scripts/nope.R (main model)", evidence: "covariates: none" },
+      { d: "A1", status: "done", where: "analysis/scripts/01_t.R" },
+      { d: "I1 RQ1", status: "done", where: "analysis/scripts/01_t.R", evidence: "lm(rt ~ group + age)" },
     ] }, undefined, undefined, ctx);
-    expect(missingFile.content[0].text).toContain("does not exist");
+    const why = missingFile.content[0].text;
+    expect(why).toContain("analysis/scripts/nope.R is not a file");
+    expect(why).toContain("A1: done needs evidence");
+    expect(why).toContain("not found word for word in analysis/scripts/01_t.R");
+    expect(why).not.toContain("I1 RQ1: not something");
     const compared = await tools.get("psyclaw_plan").execute("c3", { action: "compare", checks: [
-      { d: "D2", status: "done", where: "analysis/scripts/01_t.R" },
+      { d: "D2", status: "done", where: "analysis/scripts/01_t.R", evidence: "covariates: none" },
       { d: "A1", status: "not-done", note: "sex was not recorded" },
-      { d: "I1", status: "done", where: "analysis/scripts/01_t.R" },
+      { d: "i1 rq1", status: "done", where: "analysis/scripts/01_t.R", evidence: "t.test(rt ~ group, data = d)" },
+      { d: "D4", status: "done", where: "analysis/scripts/01_t.R", evidence: "rt ~ group" },
     ] }, undefined, undefined, ctx);
     const practice = compared.content[0].text;
     expect(practice).toContain("## 做法对照");
-    expect(practice).toMatch(/### 你要的（3 项）[\s\S]*\| D2 \| Covariates：none \| 你定的 \| 照做 \| analysis\/scripts\/01_t.R \|/);
+    expect(practice).toMatch(/### 你要的（4 项）[\s\S]*\| D2 \| Covariates：none \| 你定的 \| 照做 \| analysis\/scripts\/01_t.R：`covariates: none` \|/);
+    expect(practice).toMatch(/\| D4 \| Groups compared：比较干预组和对照组 \| 材料 \| 照做 \|/);
     expect(practice).toMatch(/\| A1 \| 研究者要补的分析：by sex \| 你定的 \| 没做 \| sex was not recorded \|/);
     expect(practice).toMatch(/\| I1 RQ1 \| 研究问题：Is reaction time faster/);
     expect(practice).toMatch(/### 我补的（2 项）[\s\S]*Median RT as a robustness check[\s\S]*Equivalence test/);
