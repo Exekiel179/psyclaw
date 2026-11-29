@@ -332,6 +332,7 @@ describe("same-name core skills", () => {
     await writeFile(join(skill, "SKILL.md"), "---\nname: secret-moderation\ndescription: moderation\ntopics:\n  - interactions\n---\nSECRET BODY\n", "utf8");
     await setDataAccess(root, ".psyclaw/skills", "script-only");
     const found = await userSkillsOutsideScriptOnly(root);
-    expect(found.some((item) => item.body.includes("SECRET BODY"))).toBe(false);
+    expect(found.some((item) => item.name === "secret-moderation")).toBe(false);
+    expect(found.some((item) => (item.body ?? "").includes("SECRET BODY"))).toBe(false);
   });
 });

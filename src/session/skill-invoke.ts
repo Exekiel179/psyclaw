@@ -205,10 +205,16 @@ export function parseSkillListing(systemPrompt: string): RegisteredSkill[] {
   return out;
 }
 
+/** Budget for the skill list in the system prompt; past it, a group falls back to names only. */
+export const SKILL_LISTING_BUDGET = 5_000;
+
 /**
- * Skill registry: the system prompt names each skill (grouped, sorted, no descriptions or paths),
- * and psyclaw_skill finds or loads one when the task needs it. The text depends only on the set
- * of skills, so it stays the same across turns (prompt cache).
+ * Skill registry, stage 2 of skill use (11-29: discover headers → match → inject): the system prompt lists
+ * each loaded skill with its header (name and the first sentence of its description), grouped and sorted,
+ * so the model matches the task against what each skill is for. Local skills are opt-in, so the list is
+ * short; past SKILL_LISTING_BUDGET the largest groups fall back to names. psyclaw_skill then loads a matched
+ * skill as its index and a section at a time (stage 3). The text depends only on the set of skills, so it
+ * stays the same across turns (prompt cache).
  */
 export function registrySkillListing(systemPrompt: string): { systemPrompt: string; skills: RegisteredSkill[] } {
   const start = systemPrompt.indexOf("<available_skills>");
@@ -216,14 +222,22 @@ export function registrySkillListing(systemPrompt: string): { systemPrompt: stri
   if (start < 0 || end < start) return { systemPrompt, skills: [] };
   const skills = parseSkillListing(systemPrompt.slice(start, end + "</available_skills>".length));
   if (skills.length === 0) return { systemPrompt, skills };
-  const groups = (["PsyClaw", "Writing", "Yours"] as const)
-    .map((group) => [group, skills.filter((s) => s.group === group).map((s) => s.name).sort()] as const)
-    .filter(([, names]) => names.length > 0)
-    .map(([group, names]) => `${group}: ${names.join(", ")}`);
+  const byGroup = (["PsyClaw", "Writing", "Yours"] as const)
+    .map((group) => [group, skills.filter((s) => s.group === group).sort((x, y) => x.name.localeCompare(y.name))] as const)
+    .filter(([, list]) => list.length > 0);
+  const detailed = (list: readonly RegisteredSkill[]) => list.map((s) => `- ${s.name}: ${firstSentence(s.description, 110)}`).join("\n");
+  const names = (list: readonly RegisteredSkill[]) => list.map((s) => s.name).join(", ");
+  const rendered = new Map<string, string>(byGroup.map(([group, list]) => [group, `${group}:\n${detailed(list)}`]));
+  const size = () => [...rendered.values()].join("\n").length;
+  // Over budget: the largest groups go to names only first.
+  for (const [group, list] of [...byGroup].sort((x, y) => y[1].length - x[1].length)) {
+    if (size() <= SKILL_LISTING_BUDGET) break;
+    rendered.set(group, `${group} (names only): ${names(list)}`);
+  }
   const block = [
     "<available_skills>",
-    "Skill names only. Load a skill only when the task needs it: psyclaw_skill action=find with a few words about the task shows the skills that fit and what each does; psyclaw_skill name=<skill> loads one.",
-    ...groups,
+    "Each skill with what it is for. When the task matches a line, load that skill: psyclaw_skill name=<skill> gives its index (a short skill comes whole), and psyclaw_skill name=<skill> section=\"<heading>\" gives one part when you reach it. psyclaw_skill action=find looks skills up by a few words.",
+    ...byGroup.map(([group]) => rendered.get(group)!),
     "</available_skills>",
   ].join("\n");
   const before = systemPrompt.slice(0, start).replace(PI_SKILL_HINT, "Load a skill with psyclaw_skill (do not read skill files directly).");

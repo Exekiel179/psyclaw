@@ -11,7 +11,7 @@ import { basename, relative, resolve } from "node:path";
 import { atomicWriteFile } from "../project/jsonl.js";
 import { accessFor, loadDataAccess } from "../safety/data-access.js";
 import { coreSkillNames, enabledRecommendedSkillPaths } from "../skills/recommended.js";
-import { enabledLocalPromptPaths, enabledLocalSkillPaths, readSkillDocument } from "../skills/user-skills.js";
+import { enabledLocalPromptPaths, enabledLocalSkillPaths, readSkillDocument, readSkillHeader } from "../skills/user-skills.js";
 import {
   bundledCoreSkillsDir,
   loadCoreMethodSkills,
@@ -256,12 +256,17 @@ export async function recordInjection(cwd: string, rows: readonly SkillResolutio
   return resolution;
 }
 
+/**
+ * The chosen user skills that the model may read, as headers only (stage 1: discovery). The body is read
+ * later, in composeMethodInjection, for a skill whose header matched the task (stages 2 and 3).
+ */
 export async function userSkillsOutsideScriptOnly(cwd: string): Promise<Array<{
   name: string;
   path: string;
   description: string;
   topics: string[];
-  body: string;
+  /** Present only in tests; production reads it after a match. */
+  body?: string;
 }>> {
   const rules = await loadDataAccess(cwd);
   const excluded = new Set(coreSkillNames().map((name) => name.toLocaleLowerCase()));
@@ -270,15 +275,9 @@ export async function userSkillsOutsideScriptOnly(cwd: string): Promise<Array<{
   for (const skill of local.loaded) {
     const rel = relative(cwd, skill.path);
     if (accessFor(rel, rules.entries) === "script-only") continue;
-    const document = await readSkillDocument(skill.path);
-    if (!document) continue;
-    skills.push({
-      name: document.name,
-      path: skill.path,
-      description: document.description,
-      topics: document.topics,
-      body: document.body,
-    });
+    const header = await readSkillHeader(skill.path);
+    if (!header) continue;
+    skills.push({ name: header.name, path: skill.path, description: header.description, topics: header.topics });
   }
   return skills;
 }
@@ -348,7 +347,9 @@ export async function composeMethodInjection(options: {
   for (const topic of pending) {
     const coreSkill = coreByTopic.get(topic);
     if (!coreSkill) continue;
-    const user = users.find((skill) => skillMatchesTopic(skill, topic, coreSkill.name));
+    // Stage 2: match the task's topic against the headers. Stage 3: read the body of the one that matched.
+    const header = users.find((skill) => skillMatchesTopic(skill, topic, coreSkill.name));
+    const user = header && { ...header, body: header.body ?? (await readSkillDocument(header.path))?.body ?? "" };
     if (!user) {
       blocks.push({ topic, skill: coreSkill.name, path: coreSkill.path, source: "core", body: coreSkill.body });
       continue;

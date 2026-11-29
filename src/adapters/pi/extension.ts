@@ -53,7 +53,7 @@ import {
 } from "../../wake-options/runtime.js";
 import { panelHub } from "../../panel/hub.js";
 import { formatMcpListing, unwrapMcpResult } from "../../integrations/mcp-format.js";
-import { branchOf, findSkills, firstSentence, invokeSkill, readSkillSection, registrySkillListing, setSkillPathResolver, skillLoaded, type RegisteredSkill } from "../../session/skill-invoke.js";
+import { branchOf, findSkills, firstSentence, invokeSkill, readSkillSection, skillIndexBlock, registrySkillListing, setSkillPathResolver, skillLoaded, type RegisteredSkill } from "../../session/skill-invoke.js";
 import { formatDecisionsBrief, openDecisions, readDecisions, recordAsked, recordDeviation, recordSettled } from "../../research/decisions.js";
 import { askedRows, checkProblems, PRACTICE_PATH, renderPractice, rowFor, type PracticeCheck } from "../../research/practice.js";
 import { confirmIntent, INTENT_FIELDS, intentBrief, quoted, readIntent, recordSaid, renderIntent, restateIntent } from "../../research/intent.js";
@@ -3164,7 +3164,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       names: Type.Optional(Type.Array(Type.String(), { description: "action=choose: the local skills that fit the researcher's work (exact names from the list you were given); the others are not loaded" })),
       intent: Type.Optional(Type.String({ description: "action=choose: what the researcher said they work on, in their words" })),
       query: Type.Optional(Type.String({ description: "A few words about the task (action=find)" })),
-      section: Type.Optional(Type.String({ description: "Load only this section of the skill (its heading), e.g. one listed under 'Sections loaded on demand'" })),
+      section: Type.Optional(Type.String({ description: "Load one section of the skill by its heading (as listed in the skill's index); \"all\" loads the whole skill" })),
       purpose: Type.Optional(Type.String({ description: "Short user-facing reason for using this skill now" })),
     }),
     executionMode: "sequential",
@@ -3199,11 +3199,19 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         };
       }
       try {
-        if (params.section) {
+        if (params.section && params.section.trim().toLowerCase() !== "all") {
           const text = readSkillSection(path, params.section);
           return {
             content: [{ type: "text", text: text ?? `No section starting with "${params.section}" in ${name}.` }],
             details: { status: text ? "active" : "failed", name },
+          };
+        }
+        // Stage 3: a large skill comes as its index first; its sections load one at a time (section="all": whole).
+        const index = params.section?.trim().toLowerCase() === "all" ? undefined : skillIndexBlock(name, path);
+        if (index) {
+          return {
+            content: [{ type: "text", text: `正在使用 Skill：${name}${params.purpose ? `（${params.purpose}）` : ""}\nSkill directory (resolve relative paths against it): ${dirname(path)}\n\n${index}` }],
+            details: { status: "active", name, ...(params.purpose === undefined ? {} : { purpose: params.purpose }) },
           };
         }
         const instructions = await readFile(path, "utf8");

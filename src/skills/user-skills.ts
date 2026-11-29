@@ -1,4 +1,4 @@
-import { cp, lstat, mkdir, readFile, readdir, realpath, rm } from "node:fs/promises";
+import { cp, lstat, mkdir, readFile, readdir, realpath, rm, open, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, delimiter, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
@@ -134,6 +134,43 @@ export function parseSkillFrontmatter(text: string): { name?: string; descriptio
     const description = typeof metadata.description === "string" ? metadata.description.trim() : undefined;
     if (!name) return null;
     return { name, topics: stringList(metadata.topics), ...(description === undefined ? {} : { description }) };
+  } catch {
+    return null;
+  }
+}
+
+export interface SkillHeader {
+  name: string;
+  description: string;
+  topics: string[];
+}
+
+const headerCache = new Map<string, { mtimeMs: number; header: SkillHeader | null }>();
+
+/**
+ * Stage 1 of skill use (11-29): discovery reads only a skill's header (its YAML frontmatter: name, one-line
+ * description, declared topics), never the body. Only the first 16 KB of SKILL.md are read, and the result
+ * is cached by file time; the body is read later, for a skill that matched the task.
+ */
+export async function readSkillHeader(dir: string): Promise<SkillHeader | null> {
+  const file = join(dir, "SKILL.md");
+  try {
+    const { mtimeMs } = await stat(file);
+    const cached = headerCache.get(file);
+    if (cached && cached.mtimeMs === mtimeMs) return cached.header;
+    const handle = await open(file, "r");
+    let head: string;
+    try {
+      const buffer = Buffer.alloc(16_384);
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+      head = buffer.subarray(0, bytesRead).toString("utf8");
+    } finally {
+      await handle.close();
+    }
+    const meta = parseSkillFrontmatter(head);
+    const header = meta?.name ? { name: meta.name, description: meta.description ?? "", topics: meta.topics } : null;
+    headerCache.set(file, { mtimeMs, header });
+    return header;
   } catch {
     return null;
   }

@@ -13,16 +13,27 @@ const prompt = [
 ].join("\n");
 
 describe("skill registry", () => {
-  it("lists names only, grouped and sorted, and keeps the rest of the prompt", () => {
+  it("lists each skill's header (name and first sentence), grouped and sorted, and keeps the rest of the prompt", () => {
     const { systemPrompt, skills } = registrySkillListing(prompt);
     expect(skills.map((s) => s.name)).toEqual(["mne-erp", "analysis-plan", "deep-research"]);
-    expect(systemPrompt).toContain("PsyClaw: analysis-plan\nWriting: deep-research\nYours: mne-erp");
+    expect(systemPrompt).toContain("PsyClaw:\n- analysis-plan: Analysis-mode process skill & plan.\nWriting:\n- deep-research: Literature search and systematic review.\nYours:\n- mne-erp: ERP analysis of EEG/MEG via MNE.");
+    expect(systemPrompt).not.toContain("Long tail text");
     expect(systemPrompt).not.toContain("<description>");
     expect(systemPrompt).not.toContain("SKILL.md");
     expect(systemPrompt).toContain("Load a skill with psyclaw_skill");
     expect(systemPrompt.startsWith("intro")).toBe(true);
     expect(systemPrompt.endsWith("tail")).toBe(true);
     expect(registrySkillListing(prompt).systemPrompt).toBe(systemPrompt); // stable across turns
+  });
+
+  it("falls back to names for the largest groups past the budget", async () => {
+    const { SKILL_LISTING_BUDGET } = await import("../../src/session/skill-invoke.js");
+    const many = Array.from({ length: 80 }, (_v, i) => `  <skill>\n    <name>s${i}</name>\n    <description>${"x".repeat(100)}.</description>\n    <location>/home/u/.claude/skills/s${i}/SKILL.md</location>\n  </skill>`);
+    const big = ["<available_skills>", ...many, "  <skill>\n    <name>analysis-plan</name>\n    <description>Plan.</description>\n    <location>/pkg/skills/core/analysis-plan/SKILL.md</location>\n  </skill>", "</available_skills>"].join("\n");
+    const { systemPrompt } = registrySkillListing(big);
+    expect(systemPrompt).toContain("Yours (names only): s0, s1, s10");
+    expect(systemPrompt).toContain("- analysis-plan: Plan.");
+    expect(systemPrompt.length).toBeLessThan(SKILL_LISTING_BUDGET + 1_000);
   });
 
   it("finds skills by task words", () => {

@@ -32,3 +32,24 @@ describe("skill selection (opt-in)", () => {
     expect(skillMatchesTopic({ ...erp, topics: ["multilevel"] }, "multilevel", "method-multilevel")).toBe(true);
   });
 });
+
+describe("discover headers → match → inject", () => {
+  it("reads only headers, matches a declared topic, then reads that skill's body as an index", async () => {
+    const { userSkillsOutsideScriptOnly, composeMethodInjection } = await import("../../src/analysis/skill-resolution.js");
+    const { chooseLocalSkills } = await import("../../src/skills/user-skills.js");
+    const root = await mkdtemp(join(tmpdir(), "psyclaw-skill-stages-"));
+    const sections = Array.from({ length: 4 }, (_v, i) => `## Part ${i + 1}\nStep ${i + 1} of the moderation workflow.\n${"detail ".repeat(150)}\n`).join("\n");
+    for (const [name, topics] of [["my-moderation", "topics:\n  - interactions\n"], ["eeg-erp", ""]] as const) {
+      await mkdir(join(root, ".psyclaw", "skills", name), { recursive: true });
+      await writeFile(join(root, ".psyclaw", "skills", name, "SKILL.md"), `---\nname: ${name}\ndescription: ${name} — moderation and baseline condition contrasts\n${topics}---\n${sections}`, "utf8");
+    }
+    await chooseLocalSkills(root, ["my-moderation", "eeg-erp"], "user");
+    const headers = await userSkillsOutsideScriptOnly(root);
+    expect(headers.map((h) => [h.name, h.topics, h.body])).toEqual([["eeg-erp", [], undefined], ["my-moderation", ["interactions"], undefined]]);
+    const composed = await composeMethodInjection({ cwd: root, topics: ["interactions", "change-scores"], seen: new Set(), hasUI: false, userSkills: headers });
+    expect(composed.text).toContain('<skill-index name="my-moderation"');
+    expect(composed.text).toContain("- Part 1 — Step 1 of the moderation workflow.");
+    expect(composed.text).not.toContain("detail detail");
+    expect(composed.text).not.toContain("eeg-erp"); // no declared topic: never injected
+  });
+});
