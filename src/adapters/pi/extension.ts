@@ -3337,7 +3337,15 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         }
         // confirm: one choice box per open item, recommendation first so Enter takes it.
         if (e.confirmed_at && !estimandStale(e)) return out(`${id} is already confirmed.`);
-        // The researcher's own words come first: no confirmation before they have answered in chat once.
+        if ((e.confirms ?? 0) >= MAX_CONFIRMS) throw new Error(`${id} was already put to the researcher ${MAX_CONFIRMS} times. Use your recommendation for what is still open (by "analyst" with the reason "the researcher did not choose") and go on.`);
+        // Time budget: with under 40% left, settle the rest by recommendation so the analysis can run.
+        const share = shellClock.budgetLeftShare();
+        if (share !== undefined && share < 0.4) {
+          const notes = settleByRecommendation(s, id, "not put to the researcher because of the time limit");
+          saveSpec(cwd, s);
+          return out([`${id}: confirmed without a card (time budget nearly used).`, ...notes, "Run the analysis and record the results now; say in the report which choices the researcher did not see."].join("\n"));
+        }
+        // The researcher's own words come first: no confirmation before they have answered once (in chat, or on a card).
         const userTurns = (() => {
           try {
             const branch = (ctx.sessionManager as { getBranch?: () => unknown[] } | undefined)?.getBranch?.() ?? [];
@@ -3351,16 +3359,9 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
             }).length;
           } catch { return 2; }
         })();
-        if (ctx.hasUI && userTurns < 2) {
+        const answeredOnCard = (await readDecisions(cwd).catch(() => [])).some((d) => (d as { by?: string }).by === "researcher");
+        if (ctx.hasUI && userTurns < 2 && !answeredOnCard) {
           return out("Before the first confirmation, ask the researcher in chat, openly, how they planned to analyse each research question (sample, outcome coding, model, covariates, what to report), and stop until they answer. Then put their words into the specification (by \"researcher\" with the quote) and confirm what is still open.", true);
-        }
-        if ((e.confirms ?? 0) >= MAX_CONFIRMS) throw new Error(`${id} was already put to the researcher ${MAX_CONFIRMS} times. Use your recommendation for what is still open (by "analyst" with the reason "the researcher did not choose") and go on.`);
-        // Time budget: with under 40% left, settle the rest by recommendation so the analysis can run.
-        const share = shellClock.budgetLeftShare();
-        if (share !== undefined && share < 0.4) {
-          const notes = settleByRecommendation(s, id, "not put to the researcher because of the time limit");
-          saveSpec(cwd, s);
-          return out([`${id}: confirmed without a card (time budget nearly used).`, ...notes, "Run the analysis and record the results now; say in the report which choices the researcher did not see."].join("\n"));
         }
         const items = cardItems(e);
         if (!ctx.hasUI) {
