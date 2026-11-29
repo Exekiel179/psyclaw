@@ -3341,7 +3341,14 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         const userTurns = (() => {
           try {
             const branch = (ctx.sessionManager as { getBranch?: () => unknown[] } | undefined)?.getBranch?.() ?? [];
-            return branch.filter((entry) => (entry as { message?: { role?: string } }).message?.role === "user").length;
+            // Only the researcher's own messages count, not PsyClaw's own nudges ("[psyclaw] ...").
+            return branch.filter((entry) => {
+              const m = (entry as { message?: { role?: string; content?: unknown } }).message;
+              if (m?.role !== "user") return false;
+              const c = m.content;
+              const text = typeof c === "string" ? c : Array.isArray(c) ? c.map((x) => (x as { text?: string }).text ?? "").join("") : "";
+              return !text.trimStart().startsWith("[psyclaw]");
+            }).length;
           } catch { return 2; }
         })();
         if (ctx.hasUI && userTurns < 2) {
