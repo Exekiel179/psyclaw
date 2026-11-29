@@ -12,7 +12,7 @@ Use this skill only in **analysis** mode. Do not start academic/ARS writing from
 
 1. **Clarify + light EDA** — Inspect `data/clean` once; write a compact profile. Ask only high-value clarifying questions.
    - No clear research question (no stated question, hypothesis, outcome or comparison)? Do not build a plan yet. Ask with `psyclaw_ask`: brainstorm 2-4 answerable questions from the data (recommended when there is none yet), grill a rough idea one point at a time, or a short exploratory profile only. For the first two, load `academic-grill` with `psyclaw_skill` and follow it; come back to stage 2 once a question is chosen.
-2. **From hypotheses to models (required table)** — Before the cards, fill in the table under "Hypotheses to models" in `analysis/plans/plan.md` (the workspace template already has its header; keep the columns), one row per hypothesis and one per exploratory variable:
+2. **From hypotheses to models (required table)** — Before submitting the plan, fill in the table under "Hypotheses to models" in `analysis/plans/plan.md` (the workspace template already has its header; keep the columns), one row per hypothesis and one per exploratory variable:
 
    | ID | Scope as worded | Outcome | Focal term | Implied tests | Status |
    | --- | --- | --- | --- | --- | --- |
@@ -21,25 +21,17 @@ Use this skill only in **analysis** mode. Do not start academic/ARS writing from
    - **Implied tests** follow the standing method rules in the plan template. Detail for change scores, interactions, mediation, multilevel models, SEM, and reporting is injected from the matching method skill. Do not treat this process skill as that reference.
    - **Status**: `confirmatory` or `exploratory`; every implied test enters the multiplicity plan.
 
-   Re-read the table before writing the report and state, for each implied test, the result or why it was not run. These tests are the first candidates for the "concrete new method" option on the cards below, and the table goes into the plan you submit for approval.
+   Re-read the table before writing the report and state, for each implied test, the result or why it was not run. These tests belong in the plan message, and the table goes into the plan you submit.
 2b. **Decision points and verdict rules (required, before any outcome model)** — Every analytic fork is one decision in the project's decision record. Code writes `notes/decisions.md` and the plan's Decisions section from it; do not write decision tables by hand.
    - One decision per analytic fork: sample and exclusion rules, coding and scoring keys, unit of analysis, groups analysed separately or pooled, model family and estimator, random effects and covariates, missing data, alpha, multiplicity family and method, criteria for support.
-   - Who settles it: the brief (`psyclaw_decide` by `brief`, with the quote), a convention almost any competent analyst would choose (`psyclaw_decide` by `analyst`, with the reason), or the researcher when the brief and data leave it open and reasonable analysts differ (`psyclaw_ask`). A standing method rule or an injected method skill is a default, not a settlement: when the brief does not settle a fork that such a rule covers, ask. Alpha, tails, multiplicity, and support rules are declarations, not questions: record them by `analyst`.
+   - Who settles it: the brief (by `brief`, with the quote), a convention almost any competent analyst would choose (by `analyst`, with the reason), or the researcher when the brief and data leave it open and reasonable analysts differ (open, with options and your recommendation). A standing method rule or an injected method skill is a default, not a settlement: when the brief does not settle a fork that such a rule covers, leave it open. Alpha, tails, multiplicity, and support rules are declarations, not questions: settle them by `analyst`.
    - With no one to ask (unattended), make the option closest to the brief's wording primary, run the main alternative as a labelled sensitivity analysis, and report both when their conclusions differ.
    - Verdict rules are locked before the first outcome model. A later change is a deviation: record it with `psyclaw_decide` (same id) and its reason.
-3. **Per-analysis choices (required)** — Do **not** dump one mega-plan and stop. For **each** analysis you propose, put one question with `psyclaw_ask` (code records the question and the answer):
-   - Question (what this analysis answers)
-   - Options: **first option must be a concrete new method**; you may add alternatives; put「已经足够，先执行已选」**last**, never as the default recommendation
-   - Your recommendation with rationale
-   - Wait for the user to pick (or say「可以」to accept the recommendation) before adding the next analysis. If they answer in text, record it with `psyclaw_decide` (by `researcher`, their words as the quote, the same id)
-   - Soft「可以 / 确认」only settles the current card — it does **not** authorize scripts
-4. **Overall plan approval (required unless `/plan auto`)** — Submit the plan with `psyclaw_plan` action=submit. After every decision is settled (none open in the record), ask the user to approve the whole plan, preferably on an approval card (approve / revise one element). Once every choice is settled, a plain yes (可以 / 批准 / ok) approves the plan; while a choice is still open, a yes settles only the current card.
-
-   When the approver can only pick from options (no free text), a two-option approve/revise card leaves you guessing what to change. Submit the plan, including the hypotheses-to-models table, as:
-   - `approve` — approve the plan as written
-   - `revise_<element>` — one option per element a reviewer might change (for example `revise_outcome`, `revise_covariates`, `revise_h2a_scope`), each stating the concrete alternative you would adopt
-
-   If a revise option is chosen, apply that alternative and resubmit the same card once. Do not ask open follow-up questions about what to change.
+3. **The whole plan in one message (required)** — Submit the plan with `psyclaw_plan` action=submit, every decision point in `decisions` (with its `rq` label). Code numbers them D1…Dn and returns one message: post it as your whole reply, unchanged, and stop. Do not ask cards before the researcher's reply.
+   - For each research question, offer the analyses a reviewer would expect (the tests the hypotheses-to-models table implies, standard breakdowns and sensitivity analyses) as points or as listed analyses; the message asks the researcher to name what is missing.
+4. **The researcher's reply (required unless `/plan auto`)** — Record it with one `psyclaw_plan` action=answers call: the reply as `quote`, one answer per point it names (option number, or their own approach as text), `rest` = recommended when it accepts the recommendations for the rest, `approved` when it approves, `additions` for the analyses it says are missing. Code records each decision and approves the plan once nothing is open.
+   - Ask a `psyclaw_ask` card only for a point the reply leaves unclear, one card per point, the same id. If they answer in text, record it with `psyclaw_decide` (by `researcher`, their words as the quote, the same id).
+   - Once every point is settled, a plain yes (可以 / 批准 / ok) approves the plan.
 5. **Auto mode** — If the researcher ran `/plan auto`, proceed without ritual, but every report/script summary must state **「未经人审批」**.
 6. **Crosscheck / verify (human-gated)** — Do **not** start `/check quick` or `/check full` automatically. After scripts (or before a costly pass), ask whether to open that block; only run it after an explicit yes. Skipping must mark **「未经核对」**.
 7. **Execute: decoupled steps, checked as you go**
@@ -55,9 +47,9 @@ Use this skill only in **analysis** mode. Do not start academic/ARS writing from
 
 ## Volume rule
 
-While building the plan, never tell the user “分析方法已经足够了” as a closing statement. If the plan is getting long, still offer **another concrete method as option 1**, and only then offer「已经足够」as an explicit selectable option.
+While building the plan, never tell the user “分析方法已经足够了” as a closing statement; the plan message itself asks the researcher what is missing.
 
-This applies before approval only. Once the deliverables the request names are done, do not open cards for further analyses or checks. If a time budget is set and time is left, complete the analysis in the same deliverables first (standard sensitivity analyses, every model term, the usual breakdowns), without asking; then name the most useful extension in one sentence and stop.
+Once the deliverables the request names are done, do not open cards for further analyses or checks. If a time budget is set and time is left, complete the analysis in the same deliverables first (standard sensitivity analyses, every model term, the usual breakdowns), without asking; then name the most useful extension in one sentence and stop.
 
 ## Persistence
 

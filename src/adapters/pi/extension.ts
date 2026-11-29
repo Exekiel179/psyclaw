@@ -1,6 +1,6 @@
 import { createEditToolDefinition, DefaultPackageManager, getAgentDir, SettingsManager, type ExtensionAPI, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { withArgRepair } from "./arg-repair.js";
-import { applyAnswers, ATTR_ZH, cardItems, cardText, gaps as estimandGaps, loadSpec, MAX_CONFIRMS, materialsText, recordResult, researchQuestionLabels, saveSpec, settleByRecommendation, SPEC_JSON, SPEC_MD, stale as estimandStale, writeSpec, type Answer } from "../../analysis/estimand.js";
+import { applyAnswers, applyReply, ATTR_ZH, cardItems, cardText, planMessage as estimandPlanMessage, toConfirm as estimandsToConfirm, gaps as estimandGaps, loadSpec, MAX_CONFIRMS, materialsText, recordResult, researchQuestionLabels, saveSpec, settleByRecommendation, SPEC_JSON, SPEC_MD, stale as estimandStale, writeSpec, type Answer } from "../../analysis/estimand.js";
 import { APPROVAL_QUESTION, ASK_RESEARCHER_QUESTION, DecisionModel, HAS_QUESTION_QUESTION, ROUTE_QUESTION, WRITING_SKILL_QUESTION } from "../../router/decision-model.js";
 import { lacksResearchQuestion } from "../../analysis/stats-router.js";
 import { isInstructionResult, isObservationEvidence, maskedPlaceholderReason, maskHeavyParts, maskToolObservationsStable, observationSettledLimit } from "./observation-mask.js";
@@ -55,6 +55,7 @@ import { panelHub } from "../../panel/hub.js";
 import { formatMcpListing, unwrapMcpResult } from "../../integrations/mcp-format.js";
 import { branchOf, findSkills, firstSentence, invokeSkill, readSkillSection, registrySkillListing, setSkillPathResolver, skillLoaded, type RegisteredSkill } from "../../session/skill-invoke.js";
 import { formatDecisionsBrief, openDecisions, readDecisions, recordAsked, recordSettled } from "../../research/decisions.js";
+import { isPlanPointId, numberPoints, pointLabel, renderPlanMessage, settleFromReply, type PlanPoint } from "../../research/plan-message.js";
 import type { WakeOptionsAnswer } from "../../panel/hub.js";
 import {
   enabledLocalSkillPaths,
@@ -1804,6 +1805,23 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         if (meaning) approves = meaning === "approve";
       }
     }
+    // The researcher's reply to the numbered plan message settles every point at once (plan-message.ts).
+    if (mode === "research" && !trimmed.startsWith("/")) {
+      const pending = await readActiveAnalysisPlan(ctx.cwd).catch(() => null);
+      const points = pending && ["awaiting-confirm", "ready", "reviewing"].includes(pending.status)
+        ? (await openDecisions(ctx.cwd, pending.id)).filter((d) => isPlanPointId(d.id))
+        : [];
+      if (pending && points.length > 0) {
+        return {
+          action: "transform",
+          text: [
+            event.text,
+            "",
+            `[psyclaw] This is the researcher's reply to the numbered plan (open: ${points.map((d) => pointLabel(d.id)).join(", ")}). Record it now with one psyclaw_plan action=answers call: quote = the reply unchanged; answers = one entry per point it names (option number, or text for their own approach); rest = recommended if it accepts the recommendations for the rest, else open; approved = ${approves ? "true (it reads as an approval)" : "true only if it approves the plan"}; additions = analyses it says are missing. Ask a psyclaw_ask card only for a point the reply leaves unclear.`,
+          ].join("\n"),
+        };
+      }
+    }
     if (mode === "research" && approves) {
       const plan = await readActiveAnalysisPlan(ctx.cwd);
       if (plan && (plan.status === "clarifying" || plan.status === "drafting")) {
@@ -1812,7 +1830,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           action: "transform",
           text: invokeSkill("analysis-plan", [
             `The researcher said "${trimmed}", but plan ${plan.id} has not been submitted yet (status: ${plan.status}).`,
-            "Settle what is still open with psyclaw_ask, submit the proposal with psyclaw_plan action=submit, then ask for approval. Do not run the confirmatory analysis yet.",
+            "Submit the proposal with psyclaw_plan action=submit, every decision point in decisions, and post the numbered message it returns. Do not run the confirmatory analysis yet.",
           ].join("\n"), skillLoaded(branchOf(ctx), "analysis-plan")),
         };
       }
@@ -3299,9 +3317,13 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "psyclaw_spec",
     label: "估计量说明书",
-    description: "The analysis specification (analysis mode): analysis/spec.json, one estimand per quantity the study reports. action=write: estimands {E1: {rq, quantity, shell, attrs: {population, outcome, contrast, summary, model, adjustment, missing, interval}}}, each attribute {value, by: brief|researcher, quote} or {by: analyst|open, options: [...], recommended: <number>, reason}; estimands not given are kept, null removes one without a result. action=confirm id=E1: code shows the researcher every choice not fixed by the brief or their words and records the answers. action=record id, values, evidence_file: the numbers of a confirmed estimand and the output file that holds them. action=waive id, reason. action=status: what is still missing.",
+    description: "The analysis specification (analysis mode): analysis/spec.json, one estimand per quantity the study reports. action=write: estimands {E1: {rq, quantity, shell, attrs: {population, outcome, contrast, summary, model, adjustment, missing, interval}}}, each attribute {value, by: brief|researcher, quote} or {by: analyst|open, options: [...], recommended: <number>, reason}; estimands not given are kept, null removes one without a result. action=confirm (no id): code returns one numbered message with every open choice of every estimand still to confirm; post it as your whole reply and stop. action=answers: the researcher's one reply (quote, answers [{item: E1.2, option or text}], rest, additions). action=confirm id=E1: choice boxes for an estimand the reply left unclear. action=record id, values, evidence_file: the numbers of a confirmed estimand and the output file that holds them. action=waive id, reason. action=status: what is still missing.",
     parameters: Type.Object({
-      action: Type.Union([Type.Literal("write"), Type.Literal("confirm"), Type.Literal("record"), Type.Literal("waive"), Type.Literal("status")]),
+      action: Type.Union([Type.Literal("write"), Type.Literal("confirm"), Type.Literal("answers"), Type.Literal("record"), Type.Literal("waive"), Type.Literal("status")]),
+      answers: Type.Optional(Type.Array(Type.Object({ item: Type.String({ description: "E1.2" }), option: Type.Optional(Type.Number({ description: "1-based option number" })), text: Type.Optional(Type.String({ description: "The researcher's own approach, in their words" })) }))),
+      rest: Type.Optional(Type.Union([Type.Literal("recommended"), Type.Literal("open")])),
+      quote: Type.Optional(Type.String({ description: "answers: the researcher's reply, unchanged" })),
+      additions: Type.Optional(Type.Array(Type.String())),
       estimands: Type.Optional(Type.Object({}, { additionalProperties: true })),
       id: Type.Optional(Type.String()),
       values: Type.Optional(Type.Object({}, { additionalProperties: true })),
@@ -3322,6 +3344,33 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         }
         const s = loadSpec(cwd);
         const id = String(params.id ?? "").trim();
+        if (s && params.action === "confirm" && !id) {
+          const ids = estimandsToConfirm(s);
+          if (!ids.length) return out("Every estimand is confirmed.");
+          const share = shellClock.budgetLeftShare();
+          if (share !== undefined && share < 0.4) {
+            const notes = ids.flatMap((x) => settleByRecommendation(s, x, "not put to the researcher because of the time limit"));
+            saveSpec(cwd, s);
+            return out([`${ids.join(", ")}: confirmed without asking (time budget nearly used).`, ...notes, "Run the analysis and record the results now; say in the report which choices the researcher did not see."].join("\n"));
+          }
+          return out([`Post the message below to the researcher as your whole reply, unchanged, then stop and wait. Record their reply with psyclaw_spec action=answers.`, "", estimandPlanMessage(s, ids)].join("\n"));
+        }
+        if (s && params.action === "answers") {
+          const quote = String(params.quote ?? "").trim();
+          if (!quote) throw new Error("answers needs quote: the researcher's reply, unchanged");
+          const ids = estimandsToConfirm(s);
+          const r = applyReply(s, ids, (params.answers ?? []) as Array<{ item: string; option?: number; text?: string }>, params.rest === "recommended" ? "recommended" : "open");
+          saveSpec(cwd, s);
+          for (const x of r.settled) {
+            await recordSettled(cwd, { id: `${x.id}.${x.attr}`, question: `${x.id} ${ATTR_ZH[x.attr]}`, by: "researcher", choice: x.choice, quote, via: "text" }).catch(() => undefined);
+          }
+          const additions = (params.additions ?? []).map((a) => String(a).trim()).filter(Boolean);
+          return out([
+            ...r.notes,
+            ...(additions.length ? [`The researcher wants these too: ${additions.join("; ")}. Add them as estimands (action=write, by "researcher" with their words) or to the shells, and report them.`] : []),
+            r.left.length ? `Still unconfirmed: ${r.left.join(", ")}. Ask only what the reply left unclear (action=confirm id=…).` : "Every estimand is confirmed. Run the analysis now; do not ask the researcher again before the deliverables are done.",
+          ].join("\n"));
+        }
         const e = s?.estimands[id];
         if (!s || !e) throw new Error(`No estimand ${id || "(id missing)"}. Write the specification with action=write first.`);
         if (params.action === "waive") {
@@ -3405,10 +3454,28 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "psyclaw_plan",
     label: "分析方案",
-    description: "The analysis plan for this project (research mode). action=submit records the proposal (primary outcome, primary analysis, methods, missing data, multiplicity, exclusions) and puts it up for the researcher's approval; the researcher approves with a plain yes once no decision is open. action=status shows the plan, its open decisions and what is missing. Running project scripts (other than explore/eda/profile/check ones) waits until the plan is approved.",
+    description: "The analysis plan for this project (research mode). action=submit records the proposal (primary outcome, primary analysis, methods, missing data, multiplicity, exclusions) with every decision point in `decisions`; code numbers them D1…Dn and returns one message for the researcher, which you post as your whole reply, then stop. action=answers records the researcher's one reply to that message (all points in one call) and approves the plan when they approved and nothing is left open. action=status shows the plan, its open decisions and what is missing. Running project scripts (other than explore/eda/profile/check ones) waits until the plan is approved.",
     parameters: Type.Object({
-      action: Type.Union([Type.Literal("submit"), Type.Literal("status")]),
+      action: Type.Union([Type.Literal("submit"), Type.Literal("answers"), Type.Literal("status")]),
       goal: Type.Optional(Type.String({ description: "Research goal; used when no plan exists yet" })),
+      decisions: Type.Optional(Type.Array(Type.Object({
+        rq: Type.Optional(Type.String({ description: "Research-question label, e.g. RQ2" })),
+        question: Type.String(),
+        options: Type.Optional(Type.Array(Type.String())),
+        recommended: Type.Optional(Type.Number({ description: "1-based index of your recommended option" })),
+        by: Type.Optional(Type.Union([Type.Literal("open"), Type.Literal("brief"), Type.Literal("analyst")], { description: "open (default): the researcher decides; brief: the materials settle it (quote); analyst: a convention settles it (reason)" })),
+        quote: Type.Optional(Type.String()),
+        reason: Type.Optional(Type.String()),
+      }), { description: "submit: every decision point of the plan, per research question (sample and exclusions, outcome coding, contrast, summary measure, model, covariates and reference groups, missing data, intervals and multiplicity, what to report)" })),
+      answers: Type.Optional(Type.Array(Type.Object({
+        d: Type.String({ description: "The point, e.g. D3" }),
+        option: Type.Optional(Type.Number({ description: "1-based option number the researcher picked" })),
+        text: Type.Optional(Type.String({ description: "The researcher's own approach, in their words" })),
+      }), { description: "answers: one entry per point the researcher's reply names" })),
+      rest: Type.Optional(Type.Union([Type.Literal("recommended"), Type.Literal("open")], { description: "answers: recommended when the reply accepts the recommendations for the points it does not name (e.g. 全部按推荐, 其余同意, approve as proposed); open otherwise" })),
+      approved: Type.Optional(Type.Boolean({ description: "answers: true when the reply approves the plan" })),
+      quote: Type.Optional(Type.String({ description: "answers: the researcher's reply, unchanged" })),
+      additions: Type.Optional(Type.Array(Type.String(), { description: "answers: analyses the researcher says the plan missed; they are added to the plan" })),
       primaryOutcome: Type.Optional(Type.String()),
       primaryAnalysis: Type.Optional(Type.String()),
       proposedMethods: Type.Optional(Type.Array(Type.String())),
@@ -3427,6 +3494,42 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           const findings = validateAnalysisPlan(plan).findings.map((f) => `- ${f.severity}: ${f.message}`);
           return { content: [{ type: "text", text: [formatAnalysisPlanStatus(plan, open.length), ...(findings.length ? ["缺口：", ...findings] : [])].join("\n") }], details: { planId: plan.id, status: plan.status } };
         }
+        if (params.action === "answers") {
+          if (!plan || !["awaiting-confirm", "ready", "reviewing"].includes(plan.status)) {
+            return { content: [{ type: "text", text: `没有等研究者回复的方案（状态：${plan?.status ?? "无"}）。` }], details: { status: plan?.status ?? "none" }, isError: true };
+          }
+          const quote = params.quote?.trim();
+          if (!quote) throw new Error("answers needs quote: the researcher's reply, unchanged");
+          const open = (await openDecisions(ctx.cwd, plan.id)).filter((d) => isPlanPointId(d.id));
+          const { settle, left, problems } = settleFromReply(open, params.answers ?? [], params.rest ?? "open");
+          for (const step of settle) {
+            await recordSettled(ctx.cwd, { id: step.id, by: "researcher", choice: step.choice, quote, via: "text", planId: plan.id });
+          }
+          const additions = (params.additions ?? []).map((a) => a.trim()).filter(Boolean);
+          if (additions.length) {
+            plan = await writeAnalysisPlan(ctx.cwd, advanceAnalysisPlan(plan, { type: "draft", exploratoryAnalyses: [...(plan.exploratoryAnalyses ?? []), ...additions] }));
+          }
+          const stillOpen = await openDecisions(ctx.cwd, plan.id);
+          const lines = [
+            `记下 ${settle.length} 项（${settle.filter((x) => x.named).length} 项研究者点名，${settle.filter((x) => !x.named).length} 项按推荐）。`,
+            ...(additions.length ? [`研究者要补的分析已加进方案：${additions.join("；")}。Run them and report them like the planned ones.`] : []),
+            ...problems.map((p) => `- ${p}`),
+          ];
+          if (stillOpen.length) {
+            lines.push(`还没定：${stillOpen.map((d) => `${pointLabel(d.id)}（${d.question}）`).join("；")}。The reply leaves these unclear: ask only these, one psyclaw_ask card each (same id), then wait.`);
+            if (left.length === 0 && problems.length === 0) lines.push("（这些不是本条方案消息里的点。）");
+            return { content: [{ type: "text", text: lines.join("\n") }], details: { planId: plan.id, open: stillOpen.map((d) => d.id) } };
+          }
+          if (params.approved) {
+            const status = await approvePlanFromCard(ctx.cwd);
+            if (status === "running") {
+              lines.push(`方案 ${plan.id} 已批准，开始执行。Run the analysis as decided now; do not ask the researcher again before the deliverables are done.`);
+              return { content: [{ type: "text", text: lines.join("\n") }], details: { planId: plan.id, status } };
+            }
+          }
+          lines.push("全部定下了。Ask the researcher to approve the plan with a plain yes (可以 / 批准), then stop.");
+          return { content: [{ type: "text", text: lines.join("\n") }], details: { planId: plan.id, status: plan.status } };
+        }
         if (!plan || plan.status === "completed") {
           plan = createAnalysisPlan({ goal: params.goal?.trim() || params.primaryAnalysis?.trim() || "analysis" });
         }
@@ -3436,17 +3539,22 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         // Decision coverage: each research question needs its analysis choices settled before the plan
         // goes to the researcher (the 11-29 PI run asked 4 cards for 5 RQs and scored lowest).
         // Asked twice already: let it through, with the gap stated.
+        const numbered = numberPoints(plan.id, (params.decisions ?? []) as PlanPoint[]);
+        if (numbered.problems.length) {
+          return { content: [{ type: "text", text: ["方案还没提交：", ...numbered.problems.map((p) => `- ${p}`), "Fix these points and submit again."].join("\n") }], details: { planId: plan.id, status: plan.status }, isError: true };
+        }
         const labels = researchQuestionLabels(`${materialsText(ctx.cwd)}\n${userTexts(ctx)}`);
         if (labels.length > 0) {
           const recorded = await readDecisions(ctx.cwd).catch(() => []);
           const text = (d: unknown) => JSON.stringify(d).toUpperCase().replace(/\s+/g, "");
-          const thin = labels.filter((label) => recorded.filter((d) => text(d).includes(label) || /ALLRQ|EVERYRQ|所有研究问题|全部研究问题/.test(text(d))).length < 3);
+          const all = [...recorded.filter((d) => !isPlanPointId(d.id)), ...numbered.points];
+          const thin = labels.filter((label) => all.filter((d) => text(d).includes(label) || /ALLRQ|EVERYRQ|所有研究问题|全部研究问题/.test(text(d))).length < 3);
           planSubmitTries += 1;
           if (thin.length > 0 && planSubmitTries <= 2) {
             return { content: [{ type: "text", text: [
-              `方案还没提交：这些研究问题记下的决定少于 3 项：${thin.join("、")}。`,
+              `方案还没提交：这些研究问题的决定点少于 3 项：${thin.join("、")}。`,
               "For each of them, go through population (sample, exclusions, subgroups), outcome coding, contrast, summary measure, model, covariates and reference groups, missing data, and intervals / multiplicity.",
-              "Ask the researcher with psyclaw_ask about every one the brief leaves open, and record conventions with psyclaw_decide (by analyst, with the reason). Put the research-question label (e.g. RQ2) in each question. Then submit again.",
+              "Put every one into `decisions` with its rq label (e.g. RQ2): open ones with options and your recommendation, brief-settled ones with by brief and the quote, conventions with by analyst and the reason. Then submit again.",
             ].join("\n") }], details: { planId: plan.id, status: plan.status, thin }, isError: true };
           }
         }
@@ -3461,6 +3569,33 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           ...(params.exclusionCriteria === undefined ? {} : { exclusionCriteria: params.exclusionCriteria }),
         });
         plan = await writeAnalysisPlan(ctx.cwd, plan);
+        if (numbered.points.length) {
+          // A resubmission replaces the earlier numbering: points the researcher already settled keep their answer.
+          const settledBefore = new Map((await readDecisions(ctx.cwd).catch(() => [])).filter((d) => d.status === "settled" && d.by === "researcher").map((d) => [d.id, d]));
+          for (const p of numbered.points) {
+            const options = p.options!.map((label, i) => ({ id: String(i + 1), label }));
+            const question = `${p.rq ? `${p.rq} ` : ""}${p.question}`;
+            if (settledBefore.get(p.id)?.question === question) continue;
+            if (!p.open) {
+              await recordSettled(ctx.cwd, { id: p.id, question, by: p.by as "brief" | "analyst", choice: p.options![p.recommended! - 1] ?? p.quote ?? p.reason!, ...(p.quote ? { quote: p.quote } : {}), ...(p.reason ? { reason: p.reason } : {}), options, planId: plan.id });
+            } else {
+              await recordAsked(ctx.cwd, { id: p.id, question, options, recommendation: p.options![p.recommended! - 1]!, planId: plan.id, context: "plan-message" });
+            }
+          }
+          const kept = new Set(numbered.points.map((p) => p.id));
+          for (const d of await openDecisions(ctx.cwd, plan.id)) {
+            if (isPlanPointId(d.id) && !kept.has(d.id)) await recordSettled(ctx.cwd, { id: d.id, by: "analyst", choice: "（不再需要）", reason: "removed from the resubmitted plan", planId: plan.id });
+          }
+          const message = renderPlanMessage(plan, numbered.points);
+          return {
+            content: [{ type: "text", text: [
+              `方案 ${plan.id} 已提交。Post the message below to the researcher as your whole reply, unchanged, then stop and wait. Do not ask cards before their reply.`,
+              "",
+              message,
+            ].join("\n") }],
+            details: { planId: plan.id, status: plan.status, points: numbered.points.map((p) => p.id) },
+          };
+        }
         const open = await openDecisions(ctx.cwd, plan.id);
         const findings = validateAnalysisPlan(plan).findings.filter((f) => f.rule.startsWith("missing-")).map((f) => `- ${f.message}`);
         return {

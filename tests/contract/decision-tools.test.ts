@@ -133,4 +133,47 @@ describe("decision tools", () => {
     expect((await readActiveAnalysisPlan(root))?.status).toBe("running");
     expect(await runScript("r3", "python3 analysis/scripts/run_all.py")).toBeUndefined();
   });
+
+  it("puts the whole plan in one numbered message and settles it from one reply", async () => {
+    const { tools, handlers } = load();
+    const root = await mkdtemp(join(tmpdir(), "psyclaw-plan-message-"));
+    await bootstrapProject({ root, goal: "plan message", paradigm: "survey-observational" });
+    await writeAnalysisPlan(root, { ...createAnalysisPlan({ goal: "plan message" }), status: "drafting" });
+    const ctx = {
+      cwd: root,
+      hasUI: true,
+      ui: { notify() {}, select: async () => undefined },
+      sessionManager: { getBranch: () => [{ type: "custom", customType: "psyclaw-session-mode", data: { mode: "research" } }] },
+    };
+    const submitted = await tools.get("psyclaw_plan").execute("p1", {
+      action: "submit", primaryOutcome: "rt", primaryAnalysis: "Welch t test",
+      decisions: [
+        { question: "Outliers", options: ["trim 2.5 SD", "keep all"], recommended: 1 },
+        { question: "Covariates", options: ["none", "age"], recommended: 2 },
+        { question: "Alpha", by: "analyst", reason: "0.05 two-sided" },
+      ],
+    }, undefined, undefined, ctx);
+    const text = submitted.content[0].text;
+    expect(text).toContain("Post the message below");
+    expect(text).toContain("**D1** Outliers");
+    expect(text).toContain("**D3** Alpha");
+    const plan = await readActiveAnalysisPlan(root);
+    expect((await readDecisions(root)).filter((d) => d.status === "open").map((d) => d.id)).toEqual([`${plan!.id}:D1`, `${plan!.id}:D2`]);
+
+    const reply = await handlers.get("input")!({ text: "D2 选 1，其余按推荐，批准。另外加一个按性别分组的分析", source: "interactive" }, ctx);
+    expect(reply.action).toBe("transform");
+    expect(reply.text).toContain("psyclaw_plan action=answers");
+
+    const answered = await tools.get("psyclaw_plan").execute("p2", {
+      action: "answers", quote: "D2 选 1，其余按推荐，批准。另外加一个按性别分组的分析",
+      answers: [{ d: "D2", option: 1 }], rest: "recommended", approved: true, additions: ["by sex"],
+    }, undefined, undefined, ctx);
+    expect(answered.content[0].text).toContain("已批准");
+    const after = await readActiveAnalysisPlan(root);
+    expect(after?.status).toBe("running");
+    expect(after?.exploratoryAnalyses).toContain("by sex");
+    const decisions = await readDecisions(root);
+    expect(decisions.find((d) => d.id.endsWith(":D2"))).toMatchObject({ status: "settled", by: "researcher", choice: "none" });
+    expect(decisions.find((d) => d.id.endsWith(":D1"))).toMatchObject({ status: "settled", choice: "trim 2.5 SD" });
+  });
 });

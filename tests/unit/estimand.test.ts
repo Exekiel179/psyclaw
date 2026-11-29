@@ -84,3 +84,29 @@ describe("time-limit settlement", () => {
     expect(notes).toHaveLength(1);
   });
 });
+
+describe("one-message confirmation", () => {
+  it("numbers every open choice and applies one reply", async () => {
+    const { applyReply, planMessage, toConfirm } = await import("../../src/analysis/estimand.js");
+    const root = await project();
+    const rqs = ["RQ1", "RQ2"];
+    writeSpec(root, {
+      E1: { rq: "RQ1", quantity: "baseline intent", shell: "rows: country", attrs },
+      E2: { rq: "RQ2", quantity: "effect on intent", shell: "rows: country; cells: diff, 95% CI", attrs },
+    }, rqs, brief, "");
+    const s = loadSpec(root)!;
+    const ids = toConfirm(s);
+    expect(ids).toEqual(["E1", "E2"]);
+    const msg = planMessage(s, ids);
+    expect(msg).toContain("**E1.1** ");
+    expect(msg).toContain("**E2.6** ");
+    expect(msg).toContain("2) binary: yes definitely vs other（推荐）");
+    const r = applyReply(s, ids, [{ item: "E2.1", option: 1 }, { item: "e1.4", text: "adjust for age and sex" }], "recommended");
+    expect(r.left).toEqual([]);
+    expect(s.estimands.E2!.attrs.outcome).toMatchObject({ by: "researcher", value: "4-point intent as ordinal" });
+    expect(s.estimands.E1!.attrs.adjustment).toMatchObject({ by: "researcher", value: "adjust for age and sex" });
+    expect(s.estimands.E1!.attrs.outcome).toMatchObject({ by: "researcher", value: "binary: yes definitely vs other" });
+    const strict = loadSpec(root)!;
+    expect(applyReply(strict, ids, [{ item: "E1.1", option: 1 }], "open").left).toEqual(["E1", "E2"]);
+  });
+});

@@ -181,7 +181,7 @@ export function writeSpec(cwd: string, input: any, rqs: string[], materials: str
   const toConfirm = Object.entries(next).filter(([, e]) => !e.confirmed_at && !e.waived).map(([id]) => id);
   return [`Specification saved (${Object.keys(next).length} estimands).`, ...notes,
     missing.length ? `No estimand yet for: ${missing.join(", ")}. Add one for each.` : "",
-    toConfirm.length ? `Not yet confirmed by the researcher: ${toConfirm.join(", ")}. Confirm them one at a time with psyclaw_spec action=confirm.` : ""].filter(Boolean).join("\n");
+    toConfirm.length ? `Not yet confirmed by the researcher: ${toConfirm.join(", ")}. Put them to the researcher in one message with psyclaw_spec action=confirm (no id).` : ""].filter(Boolean).join("\n");
 }
 
 // --- confirmation --------------------------------------------------------------------------
@@ -239,6 +239,76 @@ export function cardText(id: string, e: Estimand, items: Item[]): string {
     lines.push(`${it.n}. ${ATTR_ZH[it.attr]}：${it.options.map((o, i) => `(${"abcdefgh"[i]}) ${o}${i + 1 === it.recommended ? "【推荐】" : ""}`).join("；")}；(x) 别的，请写明`);
   }
   return lines.join("\n");
+}
+
+/** The estimands still to confirm (not confirmed, or changed since, and not waived). */
+export function toConfirm(s: Spec): string[] {
+  return Object.entries(s.estimands).filter(([, e]) => !e.waived && (!e.confirmed_at || stale(e))).map(([id]) => id);
+}
+
+/**
+ * Every open choice of every estimand still to confirm, numbered E1.1, E1.2 …, in one message the
+ * researcher answers once (11-29: one reply beat one choice box per attribute).
+ */
+export function planMessage(s: Spec, ids: string[]): string {
+  const lines = [`## 分析说明书（${ids.length} 个估计量，回复一次即可）`];
+  for (const id of ids) {
+    const e = s.estimands[id]!;
+    lines.push("", `### ${id}（${e.rq}）${e.quantity}`, `- 要报告的表：${e.shell}`);
+    const fixed = ATTRS.filter((n) => e.attrs[n].by === "brief" || e.attrs[n].by === "researcher");
+    if (fixed.length) lines.push(`- 已定：${fixed.map((n) => `${ATTR_ZH[n]}＝${e.attrs[n].value}`).join("；")}`);
+    for (const it of cardItems(e)) {
+      if (it.attr === "report") continue;
+      lines.push(`- **${id}.${it.n}** ${ATTR_ZH[it.attr]}`);
+      it.options.forEach((o, i) => lines.push(`  ${i + 1}) ${o}${i + 1 === it.recommended ? "（推荐）" : ""}`));
+    }
+  }
+  lines.push(
+    "",
+    "### 怎么回复",
+    "一条消息定下全部：同意推荐就写「全部按推荐」；要改的写编号和选项，比如「E2.3 选 2」「E1.1 改成……」。",
+    "如果你原本的做法不一样，直接写你的做法。也请指出漏掉的分析或要补报的量。",
+  );
+  return lines.join("\n");
+}
+
+export interface ItemAnswer { item: string; option?: number; text?: string }
+
+/**
+ * Applies the researcher's one reply: answers per item it names; items it does not name take the
+ * recommendation when rest is "recommended". Returns notes, and the estimands still unconfirmed.
+ */
+export function applyReply(s: Spec, ids: string[], answers: ItemAnswer[], rest: "recommended" | "open"): { notes: string[]; left: string[]; settled: Array<{ id: string; attr: AttrName; choice: string }> } {
+  const notes: string[] = [];
+  const settled: Array<{ id: string; attr: AttrName; choice: string }> = [];
+  const given = new Map<string, ItemAnswer>();
+  for (const a of answers) {
+    const m = /^\s*(E\w*?)\.(\d+)\s*$/i.exec(String(a.item ?? ""));
+    if (!m) { notes.push(`${a.item}: not an item (use E1.2).`); continue; }
+    const key = `${m[1]!.toUpperCase()}.${m[2]}`;
+    if (!ids.some((id) => id.toUpperCase() === m[1]!.toUpperCase())) { notes.push(`${a.item}: ${m[1]} is not waiting for confirmation.`); continue; }
+    given.set(key, a);
+  }
+  for (const id of ids) {
+    const e = s.estimands[id]!;
+    const items = cardItems(e);
+    const list: Answer[] = items.map((it) => {
+      if (it.attr === "report") return { kind: "none" };
+      const a = given.get(`${id.toUpperCase()}.${it.n}`);
+      if (a?.text?.trim()) return { kind: "other", text: a.text.trim() };
+      if (a && Number.isInteger(a.option) && a.option! >= 1 && a.option! <= it.options.length) return { kind: "option", index: a.option! - 1 };
+      return rest === "recommended" ? { kind: "option", index: it.recommended - 1 } : { kind: "none" };
+    });
+    s.cards += 1;
+    e.confirms = (e.confirms ?? 0) + 1;
+    notes.push(...applyAnswers(s, id, `C${s.cards}`, items, list));
+    items.forEach((it, i) => {
+      const a = list[i]!;
+      if (it.attr === "report" || a.kind === "none") return;
+      settled.push({ id, attr: it.attr, choice: a.kind === "option" ? it.options[a.index]! : a.text });
+    });
+  }
+  return { notes, left: ids.filter((id) => !s.estimands[id]!.confirmed_at), settled };
 }
 
 // --- results, report, gate -----------------------------------------------------------------
@@ -339,12 +409,12 @@ export function renderSpec(s: Spec): string {
 export const ESTIMAND_PROMPT = [
   "## PsyClaw mode: analysis (估计量说明书)",
   "This mode organises a data analysis around one specification of estimands (analysis/spec.json, written only through psyclaw_spec). Every analysis goes through it, whatever deliverables the request lists: analysis scripts run only after the estimands are written and confirmed, and the deliverables the request names come at the end.",
-  "1. Read the request, the materials and the data. If the researcher has not said how they want each research question analysed, ask them once, in chat, for their plan, and wait for the answer.",
+  "1. Read the request, the materials and the data.",
   "2. Write the specification with psyclaw_spec action=write: one estimand for each quantity the study reports (several per research question if needed). Each estimand has rq (the label from the brief, such as RQ2 or H1), quantity (what is estimated, in research language), shell (the table to be reported: rows, columns, what each cell holds, numbers left blank) and eight attributes: " + ATTRS.map((n) => `${n} (${ATTR_HELP[n]})`).join("; ") + ".",
   "   Use by \"brief\" for every attribute the brief or materials state (population, contrast, outcome wording, planned tests), with the exact quote; ask only about what they leave open. Each attribute says who settles it: by \"brief\" with the exact quote; by \"researcher\" with the exact quote of their words; by \"analyst\" when a standard convention settles it, with options (your choice and the alternatives) and a reason; by \"open\" when the researcher should decide, with options and the one you recommend.",
   "   List separately the analysis choices that the researcher should decide, and give the options for each. Options must be real alternatives used in the field for this kind of data, not variations of the same choice.",
   "   Report everything a reader could want: put in the shell every level of detail commonly reported for this kind of data. Every comparison or test in a shell carries its estimate on the scale the brief uses (raw units unless the brief says otherwise), the 95% interval, the test statistic with its degrees of freedom, and the exact p value (and the corrected p when a correction applies). Reporting more needs no one's approval.",
-  "3. Confirm each estimand with psyclaw_spec action=confirm, one at a time. Code shows the researcher every choice not fixed by the brief or their own words, with your recommendation, and writes their answers into the specification.",
+  "3. Put the whole specification to the researcher once: psyclaw_spec action=confirm with no id. Code returns one numbered message with every choice not fixed by the brief or their words, with your recommendations; post it as your whole reply and stop. Record their one reply with action=answers (quote: the reply unchanged; answers: one per item it names, E1.2 with the option number or their own text; rest: recommended when it accepts the recommendations for the rest; additions: analyses or quantities it says are missing, which you then add as estimands or to the shells). action=confirm id=E1 shows choice boxes only for an estimand the reply left unclear.",
   "4. Analyse: one module per estimand (or per research question) under analysis/scripts/, each reading the files the previous step saved. Record each estimand's numbers with psyclaw_spec action=record (values: the numbers in the shell; evidence_file: the output your script wrote). An estimand must be confirmed before its result is recorded.",
   "5. Write the report the request asks for (default analysis/report.md) with every recorded number, including each test statistic and exact p value. Give coefficients on the model's own scale (log-odds for logit models, with 95% intervals) and say which direction a positive value means; list every interaction term of a moderation model in the report itself. Code writes analysis/spec.md; do not edit it. psyclaw_spec action=status lists what is still missing.",
   "If the researcher changes a choice later, update the estimand with action=write (by \"researcher\", with their words); code marks its result for recomputing.",

@@ -267,7 +267,7 @@ describe("resident method rules", () => {
     const unattended = unattendedAnalysisPrompt();
     expect(unattended).toContain("run the main alternative as a labelled sensitivity analysis");
     expect(unattended).toContain("Lock the verdict rules");
-    expect(sessionModePrompt("analysis")).toContain("put each one the researcher should settle to them with psyclaw_ask");
+    expect(sessionModePrompt("analysis")).toContain("The whole plan goes to the researcher once");
   });
 
   it("lets an unattended run read listed skills", () => {
