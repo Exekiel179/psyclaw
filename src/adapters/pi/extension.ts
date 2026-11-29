@@ -75,6 +75,8 @@ import {
 } from "../../skills/user-skills.js";
 import { readMcpServers, setMcpServerEnabled, type McpServerEntry } from "../../integrations/mcp-config.js";
 import { keywordPick, parsePick, pickPrompt, PICK_LIMIT, type PickRow } from "../../skills/skill-pick.js";
+import { areaOf, brainIndex, brainRoots, checkLinks, loadBrain, searchBrain, writePage, type BrainPage } from "../../brain/brain.js";
+import { candidateId, captureCandidates, markCandidate, readCandidates } from "../../brain/preferences.js";
 import {
   classifyIrreversibleHostCommand,
   extractToolCommandText,
@@ -1509,6 +1511,30 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     return undefined;
   };
   setSkillPathResolver((name) => skillRegistry.find((skill) => skill.name === name)?.location ?? bundledSkillFile(name));
+  // --- brain (src/brain): knowledge pages and the researcher's confirmed preferences ------------------
+  const userBrainDir = () => brainRoots(process.cwd()).find((r) => r.layer === "user")!.dir;
+  const STAGE_AREAS: Record<string, string[]> = { writing: ["writing", "figures", "reporting"], analysis: ["reporting", "figures"] };
+  /**
+   * What the model gets from the brain each turn (small, stable within a stage): the confirmed preferences
+   * in full (they are short and always apply), and the index of the areas this stage uses; pages load with
+   * psyclaw_brain read.
+   */
+  const brainPromptBlock = async (cwd: string, stage?: string): Promise<string> => {
+    const pages = await loadBrain(cwd);
+    if (!pages.length) return "";
+    const prefs = pages.filter((p) => p.status === "confirmed" && areaOf(p.id) === "preferences");
+    const prefText = prefs.map((p) => `- ${p.body.replace(/\s+/g, " ").slice(0, 300)}`).join("\n").slice(0, 1_800);
+    const areas = STAGE_AREAS[stage ?? ""] ?? ["writing", "figures", "reporting"];
+    const index = brainIndex(pages, { areas }).slice(0, 2_500);
+    if (!prefText && !index) return "";
+    return [
+      "## Brain (what PsyClaw has learned)",
+      ...(prefText ? ["The researcher's confirmed preferences (follow them unless they say otherwise now):", prefText] : []),
+      ...(index ? ["Know-how for this stage, one line per page; read a page with psyclaw_brain action=read id=<id> when the task needs it, and follow its [[links]] only as far as needed:", index] : []),
+    ].join("\n");
+  };
+  let prefNoticeShown = false;
+
   // The model sees the user's own skills that were picked for the task (background pick) or chosen by the
   // researcher; recommended skills they enabled always show. skillRegistry keeps every skill so a named or
   // searched one can still be loaded.
@@ -1587,11 +1613,11 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   // Tools each mode leaves out. basic: only Pi's tools, skills, MCP and the choice box. research: the
   // research workflow, no estimand tool. analysis (estimand): data tools and psyclaw_spec, no research
   // workflow tools. Other active tools, such as ones added on the command line, are kept.
-  const MANAGED_TOOLS = ["psyclaw_workbench", "psyclaw_data_profile", "psyclaw_read_results", "psyclaw_recall_output", "psyclaw_plan", "psyclaw_cite", "psyclaw_ars_multi_agent", "psyclaw_ensure_pdf_engine", "psyclaw_spec", "psyclaw_intent"];
+  const MANAGED_TOOLS = ["psyclaw_workbench", "psyclaw_data_profile", "psyclaw_read_results", "psyclaw_recall_output", "psyclaw_plan", "psyclaw_cite", "psyclaw_ars_multi_agent", "psyclaw_ensure_pdf_engine", "psyclaw_spec", "psyclaw_intent", "psyclaw_brain"];
   const MODE_TOOLS: Record<PsyClawSessionMode, string[]> = {
     basic: [],
     research: MANAGED_TOOLS.filter((name) => name !== "psyclaw_spec"),
-    estimand: ["psyclaw_data_profile", "psyclaw_read_results", "psyclaw_recall_output", "psyclaw_spec"],
+    estimand: ["psyclaw_data_profile", "psyclaw_read_results", "psyclaw_recall_output", "psyclaw_spec", "psyclaw_brain"],
   };
   let managedAvailable: string[] | undefined;
   const syncModeTools = (mode: PsyClawSessionMode) => {
@@ -1730,6 +1756,10 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     sessionMode = restored;
     syncModeTools(restored);
     let modeBlock = sessionModePrompt(restored, restored === "research" ? restoreStage(ctx?.sessionManager) : undefined);
+    if (ctx?.cwd && restored !== "basic") {
+      const block = await brainPromptBlock(ctx.cwd, restored === "estimand" ? "analysis" : restoreStage(ctx?.sessionManager)).catch(() => "");
+      if (block) modeBlock = `${modeBlock}\n\n${block}`;
+    }
     if (restored === "research" && ctx && !ctx.hasUI) modeBlock = `${modeBlock}\n\n${unattendedAnalysisPrompt()}`;
     if (isArsPiTurn(event.systemPrompt) || isArsPiActive(ctx?.sessionManager)) {
       return {
@@ -1866,6 +1896,16 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
             : "后台挑选 skill：这项任务没有用得上的本地 skill，都不载入。/skill 可以手动加。", "info");
         }
       } catch { /* the pick never blocks the message */ }
+    }
+    // Brain: lasting instructions in the researcher's words become candidates; nothing is learned until /brain review.
+    if (trimmed && !trimmed.startsWith("/")) {
+      try {
+        const added = await captureCandidates(userBrainDir(), event.text, ctx.cwd);
+        if (added.length && ctx.hasUI && !prefNoticeShown) {
+          prefNoticeShown = true;
+          ctx.ui.notify(`记下 ${added.length} 条可能是你长期偏好的话（如「${added[0]!.said.slice(0, 30)}」）。确认之前不会用上；/brain review 确认、改写或丢弃。`, "info");
+        }
+      } catch { /* never blocks the message */ }
     }
     // Research mode: every message of the researcher goes into the intent record word for word (intent.ts),
     // before any routing, so the plan is checked against their words and a later session can read them back.
@@ -2929,6 +2969,50 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
 
   // /mcp belongs to Pi's built-in MCP (connections, sign-in, exposure, enable/disable). PsyClaw keeps
   // its recommended-MCP catalog and the biosignal pack under their own names.
+  if (!legacyTestApi) pi.registerCommand("brain", {
+    description: "PsyClaw 的记忆：/brain 看概况；/brain review 确认学到的偏好；/brain check 检查链接",
+    handler: async (args, ctx) => {
+      try {
+        const sub = args.trim().split(/\s+/)[0] ?? "";
+        const pages = await loadBrain(ctx.cwd);
+        if (sub === "review") {
+          const pending = (await readCandidates(userBrainDir())).filter((c) => c.state === "new");
+          if (!pending.length) { ctx.ui.notify("没有待确认的偏好。", "info"); return; }
+          let kept = 0;
+          for (const c of pending) {
+            if (!ctx.hasUI || typeof ctx.ui.select !== "function") break;
+            const choice = await ctx.ui.select(`这句话是你的长期偏好吗？\n「${c.said}」\n（${c.at.slice(0, 10)}，${c.area}）`, ["记住（用原话）", "改写后记住", "丢弃", "先跳过"]);
+            if (!choice || choice === "先跳过") continue;
+            if (choice === "丢弃") { await markCandidate(userBrainDir(), c.id, "discarded"); continue; }
+            let text = c.said;
+            if (choice === "改写后记住" && typeof ctx.ui.input === "function") text = ((await ctx.ui.input("用一句话写下这条偏好", c.said)) ?? c.said).trim() || c.said;
+            await writePage(userBrainDir(), {
+              id: `preferences/${c.area}-${c.id}`, type: "preference", title: text.slice(0, 40), applies_to: c.area === "general" ? [] : [c.area === "figure" ? "figure" : c.area === "writing" ? "write" : "analysis"],
+              sources: [{ said: c.said, at: c.at }], status: "confirmed", updated_at: new Date().toISOString().slice(0, 10), body: text,
+            }, `confirmed preference (from「${c.said.slice(0, 40)}」)`);
+            await markCandidate(userBrainDir(), c.id, "confirmed");
+            kept += 1;
+          }
+          ctx.ui.notify(`记住了 ${kept} 条偏好；之后每次都会带上。改或删：编辑 ~/.psyclaw/brain/preferences/ 里的页面。`, "info");
+          return;
+        }
+        if (sub === "check") {
+          const { broken, backlinks } = checkLinks(pages);
+          ctx.ui.notify(broken.length ? `断开的链接 ${broken.length} 个：\n${broken.map((b) => `- ${b.from} → [[${b.to}]]`).join("\n")}` : `链接都正常（${pages.length} 页，${[...backlinks.values()].reduce((n, v) => n + v.length, 0)} 条引用）。`, broken.length ? "warning" : "info");
+          return;
+        }
+        const byArea = new Map<string, number>();
+        for (const p of pages) byArea.set(areaOf(p.id), (byArea.get(areaOf(p.id)) ?? 0) + 1);
+        const pending = (await readCandidates(userBrainDir())).filter((c) => c.state === "new").length;
+        ctx.ui.notify([
+          `PsyClaw 的记忆：${pages.length} 页（${[...byArea].map(([a, n]) => `${a} ${n}`).join("，") || "空"}）。`,
+          `待你确认的偏好：${pending} 条${pending ? "（/brain review）" : ""}。`,
+          "位置：内置知识随 PsyClaw 发布；你的在 ~/.psyclaw/brain；本项目的在 .psyclaw/brain（同名页以项目为准）。",
+        ].join("\n"), "info");
+      } catch (error) { await notifyError(ctx, error); }
+    },
+  });
+
   if (!legacyTestApi) pi.registerCommand("mcp-recommended", {
     description: "推荐 MCP 目录：查看、安装、启用（连接和登录用 /mcp）",
     handler: async (_args, ctx) => {
@@ -3566,6 +3650,48 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         return out(notes.join("\n"));
       } catch (error) {
         return out(error instanceof Error ? error.message : String(error), true);
+      }
+    },
+  });
+
+  pi.registerTool({
+    name: "psyclaw_brain",
+    label: "记忆",
+    description: "PsyClaw's brain: know-how pages (writing, figures, reporting) and the researcher's confirmed preferences, one concept per page. action=index (area writing|figures|reporting|preferences, optional) lists pages one line each; action=read id=<id> gives one page (follow its [[links]] only as far as needed); action=search query=<words>; action=remember quote=<the researcher's words> when they state a lasting preference (it becomes a candidate they confirm with /brain review; never record your own guesses).",
+    parameters: Type.Object({
+      action: Type.Union([Type.Literal("index"), Type.Literal("read"), Type.Literal("search"), Type.Literal("remember")]),
+      area: Type.Optional(Type.String()),
+      id: Type.Optional(Type.String()),
+      query: Type.Optional(Type.String()),
+      quote: Type.Optional(Type.String({ description: "remember: the researcher's words, unchanged" })),
+    }),
+    executionMode: "sequential",
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      try {
+        const pages = await loadBrain(ctx.cwd);
+        if (params.action === "index") {
+          const text = brainIndex(pages, params.area ? { areas: [params.area] } : {});
+          return { content: [{ type: "text", text: text || "No pages yet." }], details: { pages: pages.length } };
+        }
+        if (params.action === "read") {
+          const page = pages.find((p) => p.id === (params.id ?? "").trim().replace(/^\[\[|\]\]$/g, ""));
+          if (!page) return { content: [{ type: "text", text: `No page ${params.id}. Use action=index or action=search.` }], details: { status: "missing" }, isError: true };
+          const sources = page.sources.map((src) => src.skill ? `from ${src.skill}` : src.said ? `the researcher said「${src.said}」${src.at ? ` (${src.at})` : ""}` : "").filter(Boolean).join("; ");
+          return { content: [{ type: "text", text: `# ${page.title} [[${page.id}]]\n${sources ? `Source: ${sources}\n` : ""}\n${page.body}` }], details: { id: page.id, layer: page.layer } };
+        }
+        if (params.action === "search") {
+          const hits = searchBrain(pages, params.query ?? "");
+          return { content: [{ type: "text", text: hits.length ? hits.map((p) => `- [[${p.id}]] ${p.title}`).join("\n") : "No page matches." }], details: { hits: hits.map((p) => p.id) } };
+        }
+        const quote = params.quote?.trim();
+        if (!quote) throw new Error("remember needs quote: the researcher's words, unchanged");
+        const said = userTexts(ctx);
+        if (!said.includes(quote)) throw new Error("the quote is not in the researcher's messages; quote them word for word");
+        const added = await captureCandidates(userBrainDir(), quote, ctx.cwd);
+        const already = !added.length && (await readCandidates(userBrainDir())).some((c) => c.id === candidateId(quote));
+        return { content: [{ type: "text", text: added.length ? "Noted as a preference candidate; the researcher confirms it with /brain review." : already ? "Already noted." : "That does not read as a lasting preference; nothing recorded." }], details: { added: added.length } };
+      } catch (error) {
+        return { content: [{ type: "text", text: `记忆操作失败：${error instanceof Error ? error.message : String(error)}` }], details: { status: "failed" }, isError: true };
       }
     },
   });

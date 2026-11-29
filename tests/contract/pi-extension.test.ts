@@ -33,7 +33,7 @@ describe("Pi extension contract", () => {
     expect(commands).toEqual([
       "exit", "init", "secret", "check", "help", "plan", "handoff", "create",
       // /mcp is Pi 1.x's built-in MCP; PsyClaw keeps its catalog and the biosignal pack.
-      "skill", "ars", "plugin", "mcp-recommended", "biosignal", "provider", "prefs", "agents",
+      "skill", "ars", "plugin", "brain", "mcp-recommended", "biosignal", "provider", "prefs", "agents",
     ]);
     expect(commands).not.toContain("run");
     expect(commands).not.toContain("brief");

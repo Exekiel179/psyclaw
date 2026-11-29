@@ -124,12 +124,12 @@ export function sessionModePrompt(mode: PsyClawSessionMode, stage?: ResearchStag
   ];
   const writing = [
     "### Academic work (literature, writing, review)",
-    "ARS research → write → review → revise pipeline. Prefer psyclaw_ars_multi_agent for Stage 3 seats.",
+    "Stages stay research → write → review → revise. The know-how for each stage (how to report results, structure a section, word claims, design figures, follow APA and reporting standards) is in PsyClaw's brain: the system prompt lists the pages for this stage; read the ones the task needs with psyclaw_brain action=read and follow the researcher's confirmed preferences. Do not load whole writing skills for know-how the brain has. For a review with separate reviewer seats, psyclaw_ars_multi_agent remains available.",
     "Pace the work: split into human-confirmable nodes (e.g. how the lit review will be done → what will be shown → then retrieval/writing). Do not rush multiple heavy stages in one burst.",
     "Consume analysis/HANDOFF.md and analysis/results when present; do not invent statistics while writing — run the analysis first if numbers are missing.",
     "Manuscripts go to paper/. Finalizing or exporting the full text needs the human Panel/choice-card verify; mid-draft warnings are fine.",
     "Prefer downloading verified open-access fulltexts into literature/pdfs/ — but always ask before each OA download; if download fails or no OA exists, explain and give the DOI link.",
-    "Writing requests are routed in code to the matching ARS or Nature skill; follow the skill it loads.",
+    "Writing requests are routed in code to a writing skill, which arrives as an index: its process steps apply; for know-how, prefer the brain's pages.",
 
   ];
   const persona = stage === "analysis"

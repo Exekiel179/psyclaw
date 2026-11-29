@@ -68,7 +68,7 @@ async function applyRuntimeBranding(root: string): Promise<void> {
 }
 
 export const FULL_AGENT_TOOLS =
-  "read,grep,find,ls,edit,write,bash,psyclaw_skill,psyclaw_workbench,tool_search,psyclaw_data_profile,psyclaw_read_results,psyclaw_recall_output,psyclaw_ask,psyclaw_decide,psyclaw_plan,psyclaw_cite,psyclaw_ars_multi_agent,psyclaw_ensure_pdf_engine,psyclaw_spec,psyclaw_intent" as const;
+  "read,grep,find,ls,edit,write,bash,psyclaw_skill,psyclaw_workbench,tool_search,psyclaw_data_profile,psyclaw_read_results,psyclaw_recall_output,psyclaw_ask,psyclaw_decide,psyclaw_plan,psyclaw_cite,psyclaw_ars_multi_agent,psyclaw_ensure_pdf_engine,psyclaw_spec,psyclaw_intent,psyclaw_brain" as const;
 // MCP tools (mcp__<server>__<tool>) come from Pi's built-in MCP and stay available whatever --tools lists;
 // tool_search loads the ones with deferred exposure.
 export const READ_ONLY_AGENT_TOOLS = "read,grep,find,ls,psyclaw_skill,psyclaw_workbench,tool_search" as const;
