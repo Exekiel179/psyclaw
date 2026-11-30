@@ -445,6 +445,9 @@ const SETTINGS_PATCHES = [
 // Pi 1.x keeps setting defaults in core/settings-defaults.js.
 const SETTINGS_DEFAULTS_PATCHES = [
   { old: "    hideThinkingBlock: false,", next: "    hideThinkingBlock: true," },
+  // 11-30: skills are not listed as /skill:<name> commands; PsyClaw lists the researcher's own skills as
+  // /<name> and maps a typed /<name> to the skill. A typed /skill:<name> still works.
+  { old: "    enableSkillCommands: true,", next: "    enableSkillCommands: false," },
 ];
 
 // Pi 1.x: the header shows a two-line logo (the version beside the top line, key hints beside the bottom
@@ -509,7 +512,7 @@ async function applyLogoPatches(pkgDir) {
     let defaults = await readFile(defaultsPath, "utf8");
     let changed = false;
     for (const { old, next: n } of SETTINGS_DEFAULTS_PATCHES) if (defaults.includes(old)) { defaults = defaults.replace(old, n); changed = true; }
-    if (changed) { await atomicReplace(defaultsPath, defaults, true); applied.push("thinking collapsed by default"); }
+    if (changed) { await atomicReplace(defaultsPath, defaults, true); applied.push("settings defaults (thinking collapsed, no /skill: list)"); }
   } catch { /* Pi 0.84: defaults live in settings-manager.js */ }
   return applied;
 }

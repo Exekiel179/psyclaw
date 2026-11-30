@@ -69,3 +69,16 @@ describe("workspace layout (11-30)", () => {
     expect(existsSync(join(root, "task2"))).toBe(false);
   });
 });
+
+describe("skills by their own name (11-30)", () => {
+  it("maps /<skill name> to /skill:<name>, leaves other text alone", async () => {
+    const inputs: Array<(event: any, ctx: any) => any> = [];
+    extension({ registerCommand() {}, registerTool() {}, appendEntry() {}, on(n: string, h: any) { if (n === "input") inputs.push(h); } } as any);
+    const first = inputs[1]!; // after the script-only marks handler
+    const ctx = { cwd: await mkdtemp(join(tmpdir(), "psyclaw-skill-name-")), hasUI: true, ui: { notify() {} } };
+    expect(await first({ text: "/academic-grill 我的想法", source: "interactive" }, ctx)).toEqual({ action: "transform", text: "/skill:academic-grill 我的想法" });
+    expect(await first({ text: "/skill:academic-grill x", source: "interactive" }, ctx)).toBeUndefined();
+    expect(await first({ text: "/no-such-skill x", source: "interactive" }, ctx)).toBeUndefined();
+    expect(await first({ text: "帮我分析 /data", source: "interactive" }, ctx)).toBeUndefined();
+  });
+});

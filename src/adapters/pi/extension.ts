@@ -1955,6 +1955,43 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     }
     return { systemPrompt: `${registry(event.systemPrompt)}\n\n${modeBlock}` };
   });
+  // Skills by their own name (11-30): "/<name> …" for an installed skill becomes "/skill:<name> …", which Pi
+  // expands. A registered command of the same name wins (it never reaches this handler). Your own skills
+  // are also offered in the "/" completion list; the bundled ones are not, to keep the list short.
+  let ownSkills: Array<{ name: string; description: string }> = [];
+  const refreshOwnSkills = async (cwd: string) => {
+    const local = await enabledLocalSkillPaths(cwd, { excludedNames: coreSkillNames(), everything: true }).catch(() => undefined);
+    ownSkills = (local?.loaded ?? []).map((skill) => ({ name: skill.name, description: skill.description }));
+  };
+  const skillByName = (name: string): string | undefined => {
+    const own = ownSkills.find((skill) => skill.name.toLowerCase() === name.toLowerCase());
+    if (own) return own.name;
+    if (bundledSkillFile(name) || skillRegistry.some((skill) => skill.name === name)) return name;
+    return undefined;
+  };
+  if (!legacyTestApi && typeof pi.on === "function") {
+    pi.on("session_start", async (_event, ctx) => {
+      if (typeof ctx?.cwd === "string") await refreshOwnSkills(ctx.cwd);
+      if (!ctx?.hasUI || typeof ctx.ui.addAutocompleteProvider !== "function") return;
+      ctx.ui.addAutocompleteProvider((current) => ({
+        ...(current.triggerCharacters ? { triggerCharacters: current.triggerCharacters } : {}),
+        shouldTriggerFileCompletion: (lines, line, col) => current.shouldTriggerFileCompletion?.(lines, line, col) ?? true,
+        async getSuggestions(lines, cursorLine, cursorCol, options) {
+          const base = await current.getSuggestions(lines, cursorLine, cursorCol, options);
+          const typed = /^\s*\/([^\s/]*)$/.exec((lines[cursorLine] ?? "").slice(0, cursorCol));
+          if (!typed || !ownSkills.length) return base;
+          const query = typed[1]!.toLowerCase();
+          const taken = new Set((base?.items ?? []).map((item) => item.value));
+          const mine = ownSkills
+            .filter((skill) => !taken.has(skill.name) && skill.name.toLowerCase().includes(query))
+            .map((skill) => ({ value: skill.name, label: skill.name, description: `你的 skill · ${skill.description}`.slice(0, 120) }));
+          if (!mine.length) return base;
+          return { items: [...(base?.items ?? []), ...mine], prefix: base?.prefix ?? `/${typed[1]}` };
+        },
+        applyCompletion: (...args) => current.applyCompletion(...args),
+      }));
+    });
+  }
   if (!legacyTestApi && typeof pi.on === "function") pi.on("session_start", async (_event, ctx) => {
     arsUiContext = ctx;
     workspaceUiContext = ctx;
@@ -2039,6 +2076,14 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     await refreshEditorSecrets(ctx.cwd);
     return { action: "transform", text: result.marked.length ? `${marks.text}\n\n${secretNote(result.marked)}` : marks.text };
   });
+  // "/<skill name> …" → "/skill:<name> …" (after the script-only marks, before the main handler).
+  if (!legacyTestApi && typeof pi.on === "function") pi.on("input", async (event) => {
+      const match = /^\/([A-Za-z0-9][\w.-]*)(\s[\s\S]*)?$/.exec(event.text.trim());
+      if (!match || match[1]!.startsWith("skill:")) return;
+      const name = skillByName(match[1]!);
+      if (!name) return;
+      return { action: "transform", text: `/skill:${name}${match[2] ?? ""}` };
+    });
   if (!legacyTestApi && typeof pi.on === "function") pi.on("input", hideTurnNotes(async (event, ctx) => {
     // /init is no longer a listed command (the workspace is set up on its own, 11-30); the typed or scripted
     // "/init [goal]" still works for old run scripts.
