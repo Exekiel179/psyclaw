@@ -449,28 +449,33 @@ const SETTINGS_DEFAULTS_PATCHES = [
 
 // Pi 1.x: the header shows a two-line logo (the version beside the top line, key hints beside the bottom
 // line) and hides itself under quietStartup. PsyClaw shows its own name there and keeps the header.
-// The PsyClaw wordmark (11-30): the 0.33 two-row block letters back on the startup header, painted
-// indigo → violet. Line 1 is followed by the version, line 2 by the key hints (Pi's header layout).
+// The PsyClaw mark and wordmark (11-30). Mark: a pixel ψ drawn as forking paths — the stem in the accent
+// (what you decide), the side branches in the second tone (what PsyClaw proposes). Wordmark: the 0.33
+// two-row block letters, accent → second tone. Colors come from the active theme, so /prefs palettes apply.
+// Line 1 is followed by the version, line 2 by the key hints (Pi's header layout).
 const PSYCLAW_LOGO_LINES = `export function piLogoLines() {
     const mode = theme.getColorMode();
-    const stops = [[124, 134, 248], [155, 140, 246], [192, 168, 245]];
+    const rgbOf = (key, fallback) => {
+        const m = /38;2;(\\d+);(\\d+);(\\d+)m/.exec(theme.getFgAnsi(key));
+        return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : fallback;
+    };
+    const you = rgbOf("accent", [139, 147, 255]);
+    const psy = rgbOf("customMessageLabel", [185, 167, 247]);
+    const fg = (c) => foregroundAnsi(rgbColor(c[0], c[1], c[2]), mode);
     const paint = (row) => {
         const cells = Array.from(row);
         const last = Math.max(1, cells.length - 1);
-        return \`\\x1b[1m\${cells.map((cell, i) => {
-            if (cell === " ") return cell;
-            const t = i / last;
-            const k = t < 0.5 ? 0 : 1;
-            const local = k === 0 ? t * 2 : (t - 0.5) * 2;
-            const [r, g, b] = stops[k].map((v, j) => Math.round(v + (stops[k + 1][j] - v) * local));
-            return \`\${foregroundAnsi(rgbColor(r, g, b), mode)}\${cell}\`;
-        }).join("")}\${RESET}\`;
+        return cells.map((cell, i) => cell === " " ? cell
+            : \`\${fg(you.map((v, j) => Math.round(v + (psy[j] - v) * (i / last))))}\${cell}\`).join("");
     };
-    return [paint("█▀█ █▀▀ █ █ █▀▀ █    █▀█ █ █"), paint("█▀▀ ▄██  █  █▄▄ █▄▄ ▄█▀ █▀█")];
+    const mark = [\`\${fg(psy)}█ \${fg(you)}█ \${fg(psy)}█\`, \` \${fg(psy)}▀\${fg(you)}█\${fg(psy)}▀ \`];
+    return [
+        \`\\x1b[1m\${mark[0]}  \${paint("█▀█ █▀▀ █ █ █▀▀ █    █▀█ █ █")}\${RESET}\`,
+        \`\\x1b[1m\${mark[1]}  \${paint("█▀▀ ▄██  █  █▄▄ █▄▄ ▄█▀ █▀█")}\${RESET}\`,
+    ];
 }`;
 const PSYCLAW_WORDMARK = `export function piWordmark() {
-    const mode = theme.getColorMode();
-    return \`\${foregroundAnsi(rgbColor(139, 147, 255), mode)}ψ PsyClaw\${RESET}\`;
+    return \`\${theme.getFgAnsi("accent")}ψ PsyClaw\${RESET}\`;
 }`;
 const HEADER_PATCHES = [
   {

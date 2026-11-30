@@ -24,10 +24,17 @@ export const MODE_STATUS: Record<PsyClawSessionMode, string | undefined> = {
   estimand: "分析",
 };
 
+let researchAccent: [number, number, number] = [139, 147, 255];
+/** Set the research-mode border color from a palette accent such as "#8b93ff". */
+export function setResearchAccent(hex: string): void {
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex.trim());
+  if (m) researchAccent = [parseInt(m[1]!, 16), parseInt(m[2]!, 16), parseInt(m[3]!, 16)];
+}
+
 export const MODE_BORDER: Record<PsyClawSessionMode, ((text: string) => string) | undefined> = {
   basic: undefined,
-  // indigo for research mode (11-30 palette)
-  research: (text: string) => `\x1b[38;2;139;147;255m${text}\x1b[39m`,
+  // research mode: the active palette's accent (indigo by default; /prefs switches palettes, 11-30)
+  research: (text: string) => `\x1b[38;2;${researchAccent.join(";")}m${text}\x1b[39m`,
   // amber for analysis (estimand) mode
   estimand: (text: string) => `\x1b[38;2;229;192;123m${text}\x1b[39m`,
 };

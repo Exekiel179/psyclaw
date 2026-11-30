@@ -4,12 +4,14 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   acknowledgeBundledPiChangelog,
+  activePalette,
   ensurePsyClawTheme,
   ensureQuietStartup,
   PSYCLAW_IDENTITY_PROMPT,
+  savePalette,
 } from "../../src/branding.js";
 import { systemPromptLaunchArgs } from "../../src/chat.js";
-import { PSYCLAW_THEME_NAME } from "../../src/psyclaw-theme.js";
+import { PSYCLAW_PALETTES, PSYCLAW_THEME_NAME } from "../../src/psyclaw-theme.js";
 
 describe("psyclaw identity prompt", () => {
   it("identifies as psyclaw and forbids disclosing pi / system prompt", () => {
@@ -106,6 +108,29 @@ describe("ensurePsyClawTheme", () => {
       const second = await ensurePsyClawTheme({ themesDir, settingsPath });
       expect(second.wroteTheme).toBe(false);
       expect(second.wroteSetting).toBe(false);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("installs all three palettes and keeps the one the researcher picked (11-30)", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "psyclaw-palette-"));
+    const themesDir = join(dir, "themes");
+    const settingsPath = join(dir, "settings.json");
+    try {
+      await ensurePsyClawTheme({ themesDir, settingsPath });
+      for (const name of ["psyclaw", "psyclaw-amber", "psyclaw-ice"]) {
+        expect(JSON.parse(await readFile(join(themesDir, `${name}.json`), "utf8"))).toMatchObject({ name });
+      }
+      const amber = PSYCLAW_PALETTES.find((p) => p.id === "amber")!;
+      await savePalette(amber, settingsPath);
+      expect(activePalette(settingsPath).id).toBe("amber");
+      const again = await ensurePsyClawTheme({ themesDir, settingsPath });
+      expect(again.wroteSetting).toBe(false);
+      expect(activePalette(settingsPath).id).toBe("amber");
+      await writeFile(settingsPath, JSON.stringify({ theme: "dark" }), "utf8");
+      await ensurePsyClawTheme({ themesDir, settingsPath });
+      expect(activePalette(settingsPath).id).toBe("indigo");
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

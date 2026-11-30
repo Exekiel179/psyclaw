@@ -259,13 +259,13 @@ describe("decision tools", () => {
     ] }, undefined, undefined, ctx);
     const practice = compared.content[0].text;
     expect(practice).toContain("## 做法对照");
-    expect(practice).toMatch(/### 你要的（4 项）[\s\S]*\| D2 \| Covariates：none \| 你定的 \| 照做 \| analysis\/scripts\/01_t.R：`covariates: none` \|/);
-    expect(practice).toMatch(/\| D4 \| Groups compared：比较干预组和对照组 \| 材料 \| 照做 \|/);
-    expect(practice).toMatch(/\| A1 \| 研究者要补的分析：by sex \| 你定的 \| 没做 \| sex was not recorded \|/);
-    expect(practice).toMatch(/\| I1 RQ1 \| 研究问题：Is reaction time faster/);
+    expect(practice).toMatch(/### 你要的（4 项）[\s\S]*\| ● D2 \| Covariates：none \| 你定的 \| 照做 \| analysis\/scripts\/01_t.R：`covariates: none` \|/);
+    expect(practice).toMatch(/\| ● D4 \| Groups compared：比较干预组和对照组 \| 材料 \| 照做 \|/);
+    expect(practice).toMatch(/\| ● A1 \| 研究者要补的分析：by sex \| 你定的 \| 没做 \| sex was not recorded \|/);
+    expect(practice).toMatch(/\| ● I1 RQ1 \| 研究问题：Is reaction time faster/);
     expect(practice).toMatch(/### 我补的（2 项）[\s\S]*Median RT as a robustness check[\s\S]*Equivalence test/);
-    expect(practice).toMatch(/### 我改的（1 项，请你确认）[\s\S]*\| D1 \| Outliers：trim 2.5 SD \| keep all \| only 3 trials beyond 2.5 SD \|/);
-    expect(practice).toMatch(/### 这些选择你没看过（按惯例定的，1 项）[\s\S]*\| D3 \| Alpha/);
+    expect(practice).toMatch(/### 我改的（1 项，请你确认）[\s\S]*\| ○ D1 \| Outliers：trim 2.5 SD \| keep all \| only 3 trials beyond 2.5 SD \|/);
+    expect(practice).toMatch(/### 这些选择你没看过（按惯例定的，1 项）[\s\S]*\| ◐ D3 \| Alpha/);
     expect(await readFile(join(root, "notes", "practice_comparison.md"), "utf8")).toBe(practice.slice(practice.indexOf("## 做法对照")));
   });
   it("judges a settled choice once, with the intent and materials, and escalates only on yes (11-30)", async () => {

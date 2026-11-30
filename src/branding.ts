@@ -1,8 +1,9 @@
+import { readFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { readPsyClawVersionSync } from "./updates/manifest.js";
-import { PSYCLAW_THEME, PSYCLAW_THEME_NAME } from "./psyclaw-theme.js";
+import { paletteForTheme, PSYCLAW_THEME_NAME, PSYCLAW_THEMES, type PsyClawPalette } from "./psyclaw-theme.js";
 
 export const PSYCLAW_NAME = "PsyClaw";
 
@@ -193,31 +194,51 @@ export async function ensurePsyClawTheme(options: { settingsPath?: string; theme
   const themePath = join(themesDir, `${PSYCLAW_THEME_NAME}.json`);
   const settingsPath = options.settingsPath ?? join(getAgentDir(), "settings.json");
 
-  const expected = `${JSON.stringify(PSYCLAW_THEME, null, 2)}\n`;
+  // All three palettes are installed; /prefs switches between them (11-30).
   let wroteTheme = false;
-  try {
-    wroteTheme = (await readFile(themePath, "utf8")) !== expected;
-  } catch {
-    wroteTheme = true;
-  }
-  if (wroteTheme) {
-    await mkdir(themesDir, { recursive: true });
-    await writeFile(themePath, expected, "utf8");
+  for (const theme of PSYCLAW_THEMES) {
+    const path = join(themesDir, `${theme.name}.json`);
+    const expected = `${JSON.stringify(theme, null, 2)}\n`;
+    let stale = true;
+    try { stale = (await readFile(path, "utf8")) !== expected; } catch { stale = true; }
+    if (stale) {
+      await mkdir(themesDir, { recursive: true });
+      await writeFile(path, expected, "utf8");
+      if (theme.name === PSYCLAW_THEME_NAME) wroteTheme = true;
+    }
   }
 
-  let existing: Record<string, unknown> = {};
-  try {
-    const parsed = JSON.parse(await readFile(settingsPath, "utf8")) as unknown;
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      existing = parsed as Record<string, unknown>;
-    }
-  } catch {
-    existing = {};
-  }
-  const wroteSetting = existing.theme !== PSYCLAW_THEME_NAME;
+  const existing = await readSettingsObject(settingsPath);
+  // Keep a palette the researcher picked; anything else becomes the default PsyClaw theme.
+  const wroteSetting = !PSYCLAW_THEMES.some((theme) => theme.name === existing.theme);
   if (wroteSetting) {
     await mkdir(dirname(settingsPath), { recursive: true });
     await writeFile(settingsPath, `${JSON.stringify({ ...existing, theme: PSYCLAW_THEME_NAME }, null, 2)}\n`, "utf8");
   }
   return { themePath, settingsPath, wroteTheme, wroteSetting };
+}
+
+async function readSettingsObject(settingsPath: string): Promise<Record<string, unknown>> {
+  try {
+    const parsed = JSON.parse(await readFile(settingsPath, "utf8")) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The palette in use (settings.json theme), for code that paints outside the theme (the mode border). */
+export function activePalette(settingsPath = join(getAgentDir(), "settings.json")): PsyClawPalette {
+  try {
+    return paletteForTheme((JSON.parse(readFileSync(settingsPath, "utf8")) as { theme?: string }).theme);
+  } catch {
+    return paletteForTheme(undefined);
+  }
+}
+
+/** Save the researcher's palette choice (settings.json theme). */
+export async function savePalette(palette: PsyClawPalette, settingsPath = join(getAgentDir(), "settings.json")): Promise<void> {
+  const existing = await readSettingsObject(settingsPath);
+  await mkdir(dirname(settingsPath), { recursive: true });
+  await writeFile(settingsPath, `${JSON.stringify({ ...existing, theme: palette.theme }, null, 2)}\n`, "utf8");
 }

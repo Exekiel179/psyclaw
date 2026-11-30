@@ -62,6 +62,7 @@ import { branchOf, expandSkillCommand, findSkills, firstSentence, invokeSkill, r
 import { formatDecisionsBrief, openDecisions, readDecisions, recordAsked, recordDeviation, recordSettled } from "../../research/decisions.js";
 import { askedRows, checkProblems, PRACTICE_PATH, renderPractice, rowFor, type PracticeCheck } from "../../research/practice.js";
 import { confirmIntent, INTENT_FIELDS, intentBrief, quoted, readIntent, recordSaid, renderIntent, restateIntent } from "../../research/intent.js";
+import { decisionMark, MARK_LEGEND } from "../../research/marks.js";
 import { isPlanPointId, numberPoints, pointLabel, renderPlanMessage, settleFromReply, type PlanPoint } from "../../research/plan-message.js";
 import type { WakeOptionsAnswer } from "../../panel/hub.js";
 import {
@@ -137,6 +138,7 @@ import {
   parseSessionMode,
   startingSessionMode,
   sessionModePrompt,
+  setResearchAccent,
   unattendedAnalysisPrompt,
 } from "../../session/modes.js";
 import type { ResearchStage } from "../../session/modes.js";
@@ -148,6 +150,8 @@ import { assertHumanVerifyGate, formatVerifyChecklist, isPlanRitualConfirm, PLAN
 import { formatSessionHelp, formatSessionHelpBrief } from "../../session/help.js";
 import { openResearchWorkbench } from "../../panel/workbench.js";
 import { quietToolRenderer, WorkTimer } from "../../tui/quiet-work.js";
+import { activePalette, savePalette } from "../../branding.js";
+import { PSYCLAW_PALETTES } from "../../psyclaw-theme.js";
 import { layoutTarget, misplacedSince, projectRelative, strayDataFiles } from "../../project/layout.js";
 import {
   captureAgentError,
@@ -1821,7 +1825,11 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         ctx.ui.notify(`有文件不在约定位置：\n${list}`, "warning");
       }
     });
-    pi.on("session_start", (_event, ctx) => { if (ctx?.hasUI) ctx.ui.setHiddenThinkingLabel?.("思考"); });
+    pi.on("session_start", (_event, ctx) => {
+      if (ctx?.hasUI) ctx.ui.setHiddenThinkingLabel?.("思考");
+      // The research-mode border follows the palette chosen in /prefs.
+      try { setResearchAccent(activePalette().accent); } catch { /* default indigo */ }
+    });
   }
   // Instructions PsyClaw adds to a researcher's message go to the model as a hidden message for that
   // turn; the transcript keeps the researcher's own words (11-30: a <skill-index> block and English
@@ -2392,12 +2400,12 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     if (!points.length) return [];
     const items = points.map((d) => ({
       id: d.id,
-      label: `${pointLabel(d.id)}  ${d.question}`,
+      label: `${decisionMark(d.by)} ${pointLabel(d.id)}  ${d.question}`,
       description: `定为：${d.choice ?? "（未写）"}${d.by === "researcher" ? "" : d.by === "brief" ? "（材料里写的）" : d.by === "added" ? "（PsyClaw 补的）" : "（惯例）"}`,
     }));
     const result = await ctx.ui.custom((tui, theme, keybindings, done) => new WakeOptionsComponent(
       `开始分析前，逐条确认已读（${items.length} 条）`,
-      "↑/↓ 看每一条，空格打勾表示看过；全部打勾后按 Enter 开始。有要改的，按 Esc 回去直接说。",
+      `${MARK_LEGEND}\n↑/↓ 看每一条，空格打勾表示看过；全部打勾后按 Enter 开始。有要改的，按 Esc 回去直接说。`,
       "checklist", items, true, items.length, tui, theme, keybindings, done,
     ));
     const ticked = new Set(result && (result as { type?: string }).type === "submit" ? (result as { selectedIds: string[] }).selectedIds : []);
@@ -3070,7 +3078,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
 
   // One settings page (11-30): pick a line to switch it. Typed /prefs pet|telemetry on|off still work.
   if (!legacyTestApi) pi.registerCommand("prefs", {
-    description: "设置页：启动横幅宠物、匿名遥测、分析方案是否要你批准",
+    description: "设置页：配色、启动横幅宠物、匿名遥测、分析方案是否要你批准",
     handler: async (args, ctx: ExtensionCommandContext) => {
       const [sub = "", ...rest] = args.trim().split(/\s+/);
       if (sub === "pet") return petCommand.handler(rest.join(" "), ctx);
@@ -3085,14 +3093,24 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         const telemetry = (await readTelemetryPreference()).enabled;
         const plan = await readActiveAnalysisPlan(ctx.cwd).catch(() => null);
         const auto = (plan?.approvalMode ?? "human") === "auto";
+        const palette = activePalette();
         const lines = [
+          `配色：${palette.label.replace("（默认）", "")}`,
           `启动横幅宠物：${pet ? "开" : "关"}`,
           `匿名产品遥测：${telemetry ? "开" : "关"}`,
           ...(plan && plan.status !== "completed" ? [`当前分析方案：${auto ? "不经批准直接执行（结果标注未经人审批）" : "先经你批准再执行"}`] : []),
         ];
         const choice = await ctx.ui.select("设置（选一项切换，Esc 退出）", lines);
         if (!choice) return;
-        if (choice.startsWith("启动横幅宠物")) {
+        if (choice.startsWith("配色")) {
+          const picked = await ctx.ui.select("配色（强调色是你定的东西，第二色是 PsyClaw 提的）", PSYCLAW_PALETTES.map((p) => `${p.label}${p.id === palette.id ? " ✓" : ""}`));
+          const next = PSYCLAW_PALETTES.find((p) => picked?.startsWith(p.label));
+          if (!next || next.id === palette.id) continue;
+          const applied = typeof ctx.ui.setTheme === "function" ? ctx.ui.setTheme(next.theme) : { success: false };
+          await savePalette(next);
+          setResearchAccent(next.accent);
+          ctx.ui.notify(applied.success ? `已换成${next.label.replace("（默认）", "")}配色。启动页标志下次启动时更新。` : `已保存${next.label.replace("（默认）", "")}配色，下次启动生效。`, "info");
+        } else if (choice.startsWith("启动横幅宠物")) {
           await setPetPreference(!pet);
           ctx.ui.notify(`启动横幅宠物已${pet ? "关闭" : "开启"}，下次启动生效`, "info");
         } else if (choice.startsWith("匿名产品遥测")) {

@@ -1,3 +1,4 @@
+import { decisionMark, MARK_LEGEND, MARK_PSYCLAW } from "./marks.js";
 /**
  * The whole plan in one numbered message (research mode, 11-29).
  *
@@ -136,7 +137,7 @@ export function renderPlanMessage(plan: PlanSummary, points: NumberedPoint[], ad
   const key = open.filter((p) => p.impact === "key").slice(0, MAX_KEY);
   const rest = open.filter((p) => !key.includes(p));
   const settled = points.filter((p) => !p.open);
-  const lines: string[] = [`## 分析方案（${open.length} 项待你定${key.length ? `，其中 ${key.length} 项关键` : ""}；回复一次即可）`, ""];
+  const lines: string[] = [`## 分析方案（${open.length} 项待你定${key.length ? `，其中 ${key.length} 项关键` : ""}；回复一次即可）`, "", MARK_LEGEND, ""];
   const row = (label: string, value?: string) => { if (value?.trim()) lines.push(`- ${label}：${value.trim()}`); };
   row("目标", plan.goal ? oneLine(plan.goal) : undefined);
   row("主要结果", plan.primaryOutcome);
@@ -154,7 +155,7 @@ export function renderPlanMessage(plan: PlanSummary, points: NumberedPoint[], ad
   if (key.length) {
     heading("关键决定（会改变结论，请逐项看）");
     for (const p of key) {
-      lines.push("", `**D${p.n}**${tag(p)} ${p.question}`);
+      lines.push("", `${MARK_PSYCLAW} **D${p.n}**${tag(p)} ${p.question}`);
       if (p.why) lines.push(`选哪个会改变：${p.why}`);
       p.options!.forEach((o, i) => lines.push(`${i + 1}) ${o}${i + 1 === p.recommended ? "（推荐）" : ""}`));
     }
@@ -163,19 +164,19 @@ export function renderPlanMessage(plan: PlanSummary, points: NumberedPoint[], ad
     heading(key.length ? "其余待你定的（不写就按推荐）" : "待你定的（不写就按推荐）");
     for (const p of rest) {
       const others = p.options!.map((o, i) => ({ o, i })).filter(({ i }) => i + 1 !== p.recommended).map(({ o, i }) => `${i + 1}) ${o}`);
-      lines.push(`- **D${p.n}**${tag(p)} ${p.question}：推荐 ${p.recommended}) ${p.options![p.recommended! - 1]}${others.length ? `；也可以 ${others.join("；")}` : ""}`);
+      lines.push(`- ${MARK_PSYCLAW} **D${p.n}**${tag(p)} ${p.question}：推荐 ${p.recommended}) ${p.options![p.recommended! - 1]}${others.length ? `；也可以 ${others.join("；")}` : ""}`);
     }
   }
   if (additions.length) {
     heading("我打算补的分析（不需要的说一声）");
-    for (const a of additions) lines.push(`- ${a.analysis}：${a.reason}`);
+    for (const a of additions) lines.push(`- ${MARK_PSYCLAW} ${a.analysis}：${a.reason}`);
   }
   if (settled.length) {
     heading("按你说过的、材料或惯例定下的（不同意可以改）");
     for (const p of settled) {
       const basis = p.by === "researcher" ? `你说过：「${p.quote!.trim()}」` : p.by === "brief" ? `材料：「${p.quote!.trim()}」` : `惯例：${p.reason!.trim()}`;
       const choice = p.options?.[p.recommended! - 1];
-      lines.push(`- **D${p.n}**${tag(p)} ${p.question}${choice ? `：${choice}` : ""}（${basis}）`);
+      lines.push(`- ${decisionMark(p.by)} **D${p.n}**${tag(p)} ${p.question}${choice ? `：${choice}` : ""}（${basis}）`);
     }
   }
   lines.push(
