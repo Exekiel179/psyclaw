@@ -19,3 +19,20 @@ describe("large-model judge", () => {
     expect(parseJudge('{"answer": "no"}', ASK_RESEARCHER_QUESTION)).toBe(false);
   });
 });
+
+describe("ask-researcher batch", () => {
+  it("puts every choice, the intent and the materials in one prompt, and reads answers by position", async () => {
+    const { askResearcherPrompt, parseAskResearcher } = await import("../../src/router/llm-judge.js");
+    const p = askResearcherPrompt([
+      { question: "Alpha", choice: ".05", reason: "common" },
+      { question: "Seed", choice: "2026", reason: "reproducibility" },
+    ], { intent: "RQ1: does X predict Y", materials: "Preregistered alpha .01" });
+    expect(p.user).toContain("1. Alpha");
+    expect(p.user).toContain("2. Seed");
+    expect(p.user).toContain("RQ1: does X predict Y");
+    expect(p.user).toContain("Preregistered alpha .01");
+    expect(parseAskResearcher('{"answers":[{"n":2,"answer":"no"},{"n":1,"answer":"YES"}]}', 2)).toEqual([true, false]);
+    expect(parseAskResearcher('{"answers":[{"n":1,"answer":"maybe"}]}', 2)).toEqual([undefined, undefined]);
+    expect(parseAskResearcher("not json", 1)).toEqual([undefined]);
+  });
+});

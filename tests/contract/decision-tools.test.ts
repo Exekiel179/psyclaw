@@ -1,6 +1,6 @@
 import { fakeJudge } from "../helpers.js";
 import { describe, expect, it } from "vitest";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import extension from "../../src/adapters/pi/extension.js";
@@ -267,5 +267,36 @@ describe("decision tools", () => {
     expect(practice).toMatch(/### 我改的（1 项，请你确认）[\s\S]*\| D1 \| Outliers：trim 2.5 SD \| keep all \| only 3 trials beyond 2.5 SD \|/);
     expect(practice).toMatch(/### 这些选择你没看过（按惯例定的，1 项）[\s\S]*\| D3 \| Alpha/);
     expect(await readFile(join(root, "analysis", "practice_comparison.md"), "utf8")).toBe(practice.slice(practice.indexOf("## 做法对照")));
+  });
+  it("judges a settled choice once, with the intent and materials, and escalates only on yes (11-30)", async () => {
+    const { tools } = load();
+    const root = await mkdtemp(join(tmpdir(), "psyclaw-ask-researcher-"));
+    await bootstrapProject({ root, goal: "ask researcher", paradigm: "survey-observational" });
+    await writeFile(join(root, "BRIEF.md"), "Preregistered: two-sided alpha .05.\n", "utf8");
+    const prompts: string[] = [];
+    const ctx = {
+      model: { id: "fake" },
+      modelRegistry: {
+        async complete(_m: unknown, context: { systemPrompt: string; messages: Array<{ content: string }> }) {
+          const user = context.messages[0]!.content;
+          prompts.push(user);
+          // Says yes to the missing-data choice only.
+          const n = user.split("\n").filter((l) => /^\d+\. /.test(l));
+          return { content: [{ type: "text", text: JSON.stringify({ answers: n.map((l, i) => ({ n: i + 1, answer: /Missing/.test(l) ? "yes" : "no" })) }) }] };
+        },
+      },
+      cwd: root, hasUI: false, ui: { notify() {} },
+      sessionManager: { getBranch: () => [{ type: "custom", customType: "psyclaw-session-mode", data: { mode: "research" } }] },
+    };
+    const decide = (question: string, choice: string) => tools.get("psyclaw_decide").execute("t", { question, by: "analyst", choice, reason: "convention" }, undefined, undefined, ctx);
+    const missing = await decide("Missing data handling", "Listwise deletion");
+    expect(missing.content[0].text).toContain("请用 psyclaw_ask 问研究者");
+    expect(prompts[0]).toContain("Preregistered: two-sided alpha .05."); // the materials go with the question
+    const seed = await decide("Random seed", "2026");
+    expect(seed.content[0].text).not.toContain("psyclaw_ask");
+    await decide("Missing data handling", "Listwise deletion"); // same choice again: answered from the first call
+    expect(prompts).toHaveLength(2);
+    const log = (await readFile(join(root, ".psyclaw", "judge.jsonl"), "utf8")).trim().split("\n").map((l) => JSON.parse(l));
+    expect(log.filter((x) => x.purpose === "ask-researcher")).toHaveLength(2);
   });
 });

@@ -2,10 +2,10 @@ import { createEditToolDefinition, DefaultPackageManager, getAgentDir, SettingsM
 import { withArgRepair } from "./arg-repair.js";
 import { applyAnswers, applyReply, ATTR_ZH, cardItems, cardText, planMessage as estimandPlanMessage, toConfirm as estimandsToConfirm, gaps as estimandGaps, loadSpec, MAX_CONFIRMS, materialsText, recordResult, researchQuestionLabels, saveSpec, settleByRecommendation, SPEC_JSON, SPEC_MD, stale as estimandStale, writeSpec, type Answer } from "../../analysis/estimand.js";
 import {
-  APPROVAL_QUESTION, APPROVAL_QUESTION_B, ASK_RESEARCHER_QUESTION, ASK_RESEARCHER_QUESTION_B, DecisionModel, type DeciderQuestion, type DeciderCheck,
+  APPROVAL_QUESTION, APPROVAL_QUESTION_B, DecisionModel, type DeciderQuestion, type DeciderCheck,
   HAS_QUESTION_QUESTION, HAS_QUESTION_QUESTION_B, ROUTE_QUESTION, ROUTE_QUESTION_B, WRITING_SKILL_QUESTION, WRITING_SKILL_QUESTION_B,
 } from "../../router/decision-model.js";
-import { judgePrompt, parseJudge } from "../../router/llm-judge.js";
+import { askResearcherPrompt, judgePrompt, parseAskResearcher, parseJudge, type SettledChoice } from "../../router/llm-judge.js";
 import { isInstructionResult, isObservationEvidence, maskedPlaceholderReason, maskHeavyParts, maskToolObservationsStable, observationSettledLimit } from "./observation-mask.js";
 import { outputLogFooter, persistToolOutput } from "../../analysis/output-log.js";
 import { applyShellTimeout, isShellTimeout, moveTimeoutPrefix, scriptInCommand, ShellClock } from "../../analysis/shell-timeout.js";
@@ -1502,6 +1502,45 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       note("none", undefined);
       return undefined;
     }
+  };
+  // Which settled analysis choices go to the researcher (11-30): one side call for all of them, with the
+  // recorded intent and the materials (llm-judge.ts askResearcherPrompt). Each choice is judged once per
+  // session, so a resubmitted plan or a later psyclaw_decide of the same choice gets the same answer. The
+  // small model is not asked here: its two wordings settled 0 of 6 in run jd76_r2. Temperature 0: offline,
+  // the 8 decisions of the two paper-76 runs got the same answers in 3 of 3 repeats (2 flipped at the default).
+  const askResearcherCache = new Map<string, boolean | undefined>();
+  const askResearcher = async (ctx: unknown, items: SettledChoice[]): Promise<Array<boolean | undefined>> => {
+    const key = (x: SettledChoice) => `${x.question.trim()}\u0000${x.choice.trim()}`;
+    const todo = [...new Map(items.filter((x) => !askResearcherCache.has(key(x))).map((x) => [key(x), x])).values()];
+    const cwd = (ctx as { cwd?: string }).cwd;
+    if (todo.length) {
+      const started = Date.now();
+      const registryApi = (ctx as { modelRegistry?: { complete?: (m: unknown, c: unknown, o?: unknown) => Promise<{ content?: Array<{ type: string; text?: string }>; usage?: unknown }> } }).modelRegistry;
+      const model = (ctx as { model?: unknown }).model;
+      let answers: Array<boolean | undefined> = todo.map(() => undefined);
+      let usage: unknown;
+      if (model && typeof registryApi?.complete === "function" && cwd) {
+        try {
+          const intent = await readIntent(cwd).catch(() => undefined);
+          const context = { intent: intent ? intentBrief(intent) : "", materials: [materialsText(cwd), ...(intent?.said.map((x) => x.text) ?? [])].join("\n\n") };
+          const prompt = askResearcherPrompt(todo, context);
+          const reply = await Promise.race([
+            registryApi.complete(model, { systemPrompt: prompt.system, messages: [{ role: "user", content: prompt.user, timestamp: Date.now() }] }, { maxTokens: 200 + 30 * todo.length, temperature: 0 }),
+            new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 60_000)),
+          ]);
+          usage = reply?.usage;
+          answers = parseAskResearcher((reply?.content ?? []).filter((part) => part.type === "text").map((part) => part.text ?? "").join(""), todo.length);
+        } catch { /* no answer: nothing is escalated */ }
+      }
+      // An unreadable answer is not cached, so a later submit can try again.
+      todo.forEach((x, i) => { if (answers[i] !== undefined) askResearcherCache.set(key(x), answers[i]); });
+      if (cwd && existsSync(join(cwd, ".psyclaw"))) {
+        try {
+          appendFileSync(join(cwd, ".psyclaw", "judge.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), purpose: "ask-researcher", by: "model", value: todo.map((x, i) => ({ question: x.question, ask: answers[i] ?? null })), cached: items.length - todo.length, ms: Date.now() - started, ...(usage ? { usage } : {}) })}\n`);
+        } catch { /* the log is best effort */ }
+      }
+    }
+    return items.map((x) => askResearcherCache.get(key(x)));
   };
   // --- analysis (estimand) mode ------------------------------------------------------------
   const userTexts = (ctx: { sessionManager?: unknown }): string => {
@@ -3935,12 +3974,12 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         // The decision model may promote a convention to the researcher (never the reverse).
         const submitted = (params.decisions ?? []) as PlanPoint[];
         const promote = new Set<number>();
-        // All analyst decisions are judged at once (side calls run in parallel, so a plan waits for one, not ten).
-        await Promise.all(submitted.map(async (p, i) => {
-          if (p.by !== "analyst" || !p.reason?.trim()) return;
-          const state = { question: p.question, choice: p.options?.[(p.recommended ?? 1) - 1] ?? "", reason: p.reason };
-          if ((await judge(ctx, "ask-researcher", state, ASK_RESEARCHER_QUESTION, ASK_RESEARCHER_QUESTION_B)) === true) promote.add(i);
-        }));
+        // All analyst decisions are judged in one side call, with the intent and the materials.
+        {
+          const at = submitted.map((p, i) => ({ p, i })).filter(({ p }) => p.by === "analyst" && p.reason?.trim());
+          const verdicts = await askResearcher(ctx, at.map(({ p }) => ({ question: p.question, choice: p.options?.[(p.recommended ?? 1) - 1] ?? "", reason: p.reason ?? "" })));
+          at.forEach(({ i }, k) => { if (verdicts[k] === true) promote.add(i); });
+        }
         const numbered = numberPoints(plan.id, submitted, promote);
         // Quotes are checked against their source. by brief: the materials or a message (briefs are often pasted);
         // by researcher: their messages or their answers on cards (which live in the decision record).
@@ -4088,7 +4127,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         // gets a note to ask the researcher. It never cancels a question.
         let escalate = "";
         if (params.by === "analyst") {
-          if ((await judge(ctx, "ask-researcher", { question: event.question, choice: event.choice, reason: params.reason ?? "" }, ASK_RESEARCHER_QUESTION, ASK_RESEARCHER_QUESTION_B)) === true) {
+          if ((await askResearcher(ctx, [{ question: event.question, choice: event.choice ?? "", reason: params.reason ?? "" }]))[0] === true) {
             escalate = `\n[psyclaw] 这一项看起来取决于研究者的意图，不是惯例：请用 psyclaw_ask 问研究者（id ${event.id}），给出你的推荐。`;
           }
         }

@@ -37,3 +37,49 @@ export function parseJudge(reply: string, question: DeciderQuestion): string | b
   if (question.type === "noul") return key === "yes" ? true : key === "no" ? false : undefined;
   return Object.keys(question.criteria).find((k) => k.toLowerCase() === key);
 }
+
+export interface SettledChoice { question: string; choice: string; reason: string }
+
+/**
+ * Which of the analyst's settled choices should go to the researcher (11-30). One side call for all of a
+ * plan's choices, with the researcher's recorded intent and the study materials: whether a choice is a
+ * convention or the researcher's call often depends on what the materials already fix (a preregistration
+ * that names the test makes it the brief's, not a question). Judged one by one without them, the same
+ * choices went different ways in two runs on paper 76, and the small model's two wordings never agreed.
+ */
+export function askResearcherPrompt(items: readonly SettledChoice[], context: { intent: string; materials: string }): { system: string; user: string } {
+  return {
+    system: [
+      "You review analysis choices an analyst settled without asking the researcher. For each, answer yes if it should go to the researcher:",
+      "it depends on what the researcher wants (sample or exclusion rules, how a variable is coded or scored, missing-data handling, model specification, inference or decision rules such as alpha or an equivalence bound)",
+      "and neither the researcher's intent nor the study materials already settle it. Also answer yes if the choice departs from what the intent or the materials fix. Answer no if the choice follows what the materials or the intent already fix, or it is a settled convention that does not change what the study concludes (software, file layout, decimals, seeds, figure style).",
+      'Judge only; do not act. Reply with JSON only: {"answers": [{"n": 1, "answer": "yes"|"no"}, ...]}, one entry per choice.',
+    ].join(" "),
+    user: [
+      "Researcher's recorded intent:",
+      context.intent.trim().slice(0, 3000) || "(none recorded)",
+      "",
+      "Study materials (excerpt):",
+      context.materials.trim().slice(0, 12000) || "(none)",
+      "",
+      "Choices:",
+      ...items.map((x, i) => `${i + 1}. ${x.question}\n   choice: ${x.choice}\n   reason: ${x.reason}`.slice(0, 1200)),
+    ].join("\n"),
+  };
+}
+
+/** One true / false / undefined per item, by position n (1-based). */
+export function parseAskResearcher(reply: string, count: number): Array<boolean | undefined> {
+  const out: Array<boolean | undefined> = Array.from({ length: count }, () => undefined);
+  const json = /\{[\s\S]*\}/.exec(reply)?.[0];
+  let answers: unknown;
+  try { answers = json ? (JSON.parse(json) as { answers?: unknown }).answers : undefined; } catch { answers = undefined; }
+  if (!Array.isArray(answers)) return out;
+  answers.forEach((entry, i) => {
+    const e = entry as { n?: unknown; answer?: unknown };
+    const n = typeof e?.n === "number" ? e.n - 1 : i;
+    const a = typeof e?.answer === "string" ? e.answer.trim().toLowerCase() : "";
+    if (n >= 0 && n < count && (a === "yes" || a === "no")) out[n] = a === "yes";
+  });
+  return out;
+}
