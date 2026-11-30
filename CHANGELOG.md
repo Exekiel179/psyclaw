@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.34.0-preview.7 - 2026-11-30（预览版，npm install -g psyclaw@preview）
+
+- What's-new banner above the input box after an update; folds away after the first message
+- In a folder with an earlier analysis, the first reply of a new session opens with a short summary of it
+- Turn-end nudges are hidden from the transcript, and the 做法对照 nudge fires only when that turn wrote the report
+- Preview build: install with npm install -g psyclaw@preview
+
 ## 0.34.0-preview.6 - 2026-11-30（预览版，npm install -g psyclaw@preview）
 
 - Decision marks everywhere a decision shows: ● you decided, ○ PsyClaw proposed or added, ◐ field convention (plan message, read-check before a run, 做法对照)
