@@ -299,4 +299,35 @@ describe("decision tools", () => {
     const log = (await readFile(join(root, ".psyclaw", "judge.jsonl"), "utf8")).trim().split("\n").map((l) => JSON.parse(l));
     expect(log.filter((x) => x.purpose === "ask-researcher")).toHaveLength(2);
   });
+  it("sends the plan back once with consequential choices it leaves out (11-30)", async () => {
+    const { tools } = load();
+    const root = await mkdtemp(join(tmpdir(), "psyclaw-plan-missing-"));
+    await bootstrapProject({ root, goal: "plan missing", paradigm: "survey-observational" });
+    await writeAnalysisPlan(root, { ...createAnalysisPlan({ goal: "plan missing" }), status: "drafting" });
+    const systems: string[] = [];
+    const ctx = {
+      model: { id: "fake" },
+      modelRegistry: {
+        async complete(_m: unknown, context: { systemPrompt: string }) {
+          systems.push(context.systemPrompt);
+          const review = /whole plan/.test(context.systemPrompt);
+          return { content: [{ type: "text", text: JSON.stringify({ answers: [{ n: 1, answer: "no" }], ...(review ? { missing: [{ rq: "RQ1", choice: "How the 7-point labels are turned into numbers" }] } : {}) }) }] };
+        },
+      },
+      cwd: root, hasUI: false, ui: { notify() {} },
+      sessionManager: { getBranch: () => [{ type: "custom", customType: "psyclaw-session-mode", data: { mode: "research" } }] },
+    };
+    const plan = { action: "submit", primaryOutcome: "score", primaryAnalysis: "one-sample test", decisions: [
+      { rq: "RQ1", question: "Test", by: "analyst", reason: "convention" },
+    ] };
+    const first = await tools.get("psyclaw_plan").execute("p1", plan, undefined, undefined, ctx);
+    expect(first.isError).toBe(true);
+    expect(first.content[0].text).toContain("RQ1: How the 7-point labels are turned into numbers");
+    const again = await tools.get("psyclaw_plan").execute("p2", { ...plan, decisions: [...plan.decisions,
+      { rq: "RQ1", question: "Scoring of the 7-point labels", options: ["1 to 7", "-3 to +3"], recommended: 2 }] }, undefined, undefined, ctx);
+    expect(again.content[0].text).toContain("Post the message below");
+    expect(systems.filter((x) => /whole plan/.test(x))).toHaveLength(1); // reviewed once
+    const log = (await readFile(join(root, ".psyclaw", "judge.jsonl"), "utf8")).trim().split("\n").map((l) => JSON.parse(l));
+    expect(log.find((x) => x.purpose === "plan-review")?.missing).toEqual(["RQ1: How the 7-point labels are turned into numbers"]);
+  });
 });

@@ -47,14 +47,9 @@ export interface SettledChoice { question: string; choice: string; reason: strin
  * that names the test makes it the brief's, not a question). Judged one by one without them, the same
  * choices went different ways in two runs on paper 76, and the small model's two wordings never agreed.
  */
-export function askResearcherPrompt(items: readonly SettledChoice[], context: { intent: string; materials: string }): { system: string; user: string } {
+export function askResearcherPrompt(items: readonly SettledChoice[], context: { intent: string; materials: string }, plan?: readonly string[]): { system: string; user: string } {
   return {
-    system: [
-      "You review analysis choices an analyst settled without asking the researcher. For each, answer yes if it should go to the researcher:",
-      "it depends on what the researcher wants (sample or exclusion rules, how a variable is coded or scored, missing-data handling, model specification, inference or decision rules such as alpha or an equivalence bound)",
-      "and neither the researcher's intent nor the study materials already settle it. Also answer yes if the choice departs from what the intent or the materials fix. Answer no if the choice follows what the materials or the intent already fix, or it is a settled convention that does not change what the study concludes (software, file layout, decimals, seeds, figure style).",
-      'Judge only; do not act. Reply with JSON only: {"answers": [{"n": 1, "answer": "yes"|"no"}, ...]}, one entry per choice.',
-    ].join(" "),
+    system: plan ? `${ASK_SYSTEM} ${MISSING_SYSTEM}` : `${ASK_SYSTEM} ${ASK_REPLY}`,
     user: [
       "Researcher's recorded intent:",
       context.intent.trim().slice(0, 3000) || "(none recorded)",
@@ -63,10 +58,33 @@ export function askResearcherPrompt(items: readonly SettledChoice[], context: { 
       context.materials.trim().slice(0, 12000) || "(none)",
       "",
       "Choices:",
-      ...items.map((x, i) => `${i + 1}. ${x.question}\n   choice: ${x.choice}\n   reason: ${x.reason}`.slice(0, 1200)),
+      ...(items.length ? items.map((x, i) => `${i + 1}. ${x.question}\n   choice: ${x.choice}\n   reason: ${x.reason}`.slice(0, 1200)) : ["(none)"]),
+      ...(plan ? ["", "The whole plan (every point, whoever settled it):", ...plan.map((x) => `- ${x.slice(0, 400)}`)] : []),
     ].join("\n"),
   };
 }
+
+const ASK_SYSTEM = [
+      "You review analysis choices an analyst settled without asking the researcher. For each, answer yes if it should go to the researcher:",
+      "it depends on what the researcher wants (sample or exclusion rules, how a variable is coded or scored, missing-data handling, model specification, inference or decision rules such as alpha or an equivalence bound)",
+      "and neither the researcher's intent nor the study materials already settle it. Also answer yes if the choice departs from what the intent or the materials fix. Answer no if the choice follows what the materials or the intent already fix, or it is a settled convention that does not change what the study concludes (software, file layout, decimals, seeds, figure style).",
+      "Judge only; do not act.",
+].join(" ");
+const ASK_REPLY = 'Reply with JSON only: {"answers": [{"n": 1, "answer": "yes"|"no"}, ...]}, one entry per choice.';
+
+/**
+ * The plan-submit review also asks what the plan leaves out (11-30): choices the script will force that no
+ * point states and the materials do not fix (how labels become numbers, how a variable enters a model...).
+ * Deletion test on four real plans: 6 of 8 removed key decisions came back cleanly, 1 in part; with a cap of
+ * 10 it always filled the cap, so the cap is 5 and only choices that change an answer are asked for.
+ */
+export const MISSING_MAX = 5;
+const MISSING_SYSTEM = [
+  `Second, read the whole plan and list at most ${MISSING_MAX} analysis choices that writing the analysis script will force, that no point of the plan states and the materials do not fix, and that could change the answer to a research question:`,
+  "for example how answer labels are turned into numbers, how a variable enters a model (linear or categorical), how an ordinal outcome is treated, what an estimate is compared against, which test is used.",
+  "Do not list a choice a point already states, details that cannot change a conclusion (software, formatting, seeds); list fewer or none if nothing like this is missing.",
+  'Reply with JSON only: {"answers": [{"n": 1, "answer": "yes"|"no"}, ...], "missing": [{"rq": "<RQ label or all>", "choice": "<the choice to be made, one line>"}]}.',
+].join(" ");
 
 /** One true / false / undefined per item, by position n (1-based). */
 export function parseAskResearcher(reply: string, count: number): Array<boolean | undefined> {
@@ -82,4 +100,16 @@ export function parseAskResearcher(reply: string, count: number): Array<boolean 
     if (n >= 0 && n < count && (a === "yes" || a === "no")) out[n] = a === "yes";
   });
   return out;
+}
+
+/** The plan review's missing choices, at most MISSING_MAX, as "RQ: choice" lines. */
+export function parseMissing(reply: string): string[] {
+  let missing: unknown;
+  try { missing = (JSON.parse(/\{[\s\S]*\}/.exec(reply)?.[0] ?? "{}") as { missing?: unknown }).missing; } catch { missing = undefined; }
+  if (!Array.isArray(missing)) return [];
+  return missing
+    .map((m) => m as { rq?: unknown; choice?: unknown })
+    .filter((m) => typeof m?.choice === "string" && m.choice.trim())
+    .slice(0, MISSING_MAX)
+    .map((m) => `${typeof m.rq === "string" && m.rq.trim() ? `${m.rq.trim()}: ` : ""}${String(m.choice).trim()}`);
 }

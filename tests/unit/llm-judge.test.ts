@@ -36,3 +36,20 @@ describe("ask-researcher batch", () => {
     expect(parseAskResearcher("not json", 1)).toEqual([undefined]);
   });
 });
+
+describe("plan review: missing choices", () => {
+  it("adds the whole plan and the second task only when a plan is given, and caps what it reads", async () => {
+    const { askResearcherPrompt, parseMissing, MISSING_MAX } = await import("../../src/router/llm-judge.js");
+    const plain = askResearcherPrompt([{ question: "Alpha", choice: ".05", reason: "common" }], { intent: "", materials: "" });
+    expect(plain.system).not.toContain("whole plan");
+    expect(plain.user).not.toContain("The whole plan");
+    const review = askResearcherPrompt([], { intent: "", materials: "" }, ["RQ1 Test → Wilcoxon (researcher)"]);
+    expect(review.system).toContain(`at most ${MISSING_MAX}`);
+    expect(review.user).toContain("- RQ1 Test → Wilcoxon (researcher)");
+    expect(review.user).toContain("Choices:\n(none)");
+    const many = JSON.stringify({ answers: [], missing: Array.from({ length: 8 }, (_, i) => ({ rq: "RQ1", choice: `c${i}` })) });
+    expect(parseMissing(many)).toHaveLength(MISSING_MAX);
+    expect(parseMissing('{"missing":[{"choice":"scoring"},{"rq":"RQ2"}]}')).toEqual(["scoring"]);
+    expect(parseMissing("no json")).toEqual([]);
+  });
+});
