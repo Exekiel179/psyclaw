@@ -24,6 +24,26 @@ describe("decision model client", () => {
     expect(new DecisionModel("").enabled).toBe(true); // empty: the default local server
   });
 
+  it("reports what each wording said, and why it gave no answer", async () => {
+    const q = { question: "?", criteria: { yes: "y", no: "n" } };
+    const seen: number[] = [];
+    const answering = new DecisionModel("http://127.0.0.1:8090", async (_url, _body, timeoutMs) => {
+      seen.push(timeoutMs);
+      return { answers: { a: { type: "choice", choice: "yes", confidence: 0.9 }, b: { type: "noul", noul: 0.3 } } };
+    });
+    const check = await answering.check("route", {}, q, q);
+    expect(check.status).toBe("answered");
+    expect(check.value).toBeUndefined(); // the wordings disagree
+    expect(check.a).toEqual({ value: "yes", confidence: 0.9 });
+    expect(check.b).toEqual({ value: false, p_yes: 0.3, confidence: 0.4 });
+    expect((await answering.warm(15_000)).ok).toBe(true);
+    expect(seen).toEqual([2_000, 15_000]); // the warm-up waits longer than a real judgment
+    const failing = new DecisionModel("http://127.0.0.1:8090", async () => { throw new Error("timeout"); });
+    expect(await failing.check("route", {}, q, q)).toMatchObject({ status: "failed", error: "timeout" });
+    expect((await failing.check("route", {}, q, q)).status).toBe("resting");
+    expect((await new DecisionModel("off").check("route", {}, q, q)).status).toBe("off");
+  });
+
   it("counts a two-wording answer only when both agree above the gate", () => {
     const c = (choice: string, confidence: number) => ({ type: "choice" as const, choice, confidence });
     expect(DecisionModel.agreed(c("approve", 0.9), c("approve", 0.6))).toBe("approve");

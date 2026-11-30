@@ -2,7 +2,7 @@ import { createEditToolDefinition, DefaultPackageManager, getAgentDir, SettingsM
 import { withArgRepair } from "./arg-repair.js";
 import { applyAnswers, applyReply, ATTR_ZH, cardItems, cardText, planMessage as estimandPlanMessage, toConfirm as estimandsToConfirm, gaps as estimandGaps, loadSpec, MAX_CONFIRMS, materialsText, recordResult, researchQuestionLabels, saveSpec, settleByRecommendation, SPEC_JSON, SPEC_MD, stale as estimandStale, writeSpec, type Answer } from "../../analysis/estimand.js";
 import {
-  APPROVAL_QUESTION, APPROVAL_QUESTION_B, ASK_RESEARCHER_QUESTION, ASK_RESEARCHER_QUESTION_B, DecisionModel, type DeciderQuestion,
+  APPROVAL_QUESTION, APPROVAL_QUESTION_B, ASK_RESEARCHER_QUESTION, ASK_RESEARCHER_QUESTION_B, DecisionModel, type DeciderQuestion, type DeciderCheck,
   HAS_QUESTION_QUESTION, HAS_QUESTION_QUESTION_B, ROUTE_QUESTION, ROUTE_QUESTION_B, WRITING_SKILL_QUESTION, WRITING_SKILL_QUESTION_B,
 } from "../../router/decision-model.js";
 import { judgePrompt, parseJudge } from "../../router/llm-judge.js";
@@ -1473,13 +1473,17 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   ): Promise<string | boolean | undefined> => {
     const started = Date.now();
     const cwd = (ctx as { cwd?: string }).cwd;
+    let startlux: DeciderCheck | undefined;
     const note = (by: string, value: string | boolean | undefined, usage?: unknown) => {
       if (!cwd || !existsSync(join(cwd, ".psyclaw"))) return;
       try {
-        appendFileSync(join(cwd, ".psyclaw", "judge.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), purpose, by, value: value ?? null, ms: Date.now() - started, ...(usage ? { usage } : {}) })}\n`);
+        // startlux: what the small model said to each wording (or why it did not answer), whoever decided.
+        const small = startlux ? { status: startlux.status, ms: startlux.ms, ...(startlux.error ? { error: startlux.error } : {}), ...(startlux.a !== undefined ? { a: startlux.a, b: startlux.b } : {}) } : undefined;
+        appendFileSync(join(cwd, ".psyclaw", "judge.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), purpose, by, value: value ?? null, ms: Date.now() - started, ...(small ? { startlux: small } : {}), ...(usage ? { usage } : {}) })}\n`);
       } catch { /* the log is best effort */ }
     };
-    const quick = decider.enabled ? await decider.decide(purpose, state, a, b) : undefined;
+    startlux = await decider.check(purpose, state, a, b);
+    const quick = startlux.value;
     if (quick !== undefined) { note("startlux", quick); return quick; }
     const registryApi = (ctx as { modelRegistry?: { complete?: (m: unknown, c: unknown, o?: unknown) => Promise<{ content?: Array<{ type: string; text?: string }>; usage?: unknown }> } }).modelRegistry;
     const model = (ctx as { model?: unknown }).model;
@@ -1818,6 +1822,8 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   });
   if (!legacyTestApi && typeof pi.on === "function") pi.on("session_start", async (_event, ctx) => {
     arsUiContext = ctx;
+    // Warm the decision model now (not awaited), so the first real judgment does not pay its cold start.
+    if (decider.enabled) void decider.warm().catch(() => undefined);
     if (typeof ctx.cwd === "string") {
       const hasWorkspace = await hasCanonicalWorkspace(ctx.cwd).catch(() => false) || Boolean(await readActiveProject(ctx.cwd).catch(() => undefined));
       startingMode = startingSessionMode(hasWorkspace);

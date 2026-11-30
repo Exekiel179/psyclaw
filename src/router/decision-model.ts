@@ -19,6 +19,15 @@ export type DeciderAnswer =
   | { type: "choice"; choice: string; confidence: number; probabilities?: Record<string, number>; none_probability?: number }
   | { type: "noul"; noul: number };
 
+export interface DeciderCheck {
+  value: string | boolean | undefined;
+  status: "off" | "resting" | "failed" | "answered";
+  ms: number;
+  error?: string | undefined;
+  a?: Record<string, unknown> | null;
+  b?: Record<string, unknown> | null;
+}
+const round = (x: number) => Math.round(x * 1000) / 1000;
 export type DeciderTransport = (url: string, body: unknown, timeoutMs: number) => Promise<unknown>;
 
 export interface DeciderLogEntry {
@@ -76,12 +85,12 @@ export class DecisionModel {
   }
 
   /** All answers, or null when the server is off or the call failed (callers then use their rule). */
-  async ask(purpose: string, state: unknown, questions: Record<string, DeciderQuestion>): Promise<Record<string, DeciderAnswer> | null> {
+  async ask(purpose: string, state: unknown, questions: Record<string, DeciderQuestion>, timeoutMs = this.timeoutMs): Promise<Record<string, DeciderAnswer> | null> {
     if (!this.endpoint) return null;
     const started = Date.now();
     if (started < this.restUntil) return null;
     try {
-      const raw = (await this.transport(this.endpoint, { state, questions, none_check: false }, this.timeoutMs)) as { answers?: Record<string, DeciderAnswer> };
+      const raw = (await this.transport(this.endpoint, { state, questions, none_check: false }, timeoutMs)) as { answers?: Record<string, DeciderAnswer> };
       const answers = raw?.answers && typeof raw.answers === "object" ? raw.answers : null;
       this.record({ at: new Date().toISOString(), purpose, answers, ms: Date.now() - started });
       return answers;
@@ -99,8 +108,31 @@ export class DecisionModel {
    * In the 11-30 check on 58 labelled cases, above 0.5 let 41 answers through, all right; 17 went to the side call.
    */
   async decide(purpose: string, state: unknown, a: DeciderQuestion, b: DeciderQuestion, min = 0.5): Promise<string | boolean | undefined> {
+    return (await this.check(purpose, state, a, b, min)).value;
+  }
+
+  /** decide(), plus what each wording answered (for the judge log): status "off" | "resting" | "failed" | "answered". */
+  async check(purpose: string, state: unknown, a: DeciderQuestion, b: DeciderQuestion, min = 0.5): Promise<DeciderCheck> {
+    if (!this.endpoint) return { value: undefined, status: "off", ms: 0 };
+    if (Date.now() < this.restUntil) return { value: undefined, status: "resting", ms: 0 };
+    const started = Date.now();
     const answers = await this.ask(purpose, state, { a, b });
-    return DecisionModel.agreed(answers?.a, answers?.b, min);
+    const ms = Date.now() - started;
+    if (!answers) return { value: undefined, status: "failed", ms, error: this.log.at(-1)?.error };
+    const read = (x: DeciderAnswer | undefined) => !x ? null
+      : x.type === "choice" ? { value: x.choice, confidence: round(x.confidence) }
+        : { value: x.noul > 0.5, p_yes: round(x.noul), confidence: round(Math.abs(x.noul - 0.5) * 2) };
+    return { value: DecisionModel.agreed(answers.a, answers.b, min), status: "answered", ms, a: read(answers.a), b: read(answers.b) };
+  }
+
+  /**
+   * One throwaway question at session start, with a long timeout, so the server's first (slow) answer is not a
+   * real judgment's: a cold first call took about 1.5 s and could pass the 2 s limit, which also rests the server.
+   */
+  async warm(timeoutMs = 15_000): Promise<{ ok: boolean; ms: number }> {
+    const started = Date.now();
+    const answers = await this.ask("warm-up", { message: "warm up" }, { a: HAS_QUESTION_QUESTION }, timeoutMs);
+    return { ok: answers !== null, ms: Date.now() - started };
   }
 
   static agreed(a: DeciderAnswer | undefined, b: DeciderAnswer | undefined, min = 0.5): string | boolean | undefined {
