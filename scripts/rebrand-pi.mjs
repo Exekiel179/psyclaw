@@ -517,7 +517,9 @@ async function applyLogoPatches(pkgDir) {
 // PsyClaw owns model and provider setup through its own /model (11-30: /provider merged in). Keep Pi's authentication
 // implementation available underneath, but do not expose its lower-level
 // /login and /logout commands in autocomplete or command help.
-const HIDDEN_PI_COMMANDS = ["login", "logout", "model"];
+// 11-30: also out of the "/" list — /bug reports to Pi's developers and /changelog shows Pi's notes (not
+// PsyClaw's), /share uploads the session to a third party, and the rest are developer tools.
+const HIDDEN_PI_COMMANDS = ["login", "logout", "model", "bug", "changelog", "share", "import", "clone", "tree", "scoped-models"];
 
 async function applySlashCommandPatches(slashCommandsPath) {
   let content = await readFile(slashCommandsPath, "utf8");
