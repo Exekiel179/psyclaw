@@ -392,6 +392,56 @@ async function applyMcpResourceServersPatch(mcpIndexPath) {
   return ["MCP resource servers for PsyClaw"];
 }
 
+/**
+ * Recommendations inside /mcp (12-01): the researcher manages MCP in one place, so Pi's server list gets two
+ * PsyClaw entries at the end — 推荐 MCP and 生理信号能力包. Picking one closes Pi's page and opens PsyClaw's
+ * (published on globalThis by PsyClaw's extension).
+ */
+const MCP_MENU_PATCHES = [
+  {
+    old: `                description: \`\${describeState(server)} · \${exposureOf(server.entry)} · \${server.entry.override ? "global, project override" : (server.entry.scope ?? server.entry.source)}\`,
+            })),`,
+    next: `                description: \`\${describeState(server)} · \${exposureOf(server.entry)} · \${server.entry.override ? "global, project override" : (server.entry.scope ?? server.entry.source)}\`,
+            })).concat(typeof globalThis.__psyclawMcpPages === "function" ? globalThis.__psyclawMcpPages() : []),`,
+  },
+  {
+    old: `                const name = await ui.menu(serversMenu, subscribe);
+                if (!name)
+                    return;`,
+    next: `                const name = await ui.menu(serversMenu, subscribe);
+                if (!name)
+                    return;
+                if (typeof name === "string" && name.startsWith("__psyclaw:")) {
+                    globalThis.__psyclawMcpPageRequested = name;
+                    return;
+                }`,
+  },
+  {
+    old: `                    if (ctx.mode === "tui")
+                        await showMcpManager(ctx, (ui) => manage(ui, ctx));`,
+    next: `                    if (ctx.mode === "tui") {
+                        await showMcpManager(ctx, (ui) => manage(ui, ctx));
+                        const page = globalThis.__psyclawMcpPageRequested;
+                        globalThis.__psyclawMcpPageRequested = undefined;
+                        if (page && typeof globalThis.__psyclawOpenMcpPage === "function")
+                            await globalThis.__psyclawOpenMcpPage(page, ctx);
+                    }`,
+  },
+];
+
+async function applyMcpMenuPatches(mcpIndexPath) {
+  let content;
+  try { content = await readFile(mcpIndexPath, "utf8"); } catch { return []; }
+  if (content.includes("__psyclawMcpPages")) return [];
+  const applied = [];
+  for (const { old, next } of MCP_MENU_PATCHES) {
+    if (content.includes(old)) { content = content.replace(old, next); applied.push(`mcp menu: ${old.trim().slice(0, 30)}`); }
+  }
+  if (applied.length === MCP_MENU_PATCHES.length) await atomicReplace(mcpIndexPath, content, true);
+  else return [];
+  return applied;
+}
+
 async function applyExportPathPatch(exportPath) {
   let content;
   try { content = await readFile(exportPath, "utf8"); } catch { return []; }
@@ -677,6 +727,7 @@ export async function rebrandPiRuntime(options = {}) {
   applied.push(...await applyLogoPatches(pkgDir));
   applied.push(...await applyExportPathPatch(join(pkgDir, "dist", "core", "export-html", "index.js")));
   applied.push(...await applyMcpResourceServersPatch(join(pkgDir, "dist", "extensions", "mcp", "index.js")));
+  applied.push(...await applyMcpMenuPatches(join(pkgDir, "dist", "extensions", "mcp", "index.js")));
 
   if (!options.quiet) {
     process.stdout.write(

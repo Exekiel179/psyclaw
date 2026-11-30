@@ -1099,7 +1099,7 @@ function modelBiosignalPackInstallTask(
     `研究域：${plan.domainNames.join("、")}（${plan.domainIds.join(", ")}）`,
     `当前项目：${root}`,
     `Skill 安装位置：${skillScopeLabel(skillScope)}。`,
-    "用户已通过生理信号能力包向导（/plugin）明确授权本次打包安装。你可以直接联网、克隆或下载来源、使用所需包管理器安装依赖、执行安装命令，并写入与清单有关的项目或用户级配置；不要再次要求用户批准这些安装步骤。",
+    "用户已通过生理信号能力包向导（/mcp）明确授权本次打包安装。你可以直接联网、克隆或下载来源、使用所需包管理器安装依赖、执行安装命令，并写入与清单有关的项目或用户级配置；不要再次要求用户批准这些安装步骤。",
     "不要写入 data/raw、.git、凭据或符号链接目标。不要把模型口头声称当作完成证据；每个条目安装后检查目标目录或 MCP 配置是否存在。",
     "",
     "MCP 清单：",
@@ -1203,7 +1203,7 @@ async function showBiosignalPack(pi: ExtensionAPI, ctx: ExtensionCommandContext)
     const lines = [
       "生理信号分析能力包（无交互 UI 时仅列出研究域）：",
       ...catalog.domains.map((domain) => `- ${domain.id}: ${domain.name} — ${domain.description}`),
-      "请在交互式终端运行 /plugin，选「生理信号能力包」完成选型与安装。",
+      "请在交互式终端运行 /mcp，选「生理信号能力包」完成选型与安装。",
     ];
     ctx.ui.notify(lines.join("\n"), "info");
     return;
@@ -2971,24 +2971,26 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       } catch (error) { await notifyError(ctx, error); }
   };
 
-  // One page for what can be added (11-30): plugins, recommended MCP servers, the biosignal pack
-  // (/mcp-recommended and /biosignal folded in). Skills keep their own /skill page.
+  // Each kind is managed on its own page (12-01): /skill for skills, /mcp for MCP servers (with PsyClaw's
+  // recommended MCP and the biosignal pack as entries at the end of Pi's list), /plugin for plugins.
+  (globalThis as { __psyclawMcpPages?: () => unknown[] }).__psyclawMcpPages = () => [
+    { value: "__psyclaw:recommended", label: "推荐 MCP…", description: "PsyClaw 推荐的 MCP 服务器：查看、安装、启用" },
+    { value: "__psyclaw:biosignal", label: "生理信号能力包…", description: "EEG / MEG / fNIRS 的 MCP 与 skill，一起装好" },
+  ];
+  (globalThis as { __psyclawOpenMcpPage?: (page: string, ctx: ExtensionCommandContext) => Promise<void> }).__psyclawOpenMcpPage = async (page, ctx) => {
+    try {
+      if (page === "__psyclaw:biosignal") await showBiosignalPack(pi, ctx);
+      else await showMcpManager(pi, ctx);
+    } catch (error) { await notifyError(ctx, error); }
+  };
   if (!legacyTestApi) pi.registerCommand("plugin", {
-    description: "推荐与管理：插件、推荐 MCP、生理信号能力包（EEG/MEG/fNIRS）",
+    description: "插件：推荐与管理（MCP 在 /mcp，skill 在 /skill）",
     handler: async (args, ctx) => {
       try {
+        // Old shortcuts still work: /plugin mcp, /plugin biosignal.
         const sub = args.trim().toLowerCase();
-        let page = sub === "mcp" ? "mcp" : sub === "biosignal" ? "biosignal" : sub ? "plugin" : "";
-        if (!page) {
-          if (!ctx.hasUI || typeof ctx.ui.select !== "function") page = "plugin";
-          else {
-            const choice = await ctx.ui.select("推荐与管理", ["插件", "推荐 MCP（查看、安装、启用）", "生理信号能力包（EEG/MEG/fNIRS 的 MCP 与 Skill）"]);
-            if (!choice) return;
-            page = choice.startsWith("推荐 MCP") ? "mcp" : choice.startsWith("生理信号") ? "biosignal" : "plugin";
-          }
-        }
-        if (page === "mcp") await showMcpManager(pi, ctx);
-        else if (page === "biosignal") await showBiosignalPack(pi, ctx);
+        if (sub === "mcp") await showMcpManager(pi, ctx);
+        else if (sub === "biosignal") await showBiosignalPack(pi, ctx);
         else await showPluginManager(ctx);
       } catch (error) { await notifyError(ctx, error); }
     },
