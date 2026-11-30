@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.34.0-preview.3 - 2026-11-30（预览版，npm install -g psyclaw@preview）
+
+- Runtime: Pi 0.84.4 → 1.7.0; MCP now uses Pi's built-in support (PsyClaw's own /mcp removed)
+- Skills: local skills are opt-in, picked by the researcher or from their intent; large skills are disclosed step by step as an index
+- Brain: knowledge pages (56 pages of writing, figure and reporting know-how) and learned preferences, loaded step by step
+- Decision model: optional local StartLux server at 127.0.0.1:8090 (PSYCLAW_DECIDER_URL=off to disable); meaning judged without regex, falling back to the main model
+- Preview build: install with npm install -g psyclaw@preview; psyclaw update on a normal install stays on latest
+
 ## 0.34.0-preview.2 - 2026-11-29（预览版，npm install -g psyclaw@preview）
 
 - Research mode: the researcher's intent first — ask openly, restate with their own words, confirm before any plan
