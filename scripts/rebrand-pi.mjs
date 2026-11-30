@@ -377,6 +377,21 @@ async function atomicReplace(path, content, checkJavaScript = false) {
  * /export in a PsyClaw research workspace writes to .psyclaw/sessions/ instead of the project root
  * (user, 11-30: the session HTML sat next to the researcher's files). Outside a workspace Pi's default stays.
  */
+/**
+ * Skills served by MCP servers (11-30): PsyClaw reads skill:// resources through Pi's own MCP connections
+ * (no second server process). Pi's built-in MCP extension keeps them private, so publish the function that
+ * lists the connected servers with resources on globalThis for PsyClaw's extension.
+ */
+async function applyMcpResourceServersPatch(mcpIndexPath) {
+  let content;
+  try { content = await readFile(mcpIndexPath, "utf8"); } catch { return []; }
+  const old = "const resourceServers = () => serversWithResources().flatMap((server) => (server.connection ? [server.connection] : []));";
+  if (!content.includes(old) || content.includes("__psyclawMcpResourceServers")) return [];
+  content = content.replace(old, `${old}\n        globalThis.__psyclawMcpResourceServers = resourceServers;`);
+  await atomicReplace(mcpIndexPath, content, true);
+  return ["MCP resource servers for PsyClaw"];
+}
+
 async function applyExportPathPatch(exportPath) {
   let content;
   try { content = await readFile(exportPath, "utf8"); } catch { return []; }
@@ -661,6 +676,7 @@ export async function rebrandPiRuntime(options = {}) {
   const managedToolsRestored = await restoreManagedToolManager(toolsManagerPath);
   applied.push(...await applyLogoPatches(pkgDir));
   applied.push(...await applyExportPathPatch(join(pkgDir, "dist", "core", "export-html", "index.js")));
+  applied.push(...await applyMcpResourceServersPatch(join(pkgDir, "dist", "extensions", "mcp", "index.js")));
 
   if (!options.quiet) {
     process.stdout.write(

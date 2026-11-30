@@ -201,7 +201,7 @@ export interface RegisteredSkill {
   name: string;
   description: string;
   location: string;
-  group: "PsyClaw" | "Writing" | "Yours";
+  group: "PsyClaw" | "Writing" | "Yours" | "MCP";
 }
 
 const SKILL_ENTRY = /<skill>\s*<name>([\s\S]*?)<\/name>\s*<description>([\s\S]*?)<\/description>\s*<location>([\s\S]*?)<\/location>\s*<\/skill>/g;
@@ -242,14 +242,21 @@ export function registrySkillListing(
   systemPrompt: string,
   /** Which of the user's own skills ("Yours") the model sees: the background pick or the researcher's choice. */
   visibleLocal?: (skill: RegisteredSkill) => boolean,
+  /** Skills MCP servers serve (group "MCP"); a local copy of the same name is dropped in their favor. */
+  served: readonly RegisteredSkill[] = [],
 ): { systemPrompt: string; skills: RegisteredSkill[] } {
   const start = systemPrompt.indexOf("<available_skills>");
   const end = systemPrompt.indexOf("</available_skills>");
   if (start < 0 || end < start) return { systemPrompt, skills: [] };
-  const skills = parseSkillListing(systemPrompt.slice(start, end + "</available_skills>".length));
+  const servedNames = new Set(served.map((s) => s.name.toLowerCase()));
+  const skills = [
+    ...parseSkillListing(systemPrompt.slice(start, end + "</available_skills>".length))
+      .filter((s) => !(s.group === "Yours" && servedNames.has(s.name.toLowerCase()))),
+    ...served,
+  ];
   if (skills.length === 0) return { systemPrompt, skills };
   const shown = visibleLocal ? skills.filter((s) => s.group !== "Yours" || visibleLocal(s)) : skills;
-  const byGroup = (["PsyClaw", "Writing", "Yours"] as const)
+  const byGroup = (["PsyClaw", "Writing", "MCP", "Yours"] as const)
     .map((group) => [group, shown.filter((s) => s.group === group).sort((x, y) => x.name.localeCompare(y.name))] as const)
     .filter(([, list]) => list.length > 0);
   const detailed = (list: readonly RegisteredSkill[]) => list.map((s) => `- ${s.name}: ${firstSentence(s.description, 110)}`).join("\n");

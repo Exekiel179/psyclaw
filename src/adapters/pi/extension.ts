@@ -151,6 +151,7 @@ import { formatSessionHelp, formatSessionHelpBrief } from "../../session/help.js
 import { openResearchWorkbench } from "../../panel/workbench.js";
 import { quietToolRenderer, WorkTimer } from "../../tui/quiet-work.js";
 import { activePalette, savePalette } from "../../branding.js";
+import { discoverMcpSkills, knownMcpSkills, mcpSkillNamed } from "../../skills/mcp-skills.js";
 import { PSYCLAW_PALETTES } from "../../psyclaw-theme.js";
 import { layoutTarget, misplacedSince, projectRelative, strayDataFiles } from "../../project/layout.js";
 import {
@@ -1607,8 +1608,10 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   let skillState: UserSkillState | undefined;
   const recommendedLocation = (location: string) => /[\\/]\.psyclaw[\\/]imports[\\/]recommended[\\/]/.test(location) || location.startsWith(join(getAgentDir(), "skills"));
   const visibleLocal = (skill: RegisteredSkill) => recommendedLocation(skill.location) || (skillState ? localSkillOn(skillState, skill.name) : false);
+  const mcpSkillCacheDir = () => join(homedir(), ".psyclaw", "cache", "mcp-skills");
+  const servedSkills = (): RegisteredSkill[] => knownMcpSkills().map((skill) => ({ name: skill.name, description: skill.description || `${skill.server} MCP`, location: skill.location, group: "MCP" }));
   const registry = (prompt: string): string => {
-    const listed = registrySkillListing(prompt, visibleLocal);
+    const listed = registrySkillListing(prompt, visibleLocal, servedSkills());
     if (listed.skills.length) skillRegistry = listed.skills;
     return listed.systemPrompt;
   };
@@ -1619,7 +1622,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
    * usage in .psyclaw/skill-pick.jsonl. Never used once the researcher has chosen their skills.
    */
   const pickSkillsFor = async (ctx: ExtensionContext, task: string): Promise<{ names: string[]; by: "decider" | "model" | "words" } | undefined> => {
-    const union = (await scanLocalSkills(ctx.cwd, { includeManaged: false })).filter((skill) => !CORE_SKILLS.has(skill.name));
+    const union = (await scanLocalSkills(ctx.cwd, { includeManaged: false })).filter((skill) => !CORE_SKILLS.has(skill.name) && !mcpSkillNamed(skill.name));
     if (union.length === 0) return undefined;
     const rows: PickRow[] = union.map((skill) => ({ name: skill.name, description: skill.description }));
     const names = rows.map((row) => row.name);
@@ -1844,7 +1847,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         const own = event.text.trim();
         const added = result.text.startsWith(own) ? result.text.slice(own.length).trim() : expandSkillCommand(result.text);
         if (!added) return { action: "continue" };
-        pendingTurnNote = added;
+        pendingTurnNote = pendingTurnNote ? `${pendingTurnNote}\n\n${added}` : added;
         // `hidden` is not read by Pi; it lets tests see what the model gets for this turn.
         return { action: "continue", hidden: added } as InputEventResult;
       }
@@ -1932,6 +1935,8 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   });
   if (!legacyTestApi && typeof pi.on === "function") pi.on("before_agent_start", async (event, ctx) => {
     if (ctx?.cwd) skillState = await readUserSkillState(ctx.cwd).catch(() => skillState);
+    // Skills the connected MCP servers serve (cheap when the servers have not changed).
+    await discoverMcpSkills(mcpSkillCacheDir()).catch(() => undefined);
     const restored = restoreSessionMode(ctx?.sessionManager);
     sessionMode = restored;
     syncModeTools(restored);
@@ -1964,6 +1969,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     ownSkills = (local?.loaded ?? []).map((skill) => ({ name: skill.name, description: skill.description }));
   };
   const skillByName = (name: string): string | undefined => {
+    if (mcpSkillNamed(name)) return undefined; // served by an MCP server: handled on input below
     const own = ownSkills.find((skill) => skill.name.toLowerCase() === name.toLowerCase());
     if (own) return own.name;
     if (bundledSkillFile(name) || skillRegistry.some((skill) => skill.name === name)) return name;
@@ -1983,7 +1989,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           const query = typed[1]!.toLowerCase();
           const taken = new Set((base?.items ?? []).map((item) => item.value));
           const mine = ownSkills
-            .filter((skill) => !taken.has(skill.name) && skill.name.toLowerCase().includes(query))
+            .filter((skill) => !taken.has(skill.name) && !mcpSkillNamed(skill.name) && skill.name.toLowerCase().includes(query))
             .map((skill) => ({ value: skill.name, label: skill.name, description: `你的 skill · ${skill.description}`.slice(0, 120) }));
           if (!mine.length) return base;
           return { items: [...(base?.items ?? []), ...mine], prefix: base?.prefix ?? `/${typed[1]}` };
@@ -2080,6 +2086,14 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   if (!legacyTestApi && typeof pi.on === "function") pi.on("input", async (event) => {
       const match = /^\/([A-Za-z0-9][\w.-]*)(\s[\s\S]*)?$/.exec(event.text.trim());
       if (!match || match[1]!.startsWith("skill:")) return;
+      await discoverMcpSkills(mcpSkillCacheDir()).catch(() => undefined);
+      const served = mcpSkillNamed(match[1]!);
+      if (served) {
+        // A skill an MCP server serves: the researcher's words stay their message; the model is told to load it.
+        const note = `[psyclaw] The researcher invoked the skill ${served.name} (served by the ${served.server} MCP server). Load it now with psyclaw_skill name=${served.name} and follow it for this request.`;
+        pendingTurnNote = pendingTurnNote ? `${pendingTurnNote}\n\n${note}` : note;
+        return;
+      }
       const name = skillByName(match[1]!);
       if (!name) return;
       return { action: "transform", text: `/skill:${name}${match[2] ?? ""}` };
