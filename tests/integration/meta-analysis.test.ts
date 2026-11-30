@@ -50,7 +50,7 @@ describe("meta-analysis workflow", () => {
     expect(lines.some((line) => line.startsWith("[audit]"))).toBe(true);
     expect(lines.some((line) => line.startsWith("[brief]"))).toBe(true);
 
-    const report = JSON.parse(await readFile(join(root, "analysis", "outputs", "meta-analysis.json"), "utf8"));
+    const report = JSON.parse(await readFile(join(root, "analysis", "results", "meta-analysis.json"), "utf8"));
     expect(report.studiesFound).toBe(3);
     expect(report.effectRows).toBe(3);
     expect(report.audit.delegatedTo).toBe("R metafor");
@@ -76,7 +76,7 @@ describe("meta-analysis workflow", () => {
 
     expect(result.verdict).toBe("blocked");
     expect(result.gates.some((gate) => gate.gateId === "meta:effect-data-missing")).toBe(true);
-    const report = JSON.parse(await readFile(join(root, "analysis", "outputs", "meta-analysis.json"), "utf8"));
+    const report = JSON.parse(await readFile(join(root, "analysis", "results", "meta-analysis.json"), "utf8"));
     expect(report.effectRows).toBe(0);
     expect(report.audit.note).toContain("数据集缺失");
   });

@@ -35,9 +35,9 @@ describe("skills and the research workflow", () => {
     const handlers = harness();
     const event = { text: "/skill:quick-regress on data.csv", source: "interactive" };
     const research = await handlers.get("input")!(event, ctxFor(root, "research"));
-    expect(research.action).toBe("transform");
-    expect(research.text.startsWith("/skill:quick-regress on data.csv")).toBe(true);
-    expect(research.text).toContain(RESEARCH_SKILL_NOTE);
+    expect(research.action).toBe("continue");
+    expect(research.hidden).not.toContain("/skill:quick-regress");
+    expect(research.hidden).toContain(RESEARCH_SKILL_NOTE);
     const basic = await handlers.get("input")!(event, ctxFor(root, "basic"));
     expect(basic).toBeUndefined();
   });

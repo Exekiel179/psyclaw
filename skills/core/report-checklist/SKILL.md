@@ -8,7 +8,7 @@ license: MIT
 
 # Reporting checklist
 
-Use this before writing `results/report.md`, anything under `paper/`, or `analysis/HANDOFF.md`.
+Use this before writing the report (`outputs/report.md`, or the path the task names), anything under `paper/`, or `notes/HANDOFF.md`.
 
 This is a paraphrase of the quantitative journal article reporting standards (JARS-Quant; Appelbaum et al., 2018, American Psychologist). It is not a copy of the APA tables. The source is https://apastyle.apa.org/jars.
 

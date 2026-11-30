@@ -18,7 +18,7 @@ Before profiling in depth or planning, ask the researcher openly, with no option
 
 ## Stage 2. From hypotheses to models (required table)
 
-Before submitting the plan, fill in the table under "Hypotheses to models" in `analysis/plans/plan.md` (the workspace template already has its header; keep the columns), one row per hypothesis and one per exploratory variable:
+Before submitting the plan, fill in the table under "Hypotheses to models" in `notes/plan.md` (the workspace template already has its header; keep the columns), one row per hypothesis and one per exploratory variable:
 
 | ID | Scope as worded | Outcome | Focal term | Implied tests | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -73,7 +73,7 @@ An analysis added during execution: `psyclaw_decide` action=add with the reason.
 
 ## Stage 9. Handoff
 
-Update `analysis/HANDOFF.md` before academic mode. Final Panel「核实」remains required for completion.
+Update `notes/HANDOFF.md` before academic mode. Final Panel「核实」remains required for completion.
 
 ## Volume rule
 

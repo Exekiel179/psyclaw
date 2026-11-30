@@ -22,7 +22,7 @@ describe("Pi extension contract", () => {
     // research surface: /check and /model stay reachable for the CLI/simple
     // hosts, while UI-gated research commands (agents/ars/...) are not
     // registered at all.
-    expect([...commands.keys()]).toEqual(["exit", "init", "secret", "check", "help", "plan", "handoff", "model"]);
+    expect([...commands.keys()]).toEqual(["exit", "secret", "check", "help", "plan", "handoff", "model"]);
   });
 
   it("registers the full research command surface on a modern Pi API", () => {
@@ -33,7 +33,7 @@ describe("Pi extension contract", () => {
     } as any;
     extension(api);
     expect(commands).toEqual([
-      "exit", "init", "secret", "check", "help", "plan", "handoff", "create",
+      "exit", "secret", "check", "help", "plan", "handoff", "create",
       // /mcp is Pi 1.x's built-in MCP; PsyClaw keeps its catalog and the biosignal pack.
       "skill", "ars", "plugin", "brain", "mcp-recommended", "biosignal", "provider", "prefs", "agents",
     ]);
@@ -113,7 +113,7 @@ describe("Pi extension contract", () => {
     const analysis = await handlers.get("input")!(event, ctxWith([
       { type: "custom", customType: "psyclaw-session-mode", data: { mode: "analysis" } },
     ]));
-    expect(analysis.text).toContain("/skill:analysis-plan");
+    expect(analysis.hidden).toMatch(/<skill(-index)? name="analysis-plan"/);
 
     const basic = await handlers.get("input")!(event, ctxWith([
       { type: "custom", customType: "psyclaw-session-mode", data: { mode: "basic" } },
@@ -164,22 +164,25 @@ describe("Pi extension contract", () => {
 
   it("lets the init command bootstrap through the Pi context cwd", async () => {
     const root = await mkdtemp(join(tmpdir(), "psyclaw-extension-"));
-    let initHandler: ((args: string, ctx: any) => Promise<void>) | undefined;
+    // /init is no longer a command: the typed "/init [goal]" is handled on input (11-30).
+    let inputHandler: ((event: any, ctx: any) => Promise<any>) | undefined;
     const api = {
-      registerCommand(name: string, options: { handler: (args: string, ctx: any) => Promise<void> }) {
-        if (name === "init") initHandler = options.handler;
-      },
+      registerCommand() {},
+      registerTool() {},
+      appendEntry() {},
+      on(name: string, handler: (event: any, ctx: any) => Promise<any>) { if (name === "input") inputHandler = handler; },
     } as any;
+    const initHandler = (args: string, ctx: any) => inputHandler?.({ text: `/init ${args}`.trim(), source: "interactive" }, { hasUI: false, ...ctx });
     extension(api);
     const notifications: string[] = [];
-    await initHandler?.("--paradigm qualitative-thematic A bounded goal", {
+    await initHandler("--paradigm qualitative-thematic A bounded goal", {
       cwd: root,
       ui: { notify: (message: string) => notifications.push(message) },
     });
     const project = JSON.parse(await readFile(join(root, ".psyclaw", "project.json"), "utf8"));
     expect(project.paradigm).toBe("qualitative-thematic");
     expect(project.goal).toBe("A bounded goal");
-    expect(notifications[0]).toContain("工作仓库已初始化");
+    expect(notifications[0]).toBe("研究工作区已建好。");
   });
 
   it("shows /init usage for a missing goal after --paradigm without reporting agent_error", async () => {
@@ -190,16 +193,19 @@ describe("Pi extension contract", () => {
       captureError(error) { errors.push(error); },
       async flush() {},
     });
-    let initHandler: ((args: string, ctx: any) => Promise<void>) | undefined;
+    // /init is no longer a command: the typed "/init [goal]" is handled on input (11-30).
+    let inputHandler: ((event: any, ctx: any) => Promise<any>) | undefined;
     const api = {
-      registerCommand(name: string, options: { handler: (args: string, ctx: any) => Promise<void> }) {
-        if (name === "init") initHandler = options.handler;
-      },
+      registerCommand() {},
+      registerTool() {},
+      appendEntry() {},
+      on(name: string, handler: (event: any, ctx: any) => Promise<any>) { if (name === "input") inputHandler = handler; },
     } as any;
+    const initHandler = (args: string, ctx: any) => inputHandler?.({ text: `/init ${args}`.trim(), source: "interactive" }, { hasUI: false, ...ctx });
     extension(api);
     const notifications: Array<{ message: string; level?: string }> = [];
     try {
-      await initHandler?.("--paradigm survey-observational", {
+      await initHandler("--paradigm survey-observational", {
         cwd: root,
         ui: { notify: (message: string, level?: string) => notifications.push({ message, level }) },
       });
@@ -215,19 +221,22 @@ describe("Pi extension contract", () => {
 
   it("allows bare init without a goal string", async () => {
     const root = await mkdtemp(join(tmpdir(), "psyclaw-extension-invalid-"));
-    let initHandler: ((args: string, ctx: any) => Promise<void>) | undefined;
+    // /init is no longer a command: the typed "/init [goal]" is handled on input (11-30).
+    let inputHandler: ((event: any, ctx: any) => Promise<any>) | undefined;
     const api = {
-      registerCommand(name: string, options: { handler: (args: string, ctx: any) => Promise<void> }) {
-        if (name === "init") initHandler = options.handler;
-      },
+      registerCommand() {},
+      registerTool() {},
+      appendEntry() {},
+      on(name: string, handler: (event: any, ctx: any) => Promise<any>) { if (name === "input") inputHandler = handler; },
     } as any;
+    const initHandler = (args: string, ctx: any) => inputHandler?.({ text: `/init ${args}`.trim(), source: "interactive" }, { hasUI: false, ...ctx });
     extension(api);
     const notifications: string[] = [];
-    await initHandler?.("", {
+    await initHandler("", {
       cwd: root,
       ui: { notify: (message: string) => notifications.push(message) },
     });
-    expect(notifications[0]).toContain("工作仓库已初始化");
+    expect(notifications[0]).toBe("研究工作区已建好。");
     const project = JSON.parse(await readFile(join(root, ".psyclaw", "project.json"), "utf8"));
     expect(project.goal).toBe("未命名研究项目");
   });
@@ -416,7 +425,7 @@ describe("Pi extension contract", () => {
         notify: (message: string) => notifications.push(message),
       },
     });
-    expect(notifications[0]).toContain("请先使用 /init 初始化研究项目");
+    expect(notifications[0]).toContain("还没有研究工作区");
     expect(existsSync(join(root, ".psyclaw"))).toBe(false);
   });
 
@@ -429,7 +438,7 @@ describe("Pi extension contract", () => {
     extension(api);
     expect(names).not.toContain("run");
     expect(names).not.toContain("brief");
-    expect(names).toContain("init");
+    expect(names).not.toContain("init");
     expect(names).toContain("check");
   });
 
@@ -677,10 +686,10 @@ describe("Pi extension contract", () => {
       sessionManager: { getBranch: () => [{ type: "custom", customType: "psyclaw-session-mode", data: { mode: "analysis" } }] },
     };
     const first = await handlers.get("input")!({ text: "做一下调节分析", source: "interactive" }, ctx);
-    expect(first.text).toContain("/skill:analysis-plan");
-    expect(first.text).toContain("topic=interactions");
+    expect(first.hidden).toMatch(/<skill(-index)? name="analysis-plan"/);
+    expect(first.hidden).toContain("topic=interactions");
     const second = await handlers.get("input")!({ text: "再做一次调节分析", source: "interactive" }, ctx);
-    expect(second.text).not.toContain("[psyclaw:method-skill");
+    expect(second.hidden ?? "").not.toContain("[psyclaw:method-skill");
   });
 
   it("asks whether there is a research question only until the intent is on record (11-30 run jd76_r1)", async () => {
@@ -700,7 +709,7 @@ describe("Pi extension contract", () => {
       sessionManager: { getBranch: () => [{ type: "custom", customType: "psyclaw-session-mode", data: { mode: "research" } }] } };
     const reply = "收到。请现在跑一遍分析检查，然后告诉我结果。"; // judged analysis, no question of its own
     const before = await handlers.get("input")!({ text: reply, source: "interactive" }, ctx);
-    expect(before?.text ?? "").toContain("academic-grill");
+    expect(before?.hidden ?? "").toContain("academic-grill");
 
     await recordSaid(root, "我想知道干预组和对照组的焦虑是否有差异");
     const said = (await readIntent(root)).said.map((x) => x.text).join("\n");
@@ -740,11 +749,11 @@ describe("Pi extension contract", () => {
     } finally {
       process.env.HOME = previousHome;
     }
-    expect(result.action).toBe("transform");
-    expect(result.text.startsWith(prompt)).toBe(true);
-    expect(result.text).toContain("topic=multilevel");
-    expect(result.text).toContain("maximal random-effects structure");
-    expect(result.text).toContain("topic=report");
-    expect(result.text).not.toContain("/skill:analysis-plan");
+    expect(result.action).toBe("continue");
+    expect(result.hidden.startsWith(prompt)).toBe(false);
+    expect(result.hidden).toContain("topic=multilevel");
+    expect(result.hidden).toContain("maximal random-effects structure");
+    expect(result.hidden).toContain("topic=report");
+    expect(result.hidden).not.toMatch(/name="analysis-plan"/);
   });
 });

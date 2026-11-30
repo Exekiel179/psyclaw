@@ -21,11 +21,6 @@ export interface BootstrapOptions {
 
 const CANONICAL_MARKERS = [
   "psyclaw.md",
-  "data/raw",
-  "data/clean",
-  "analysis",
-  "literature",
-  "paper",
   ".psyclaw",
 ] as const;
 

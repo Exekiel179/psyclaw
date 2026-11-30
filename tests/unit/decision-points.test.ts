@@ -23,10 +23,10 @@ describe("decision check", () => {
   it("gives a non-blocking check (appended after a script run) only while decisions are missing", async () => {
     const root = await mkdtemp(join(tmpdir(), "psyclaw-decision-points-"));
     await mkdir(join(root, "analysis/scripts"), { recursive: true });
-    await mkdir(join(root, "analysis/plans"), { recursive: true });
+    await mkdir(join(root, "notes"), { recursive: true });
     await writeFile(join(root, "analysis/scripts/run_all.R"), "cat(1)\n", "utf8");
     expect(await decisionPointsNotice(root)).toBeUndefined();
-    await writeFile(join(root, "analysis/plans/plan.md"), defaultAnalysisPlan(), "utf8");
+    await writeFile(join(root, "notes/plan.md"), defaultAnalysisPlan(), "utf8");
     expect(await decisionPointsNotice(root)).toContain("Decision check (notes/decisions.md), not a blocker");
     await recordSettled(root, { question: "Alpha level", by: "analyst", choice: ".05 two-sided", reason: "convention" });
     expect(await decisionPointsNotice(root)).toBeUndefined();

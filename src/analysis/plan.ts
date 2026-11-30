@@ -1,12 +1,20 @@
+import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { atomicWriteFile } from "../project/jsonl.js";
+import { ANALYSIS_PLAN_TEMPLATE, defaultAnalysisPlan } from "../project/workspace.js";
 import { assertSafeProjectPath, projectPaths } from "../project/paths.js";
 import { validateAnalysisPlan, type AnalysisPlanContract } from "./hooks.js";
 import { DECISIONS_MARKDOWN_PATH, readDecisions, type Decision } from "../research/decisions.js";
 
 export const ANALYSIS_PLAN_SCHEMA = "psyclaw/analysis-plan/v1" as const;
-export const ANALYSIS_PLAN_ACTIVE = "analysis/plans/active.json" as const;
+/**
+ * Plan records are machine files (11-30 layout): they live under .psyclaw/analysis-plans/. Projects made
+ * before that keep theirs in analysis/plans/, which is still read.
+ */
+export const ANALYSIS_PLANS_DIR = ".psyclaw/analysis-plans" as const;
+const LEGACY_PLANS_DIR = "analysis/plans" as const;
+export const ANALYSIS_PLAN_ACTIVE = `${ANALYSIS_PLANS_DIR}/active.json` as const;
 
 export type AnalysisPlanStatus =
   | "clarifying"
@@ -132,13 +140,18 @@ export function createAnalysisPlan(input: {
 }
 
 export async function analysisPlansDir(root: string): Promise<string> {
-  const dir = await assertSafeProjectPath(root, "analysis/plans");
+  const legacy = await assertSafeProjectPath(root, LEGACY_PLANS_DIR);
+  if (existsSync(join(legacy, "active.json"))) return legacy;
+  const dir = await assertSafeProjectPath(root, ANALYSIS_PLANS_DIR);
   await mkdir(dir, { recursive: true });
   return dir;
 }
 
 export async function writeAnalysisPlan(root: string, plan: AnalysisPlanRecord): Promise<AnalysisPlanRecord> {
   const dir = await analysisPlansDir(root);
+  // notes/plan.md (the hypotheses-to-models table the model fills in) appears with the first plan.
+  const planNotes = join(root, ANALYSIS_PLAN_TEMPLATE);
+  if (!existsSync(planNotes)) await atomicWriteFile(planNotes, defaultAnalysisPlan());
   const updated: AnalysisPlanRecord = { ...plan, stage: STATUS_STAGE[plan.status], updatedAt: nowIso() };
   const file = join(dir, `${updated.id}.json`);
   await atomicWriteFile(file, `${JSON.stringify(updated, null, 2)}\n`);
@@ -150,7 +163,7 @@ export async function writeAnalysisPlan(root: string, plan: AnalysisPlanRecord):
 
 export async function readAnalysisPlan(root: string, id: string): Promise<AnalysisPlanRecord | null> {
   try {
-    const path = await assertSafeProjectPath(root, `analysis/plans/${id}.json`);
+    const path = join(await analysisPlansDir(root), `${id}.json`);
     const value = JSON.parse(await readFile(path, "utf8")) as AnalysisPlanRecord;
     if (value.schemaVersion !== ANALYSIS_PLAN_SCHEMA || typeof value.id !== "string") return null;
     return {
@@ -168,7 +181,7 @@ export async function readAnalysisPlan(root: string, id: string): Promise<Analys
 
 export async function readActiveAnalysisPlan(root: string): Promise<AnalysisPlanRecord | null> {
   try {
-    const activePath = await assertSafeProjectPath(root, ANALYSIS_PLAN_ACTIVE);
+    const activePath = join(await analysisPlansDir(root), "active.json");
     const active = JSON.parse(await readFile(activePath, "utf8")) as { planId?: string };
     if (!active.planId) return null;
     return readAnalysisPlan(root, active.planId);
@@ -404,7 +417,7 @@ export function formatAnalysisPlanStatus(plan: AnalysisPlanRecord, openDecisions
     `审批：${plan.approvalMode ?? "human"}${pending > 0 ? ` · 待定决定 ${pending} 项` : ""}`,
     ritual,
     `后端：${plan.executionBackend}${plan.mcpServer ? `/${plan.mcpServer}` : ""} · 执行偏好：${plan.runPreference}`,
-    `文件：analysis/plans/${plan.id}.md`,
+    `文件：${ANALYSIS_PLANS_DIR}/${plan.id}.md`,
     plan.reviewFindings.length > 0 ? `审核：${plan.reviewFindings.join("；")}` : "审核：尚未完成或无发现",
   ].join("\n");
 }
@@ -428,5 +441,5 @@ export async function syncHandoffFromAnalysisPlan(root: string, plan: AnalysisPl
   ].join("\n");
   await mkdir(projectPaths(root).analysis, { recursive: true });
   await atomicWriteFile(path, block);
-  return "analysis/HANDOFF.md";
+  return "notes/HANDOFF.md";
 }

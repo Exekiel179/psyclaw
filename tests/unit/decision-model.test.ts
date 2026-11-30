@@ -111,7 +111,7 @@ describe("extension with the decision model on", () => {
 
       reply = { type: "choice", choice: "analysis", confidence: 0.97 };
       const routed = await input({ text: "Here are the survey files; tell me whether the treatment moved intent.", source: "interactive" }, ctx);
-      expect(routed?.text).toContain("/skill:analysis-plan");
+      expect(routed?.hidden).toMatch(/<skill(-index)? name="analysis-plan"/);
 
       reply = { type: "choice", choice: "other", confidence: 0.98 };
       expect(await input({ text: "分析一下这个文件夹为什么这么大", source: "interactive" }, ctx)).toBeUndefined();

@@ -209,6 +209,12 @@ const MODE_PATCHES = [
     next: 'PsyClaw 可自解释研究范式、文献核验规则与证据账本。直接输入研究目标或向其提问即可。',
   },
   {
+    // Startup header: version and key hints only. The "press ctrl+o for full startup help" line and the
+    // onboarding sentence are noise for researchers (user, 11-30).
+    old: 'new BuiltInHeader(() => `${withLogo(compactInstructions())}\\n${compactOnboarding()}\\n\\n${onboarding()}`, () => `${withLogo(expandedInstructions())}\\n\\n${onboarding()}`',
+    next: 'new BuiltInHeader(() => `${withLogo(compactInstructions())}`, () => `${withLogo(expandedInstructions())}`',
+  },
+  {
     old: 'theme.bold(theme.fg("accent", APP_NAME))',
     next: 'theme.bold(theme.fg("accent", `ψ ${APP_NAME}`))',
   },
@@ -360,6 +366,31 @@ async function atomicReplace(path, content, checkJavaScript = false) {
     await rm(temporary, { force: true }).catch(() => undefined);
     if (backedUp) await rm(backup, { force: true }).catch(() => undefined);
   }
+}
+
+/**
+ * /export in a PsyClaw research workspace writes to .psyclaw/sessions/ instead of the project root
+ * (user, 11-30: the session HTML sat next to the researcher's files). Outside a workspace Pi's default stays.
+ */
+async function applyExportPathPatch(exportPath) {
+  let content;
+  try { content = await readFile(exportPath, "utf8"); } catch { return []; }
+  const applied = [];
+  const importOld = 'import { existsSync, readFileSync, writeFileSync } from "fs";';
+  if (content.includes(importOld)) {
+    content = content.replace(importOld, 'import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";');
+    applied.push("export-html import");
+  }
+  const dir = '(existsSync(".psyclaw/project.json") ? (mkdirSync(".psyclaw/sessions", { recursive: true }), ".psyclaw/sessions/") : "")';
+  for (const name of ["sessionBasename", "inputBasename"]) {
+    const old = `outputPath = \`\${APP_NAME}-session-\${${name}}.html\`;`;
+    if (content.includes(old)) {
+      content = content.replace(old, `outputPath = \`\${${dir}}\${APP_NAME}-session-\${${name}}.html\`;`);
+      applied.push(`export path (${name})`);
+    }
+  }
+  if (applied.length) await atomicReplace(exportPath, content, true);
+  return applied;
 }
 
 async function applyModePatches(modePath) {
@@ -603,6 +634,7 @@ export async function rebrandPiRuntime(options = {}) {
   const commandApplied = await applySlashCommandPatches(slashCommandsPath);
   const managedToolsRestored = await restoreManagedToolManager(toolsManagerPath);
   applied.push(...await applyLogoPatches(pkgDir));
+  applied.push(...await applyExportPathPatch(join(pkgDir, "dist", "core", "export-html", "index.js")));
 
   if (!options.quiet) {
     process.stdout.write(

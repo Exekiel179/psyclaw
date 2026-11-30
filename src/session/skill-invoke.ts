@@ -9,7 +9,7 @@ import { dirname } from "node:path";
  * instead of the full body again, so the context does not grow by a copy each turn.
  */
 
-type BranchEntry = { type?: string; message?: { role?: string; content?: unknown } };
+type BranchEntry = { type?: string; content?: unknown; message?: { role?: string; content?: unknown } };
 
 function textOf(content: unknown): string {
   if (typeof content === "string") return content;
@@ -25,9 +25,11 @@ export function skillLoaded(branch: readonly unknown[] | undefined, name: string
   // The whole skill (<skill …>) or its index (<skill-index …>) earlier in the conversation.
   const markers = [`<skill name="${name}"`, `<skill-index name="${name}"`];
   return branch.some((entry) => {
-    const message = (entry as BranchEntry)?.message;
-    if (message?.role !== "user") return false;
-    const text = textOf(message.content);
+    const row = entry as BranchEntry;
+    // A user message, or the hidden per-turn note PsyClaw now sends instead of rewriting the user's message.
+    const content = row?.type === "custom_message" ? row.content : row?.message?.role === "user" || row?.message?.role === "custom" ? row.message.content : undefined;
+    if (content === undefined) return false;
+    const text = textOf(content);
     return markers.some((marker) => text.includes(marker));
   });
 }
@@ -46,6 +48,26 @@ export function invokeSkill(name: string, rest: string, loaded: boolean): string
     if (index) return `${index}\n\n${body}`;
   }
   return `/skill:${name} ${body}`;
+}
+
+/**
+ * Expand a leading `/skill:<name> <args>` the way Pi does for a typed message. Text PsyClaw sends as a
+ * hidden note does not pass through Pi's expansion, so it is expanded here; unknown names pass through.
+ */
+export function expandSkillCommand(text: string): string {
+  if (!text.startsWith("/skill:")) return text;
+  const space = text.indexOf(" ");
+  const name = space === -1 ? text.slice(7) : text.slice(7, space);
+  const args = space === -1 ? "" : text.slice(space + 1).trim();
+  const path = skillPathResolver?.(name);
+  if (!path) return text;
+  try {
+    const body = stripFrontmatter(readFileSync(path, "utf8")).trim();
+    const block = `<skill name="${name}" location="${path}">\nReferences are relative to ${dirname(path)}.\n\n${body}\n</skill>`;
+    return args ? `${block}\n\n${args}` : block;
+  } catch {
+    return text;
+  }
 }
 
 /** Where a skill's SKILL.md is, for skills big enough to load as a digest. Set by the extension. */

@@ -59,8 +59,8 @@ describe("decision tools", () => {
     expect(decision).toMatchObject({ id: "outliers", status: "open", planId: plan.id, recommendation: "剔除 2.5 SD 以外" });
 
     const approve = await handlers.get("input")!({ text: "可以", source: "interactive" }, ctx);
-    expect(approve.action).toBe("transform");
-    expect(approve.text).toContain("outliers");
+    expect(approve.action).toBe("continue");
+    expect(approve.hidden).toContain("outliers");
     expect((await readActiveAnalysisPlan(root))?.status).not.toBe("running");
 
     const decided = await tools.get("psyclaw_decide").execute("t2", {
@@ -70,7 +70,7 @@ describe("decision tools", () => {
     [decision] = await readDecisions(root);
     expect(decision).toMatchObject({ status: "settled", by: "researcher", choice: "全部保留", via: "text" });
     expect(await readFile(join(root, "notes/decisions.md"), "utf8")).toContain("全部保留");
-    expect(await readFile(join(root, `analysis/plans/${plan.id}.md`), "utf8")).toContain("## Decisions");
+    expect(await readFile(join(root, `.psyclaw/analysis-plans/${plan.id}.md`), "utf8")).toContain("## Decisions");
 
     const listed = await tools.get("psyclaw_decide").execute("t3", { action: "list" }, undefined, undefined, ctx);
     expect(listed.content[0].text).toContain("outliers");
@@ -94,9 +94,9 @@ describe("decision tools", () => {
     };
     const result = await handlers.get("input")!({ text: "帮我分析一下 data/survey.csv，看两组是否有差异", source: "interactive" }, ctx);
     expect(existsSync(join(root, "psyclaw.md"))).toBe(true);
-    expect(result.action).toBe("transform");
-    expect(result.text).not.toMatch(/^\/init/);
-    expect(result.text).toContain("/skill:analysis-plan");
+    expect(result.action).toBe("continue");
+    expect(result.hidden).not.toMatch(/^\/init/);
+    expect(result.hidden).toMatch(/<skill(-index)? name="analysis-plan"/);
   });
 
   it("opens a plan on takeover, refuses the confirmatory run before approval, and runs after a yes", async () => {
@@ -110,12 +110,12 @@ describe("decision tools", () => {
       sessionManager: { getBranch: () => [{ type: "custom", customType: "psyclaw-session-mode", data: { mode: "research" } }] },
     };
     const takeover = await handlers.get("input")!({ text: "两组有没有差异？分析这份数据", source: "interactive" }, ctx);
-    expect(takeover.text).toMatch(/Plan ap_\d+ is open/);
+    expect(takeover.hidden).toMatch(/Plan ap_\d+ is open/);
     const plan = await readActiveAnalysisPlan(root);
     expect(plan?.status).toBe("clarifying");
 
     const early = await handlers.get("input")!({ text: "可以", source: "interactive" }, ctx);
-    expect(early.text).toContain("has not been submitted yet");
+    expect(early.hidden).toContain("has not been submitted yet");
 
     const runScript = (id: string, command: string) => handlers.get("tool_call")!({ toolName: "bash", toolCallId: id, input: { command } }, ctx);
     const refused = await runScript("r1", "python3 analysis/scripts/run_all.py");
@@ -180,8 +180,8 @@ describe("decision tools", () => {
     const cardWhileWaiting = await tools.get("psyclaw_ask").execute("a1", { title: "Outliers", mode: "choice", options: [{ id: "a", label: "trim" }, { id: "b", label: "keep" }] }, undefined, undefined, ctx);
     expect(cardWhileWaiting.content[0].text).toContain("waiting for the researcher's reply");
     const yes = await handlers.get("input")!({ text: "对，就是这样", source: "interactive" }, ctx);
-    expect(yes.action).toBe("transform");
-    expect(yes.text).toContain("psyclaw_intent action=confirm");
+    expect(yes.action).toBe("continue");
+    expect(yes.hidden).toContain("psyclaw_intent action=confirm");
     const confirmed = await tools.get("psyclaw_intent").execute("i2", { action: "confirm", quote: "对，就是这样" }, undefined, undefined, ctx);
     expect(confirmed.content[0].text).toContain("已由研究者确认");
     expect(existsSync(join(root, ".psyclaw", "intent.jsonl"))).toBe(true);
@@ -209,8 +209,8 @@ describe("decision tools", () => {
     expect((await readDecisions(root)).filter((d) => d.status === "open").map((d) => d.id)).toEqual([`${plan!.id}:D1`, `${plan!.id}:D2`]);
 
     const reply = await handlers.get("input")!({ text: "D2 选 1，其余按推荐，批准。另外加一个按性别分组的分析", source: "interactive" }, ctx);
-    expect(reply.action).toBe("transform");
-    expect(reply.text).toContain("psyclaw_plan action=answers");
+    expect(reply.action).toBe("continue");
+    expect(reply.hidden).toContain("psyclaw_plan action=answers");
 
     const answered = await tools.get("psyclaw_plan").execute("p2", {
       action: "answers", quote: "D2 选 1，其余按推荐，批准。另外加一个按性别分组的分析",
@@ -266,7 +266,7 @@ describe("decision tools", () => {
     expect(practice).toMatch(/### 我补的（2 项）[\s\S]*Median RT as a robustness check[\s\S]*Equivalence test/);
     expect(practice).toMatch(/### 我改的（1 项，请你确认）[\s\S]*\| D1 \| Outliers：trim 2.5 SD \| keep all \| only 3 trials beyond 2.5 SD \|/);
     expect(practice).toMatch(/### 这些选择你没看过（按惯例定的，1 项）[\s\S]*\| D3 \| Alpha/);
-    expect(await readFile(join(root, "analysis", "practice_comparison.md"), "utf8")).toBe(practice.slice(practice.indexOf("## 做法对照")));
+    expect(await readFile(join(root, "notes", "practice_comparison.md"), "utf8")).toBe(practice.slice(practice.indexOf("## 做法对照")));
   });
   it("judges a settled choice once, with the intent and materials, and escalates only on yes (11-30)", async () => {
     const { tools } = load();

@@ -7,7 +7,7 @@ import { access } from "node:fs/promises";
 import { resolve } from "node:path";
 import { readDecisions, type Decision } from "../research/decisions.js";
 
-const PLAN_PATH = "analysis/plans/plan.md";
+const PLAN_PATH = "notes/plan.md";
 const VERDICT_RULE = /\b(alpha|tails?|tailed|multiplicity|multiple[- ]comparisons?|equivalence|support)\b|α|单双尾|多重比较|显著性水平|支持/i;
 
 /** Findings for the decision record; empty when nothing is missing or open. */

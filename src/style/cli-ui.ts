@@ -68,7 +68,6 @@ export function formatCliUsage(): string {
     "",
     `  ${c.bold(c.white("输入 psyclaw 进入对话，然后使用以下 / 命令："))}`,
     "",
-    cmd("/init", "[goal]", c.white("初始化研究项目工作区")),
     cmd("/plan", "[goal]", c.white("查看或新建分析方案（自然语言确认）")),
     cmd("/secret", "[file|off file|list]", c.white("数据文件只许脚本读；消息里写 @文件:s 也可以")),
     cmd("/handoff", "", c.white("人审通过后写入分析交接")),

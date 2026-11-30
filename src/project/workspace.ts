@@ -5,8 +5,8 @@ import { atomicWriteFile } from "../project/jsonl.js";
 import { assertSafeProjectPath, ensureProjectDirectories, projectPaths } from "../project/paths.js";
 
 export const PSYCLAW_MD = "psyclaw.md" as const;
-export const ANALYSIS_HANDOFF = "analysis/HANDOFF.md" as const;
-export const ANALYSIS_PLAN_TEMPLATE = "analysis/plans/plan.md" as const;
+export const ANALYSIS_HANDOFF = "notes/HANDOFF.md" as const;
+export const ANALYSIS_PLAN_TEMPLATE = "notes/plan.md" as const;
 
 export function defaultPsyClawMarkdown(projectLabel = "未命名研究项目"): string {
   return [
@@ -16,15 +16,14 @@ export function defaultPsyClawMarkdown(projectLabel = "未命名研究项目"): 
     "",
     "## 目录",
     "",
-    "- `data/raw/` — 原始数据（只读；指纹仅用于防篡改，不作学术核验）",
-    "- `data/secret/` — 不进入模型上下文；分析脚本可在磁盘上打开。/secret 可改级别",
-    "- `data/clean/` — 可分析派生数据",
-    "- `analysis/scripts|configs|results|plans/` — 脚本、规格、结果、分析方案",
-    "- `analysis/HANDOFF.md` — 分析→学术交接",
-    "- `literature/` — 文献",
-    "- `paper/` — 手稿与导出",
-    "- `psyclaw.md` — 本说明（根目录）",
-    "- `.psyclaw/` — 账本、agents、skills、系统交接、ars-runs",
+    "- `data/raw/` — 原始数据（只读）；`data/clean/` — 清洗后的数据",
+    "- `analysis/scripts/` — 分析脚本（01_、02_ 编号）；`analysis/results/` — 表格和模型结果（csv）",
+    "- `outputs/` — 给人看的：`report.md`、`figures/`、`tables/`",
+    "- `notes/` — `plan.md`、`decisions.md`、做法对照",
+    "- `literature/`、`paper/` — 手稿和文献",
+    "",
+    "文件夹都是用到时才建。",
+    "- `.psyclaw/` — 机器文件：方案记录、运行日志（`logs/`）、会话导出、缓存",
     "",
     "## 流水线",
     "",
@@ -101,23 +100,6 @@ export async function scaffoldWorkspace(root: string, options?: { label?: string
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     await writeFile(psyclawMdPath, defaultPsyClawMarkdown(options?.label), "utf8");
   }
-  const handoffPath = await assertSafeProjectPath(root, ANALYSIS_HANDOFF);
-  try {
-    await readFile(handoffPath, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    await mkdir(join(root, "analysis"), { recursive: true });
-    await atomicWriteFile(handoffPath, defaultAnalysisHandoff());
-  }
-  const planPath = await assertSafeProjectPath(root, ANALYSIS_PLAN_TEMPLATE);
-  try {
-    await readFile(planPath, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    await mkdir(join(root, "analysis", "plans"), { recursive: true });
-    await atomicWriteFile(planPath, defaultAnalysisPlan());
-  }
-  // Ensure paper/ exists for manuscripts.
-  await mkdir(join(root, "paper"), { recursive: true });
+  // notes/HANDOFF.md is written when a plan completes; notes/plan.md when the first analysis plan opens.
   return { root, psyclawMd: PSYCLAW_MD, handoff: ANALYSIS_HANDOFF };
 }

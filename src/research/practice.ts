@@ -18,7 +18,7 @@ import { join } from "node:path";
 import type { Decision } from "./decisions.js";
 import type { IntentState } from "./intent.js";
 
-export const PRACTICE_PATH = "analysis/practice_comparison.md" as const;
+export const PRACTICE_PATH = "notes/practice_comparison.md" as const;
 
 export interface PracticeCheck {
   /** A decision id or its plan label (D3), or an intent question (I1). */

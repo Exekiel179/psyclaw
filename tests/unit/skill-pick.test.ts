@@ -78,7 +78,7 @@ describe("background pick through the extension", () => {
     await handlers.get("input")!({ text: "问卷调查：检验压力通过睡眠影响焦虑的中介效应", source: "interactive" }, ctx);
     expect(calls).toHaveLength(1);
     expect(calls[0]).toContain("- mne-erp:");
-    expect(notes.join("\n")).toContain("挑出 1 个 skill：mediation-lavaan");
+    expect(notes.join("\n")).not.toContain("skill"); // the pick is silent (11-30)
     // A second message does not pick again.
     await handlers.get("input")!({ text: "继续", source: "interactive" }, ctx);
     expect(calls).toHaveLength(1);

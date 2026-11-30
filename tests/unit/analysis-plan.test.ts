@@ -59,8 +59,8 @@ describe("stats intent router", () => {
     expect(research).not.toContain("Analysis soft-route");
     expect(research).toContain("/plan");
     expect(research).not.toContain("我已审阅并批准本方案");
-    expect(research).toContain("/ars grill");
-    expect(research).toContain("/ars brainstorm");
+    expect(research).toContain("academic-grill");
+    expect(research).toContain("no card");
   });
 });
 
@@ -109,12 +109,12 @@ describe("analysis plan store", () => {
     expect(active?.id).toBe(plan.id);
     expect(formatAnalysisPlanStatus(plan)).toContain(plan.id);
 
-    const md = await readFile(join(root, "analysis", "plans", `${plan.id}.md`), "utf8");
+    const md = await readFile(join(root, ".psyclaw", "analysis-plans", `${plan.id}.md`), "utf8");
     expect(md).toContain("Welch t-test");
 
     const handoff = await syncHandoffFromAnalysisPlan(root, plan);
-    expect(handoff).toBe("analysis/HANDOFF.md");
-    const handoffText = await readFile(join(root, "analysis", "HANDOFF.md"), "utf8");
+    expect(handoff).toBe("notes/HANDOFF.md");
+    const handoffText = await readFile(join(root, "notes", "HANDOFF.md"), "utf8");
     expect(handoffText).toContain(plan.id);
   });
 });

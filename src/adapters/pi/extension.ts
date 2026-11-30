@@ -1,4 +1,4 @@
-import { createEditToolDefinition, DefaultPackageManager, getAgentDir, SettingsManager, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { createEditToolDefinition, DefaultPackageManager, getAgentDir, SettingsManager, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext, type InputEvent, type InputEventResult } from "@earendil-works/pi-coding-agent";
 import { withArgRepair } from "./arg-repair.js";
 import { applyAnswers, applyReply, ATTR_ZH, cardItems, cardText, planMessage as estimandPlanMessage, toConfirm as estimandsToConfirm, gaps as estimandGaps, loadSpec, MAX_CONFIRMS, materialsText, recordResult, researchQuestionLabels, saveSpec, settleByRecommendation, SPEC_JSON, SPEC_MD, stale as estimandStale, writeSpec, type Answer } from "../../analysis/estimand.js";
 import {
@@ -29,10 +29,12 @@ import { applyCreation, previewCreation, runArsMultiAgentBridge, type ArsPanelRe
 import { loadUserRules, userRulesPrompt } from "../../rules/user-rules.js";
 import { RunEventLog } from "../../panel/events.js";
 import { readProject } from "../../research/ledger.js";
-import { join } from "node:path";
-import { lstat, mkdir, readFile } from "node:fs/promises";
+import { isAbsolute, join, relative, resolve } from "node:path";
+import { spawn } from "node:child_process";
+import { lstat, mkdir, readFile, rename, rmdir } from "node:fs/promises";
 import { PROVIDER_PRESETS, providerCredentialSource, saveProviderConfig } from "../../setup.js";
 import { dirname } from "node:path";
+import type { ResearchParadigm } from "../../core/contracts.js";
 import { fileURLToPath } from "node:url";
 import { coreSkillNames, enabledRecommendedSkillPaths, normalizeRecommendedSkillId, readRecommendationState, readRecommendedCatalog, recommendedSkillTarget, saveRecommendationState, setRecommendedSkillEnabled, validateModelInstalledRecommendedSkill, RecommendedSkillUnavailableError, type RecommendedSkillScope, type RecommendationState } from "../../skills/recommended.js";
 import { buildRecommendedSkillInstallTask } from "../../skills/install-guidance.js";
@@ -56,7 +58,7 @@ import {
 } from "../../wake-options/runtime.js";
 import { panelHub } from "../../panel/hub.js";
 import { formatMcpListing, unwrapMcpResult } from "../../integrations/mcp-format.js";
-import { branchOf, findSkills, firstSentence, invokeSkill, readSkillSection, skillIndexBlock, registrySkillListing, setSkillPathResolver, skillLoaded, type RegisteredSkill } from "../../session/skill-invoke.js";
+import { branchOf, expandSkillCommand, findSkills, firstSentence, invokeSkill, readSkillSection, skillIndexBlock, registrySkillListing, setSkillPathResolver, skillLoaded, type RegisteredSkill } from "../../session/skill-invoke.js";
 import { formatDecisionsBrief, openDecisions, readDecisions, recordAsked, recordDeviation, recordSettled } from "../../research/decisions.js";
 import { askedRows, checkProblems, PRACTICE_PATH, renderPractice, rowFor, type PracticeCheck } from "../../research/practice.js";
 import { confirmIntent, INTENT_FIELDS, intentBrief, quoted, readIntent, recordSaid, renderIntent, restateIntent } from "../../research/intent.js";
@@ -146,6 +148,8 @@ import {
 import { assertHumanVerifyGate, formatVerifyChecklist, isPlanRitualConfirm, PLAN_RITUAL_PHRASE, ensureDefaultVerifyChecklist, loadVerifyChecklist, recordHumanVerification } from "../../verify/checklist.js";
 import { formatSessionHelp, formatSessionHelpBrief } from "../../session/help.js";
 import { openResearchWorkbench } from "../../panel/workbench.js";
+import { quietToolRenderer, WorkTimer } from "../../tui/quiet-work.js";
+import { layoutTarget, misplacedSince, projectRelative, strayDataFiles } from "../../project/layout.js";
 import {
   captureAgentError,
   extractPiGeneration,
@@ -1555,7 +1559,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     } catch { return ""; }
   };
   const estimandRqs = (cwd: string, ctx: { sessionManager?: unknown }) => researchQuestionLabels(`${materialsText(cwd)}\n${userTexts(ctx)}`);
-  const estimandReport = (cwd: string) => (existsSync(join(cwd, "results", "report.md")) ? "results/report.md" : "analysis/report.md");
+  const estimandReport = (cwd: string) => ["results/report.md", "analysis/report.md"].find((f) => existsSync(join(cwd, f))) ?? "outputs/report.md";
   let estimandNudges = 0;
   let planSubmitTries = 0;
   let intentGateTries = 0;
@@ -1728,10 +1732,51 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     }
   };
 
+  /**
+   * Set up the research workspace (no /init needed, 11-30). With a terminal, data files left outside data/
+   * (e.g. task2/penguins.csv) are offered once for a move into data/raw/.
+   */
+  const setUpWorkspace = async (ctx: ExtensionContext, opts: { goal?: string; paradigm?: ResearchParadigm } = {}) => {
+    const project = await bootstrapProject({ root: ctx.cwd, ...opts });
+    if (!ctx.hasUI) return project;
+    const stray = await strayDataFiles(ctx.cwd).catch(() => [] as string[]);
+    if (!stray.length) return project;
+    const shown = `${stray.slice(0, 4).join("、")}${stray.length > 4 ? ` 等 ${stray.length} 个` : ""}`;
+    const choice = await ctx.ui.select(`这些数据文件不在 data/ 里：${shown}。移到 data/raw/ 吗？（移过去后原始数据只读保护）`, ["移到 data/raw/（推荐）", "留在原处"], { timeout: 120_000 });
+    if (choice !== "移到 data/raw/（推荐）") return project;
+    let moved = 0;
+    for (const rel of stray) {
+      const target = join(ctx.cwd, "data", "raw", rel);
+      if (existsSync(target)) continue;
+      try {
+        await mkdir(dirname(target), { recursive: true });
+        await rename(join(ctx.cwd, rel), target);
+        moved += 1;
+        // A folder the move left empty goes too (rmdir refuses a folder with anything left in it).
+        await rmdir(dirname(join(ctx.cwd, rel))).catch(() => undefined);
+      } catch { /* left where it was */ }
+    }
+    if (moved) ctx.ui.notify(`已把 ${moved} 个数据文件移到 data/raw/（保留原来的子文件夹）。`, "info");
+    return project;
+  };
+
   const cycleSessionMode = () => {
     const next = nextSessionMode(arsModeEditor?.getMode() ?? sessionMode);
     applySessionMode(next);
     arsUiContext?.ui.setStatus("mode", MODE_STATUS[next]);
+    // Switching into research mode in a folder without a workspace: offer it once, here.
+    const ui = workspaceUiContext;
+    if (next === "research" && ui?.hasUI && !workspaceOffered) {
+      workspaceOffered = true;
+      void (async () => {
+        if (await readActiveProject(ui.cwd).catch(() => null) || await hasCanonicalWorkspace(ui.cwd).catch(() => false)) return;
+        const choice = await ui.ui.select("这个文件夹还没有研究工作区。要在这里建立吗？", ["建立（推荐）", "先不建"], { timeout: 120_000 });
+        if (choice === "建立（推荐）") {
+          await setUpWorkspace(ui);
+          ui.ui.notify("研究工作区已建好。", "info");
+        }
+      })().catch(() => undefined);
+    }
   };
 
   if (!legacyTestApi && typeof pi.registerShortcut === "function") {
@@ -1765,6 +1810,70 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   });
   if (!legacyTestApi && typeof pi.on === "function") pi.on("agent_start", () => {
     capturedTurnGeneration = false;
+  });
+  // Quiet work display (user, 11-30): one dim line per tool call (ctrl+o expands), and a working row
+  // that says what is going on with a turn timer, so the researcher <-> model conversation stands out.
+  if (!legacyTestApi && typeof pi.registerToolRenderer === "function") pi.registerToolRenderer(quietToolRenderer);
+  const workTimer = new WorkTimer();
+  let turnStartedForLayout: number | undefined;
+  let workspaceOffered = false;
+  let workspaceUiContext: ExtensionContext | undefined;
+  let layoutNudged = false;
+  if (!legacyTestApi && typeof pi.on === "function") {
+    pi.on("agent_start", (_event, ctx) => {
+      if (ctx?.hasUI) workTimer.start(ctx.ui);
+      turnStartedForLayout = Date.now() - 1000;
+    });
+    pi.on("tool_execution_start", (event) => { if (!event.parentToolCallId) workTimer.toolStarted(event.toolName, event.args); });
+    pi.on("tool_execution_end", (event) => { if (!event.parentToolCallId) workTimer.toolEnded(); });
+    pi.on("agent_end", async (_event, ctx) => {
+      workTimer.stop(ctx?.hasUI ? ctx.ui : undefined);
+      // Files a script wrote in the wrong place this turn: the model moves them once; after that the researcher is told.
+      if (!ctx?.hasUI || typeof ctx.cwd !== "string" || turnStartedForLayout === undefined || !existsSync(join(ctx.cwd, ".psyclaw", "project.json"))) return;
+      const misplaced = await misplacedSince(ctx.cwd, turnStartedForLayout).catch(() => []);
+      turnStartedForLayout = undefined;
+      if (!misplaced.length) { layoutNudged = false; return; }
+      const list = misplaced.map((m) => `${m.path} → ${m.target}`).join("\n");
+      if (!layoutNudged) {
+        layoutNudged = true;
+        pi.sendUserMessage(`[psyclaw] 这一轮新建的文件不在约定位置，移过去（脚本里写这些文件的路径也一起改）：\n${list}`, { deliverAs: "followUp" });
+      } else {
+        layoutNudged = false;
+        ctx.ui.notify(`有文件不在约定位置：\n${list}`, "warning");
+      }
+    });
+    pi.on("session_start", (_event, ctx) => { if (ctx?.hasUI) ctx.ui.setHiddenThinkingLabel?.("思考"); });
+  }
+  // Instructions PsyClaw adds to a researcher's message go to the model as a hidden message for that
+  // turn; the transcript keeps the researcher's own words (11-30: a <skill-index> block and English
+  // instructions showed up as if the researcher had typed them).
+  let pendingTurnNote: string | undefined;
+  const hideTurnNotes = (handler: (event: InputEvent, ctx: ExtensionContext) => Promise<InputEventResult | undefined | void>) =>
+    async (event: InputEvent, ctx: ExtensionContext): Promise<InputEventResult | undefined> => {
+      const result = await handler(event, ctx);
+      if (result && result.action === "transform" && result.text !== event.text && !result.images) {
+        // The researcher's words stay their message (Pi still expands a /skill: they typed); only what
+        // PsyClaw added goes into the note, with any /skill: command PsyClaw put first expanded here.
+        const own = event.text.trim();
+        const added = result.text.startsWith(own) ? result.text.slice(own.length).trim() : expandSkillCommand(result.text);
+        if (!added) return { action: "continue" };
+        pendingTurnNote = added;
+        // `hidden` is not read by Pi; it lets tests see what the model gets for this turn.
+        return { action: "continue", hidden: added } as InputEventResult;
+      }
+      return result || undefined;
+    };
+  if (!legacyTestApi && typeof pi.on === "function") pi.on("before_agent_start", (event) => {
+    const note = pendingTurnNote;
+    pendingTurnNote = undefined;
+    if (!note || event.messageType !== "user") return;
+    return {
+      message: {
+        customType: "psyclaw-turn-note",
+        content: `[psyclaw] PsyClaw's instructions for this turn (the researcher does not see this message; their own words are the message above):\n\n${note}`,
+        display: false,
+      },
+    };
   });
   if (!legacyTestApi && typeof pi.on === "function") pi.on("turn_start", async (event, ctx) => {
     finishAgentSpan(llmTurnSpan);
@@ -1804,7 +1913,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     try {
       if (restoreSessionMode(ctx?.sessionManager) === "research" && ctx?.cwd && practiceNudges < 2) {
         const plan = await readActiveAnalysisPlan(ctx.cwd).catch(() => null);
-        const report = ["results/report.md", "analysis/report.md", "analysis/HANDOFF.md"].find((f) => existsSync(join(ctx.cwd, f)));
+        const report = ["results/report.md", "outputs/report.md", "analysis/report.md", "notes/HANDOFF.md", "analysis/HANDOFF.md"].find((f) => existsSync(join(ctx.cwd, f)));
         if (plan && (plan.status === "running" || plan.status === "completed") && report) {
           const practice = join(ctx.cwd, PRACTICE_PATH);
           const record = join(ctx.cwd, ".psyclaw", "decisions.jsonl");
@@ -1861,6 +1970,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   });
   if (!legacyTestApi && typeof pi.on === "function") pi.on("session_start", async (_event, ctx) => {
     arsUiContext = ctx;
+    workspaceUiContext = ctx;
     // Warm the decision model now (not awaited), so the first real judgment does not pay its cold start.
     if (decider.enabled) void decider.warm().catch(() => undefined);
     if (typeof ctx.cwd === "string") {
@@ -1883,11 +1993,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
             byName.set(row.name, paths);
           }
           for (const warning of preset) ctx.ui.notify(warning, "warning");
-          // Local skills are opt-in: until the researcher chooses, none of them loads; say so once per session.
-          const local = await enabledLocalSkillPaths(ctx.cwd, { excludedNames: coreSkillNames() }).catch(() => undefined);
-          if (local && !local.chosen && local.notSelected.length > 0) {
-            ctx.ui.notify(`发现 ${local.notSelected.length} 个本地 skill（各目录同名的只算一个）。收到任务后会在后台挑出可能用到的几个，模型只看到它们的说明；其余的连说明都不载入。/skill 可以自己选，选过之后以你的为准。`, "info");
-          }
+          // Local skills are opt-in and picked in the background; no startup notice about it (user, 11-30: noise).
           for (const [name, paths] of byName) {
             ctx.ui.notify(`核心 skill「${name}」不能被同名 skill 覆盖，已跳过：${paths.join("、")}。请改名后再启用。`, "warning");
           }
@@ -1946,7 +2052,20 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     await refreshEditorSecrets(ctx.cwd);
     return { action: "transform", text: result.marked.length ? `${marks.text}\n\n${secretNote(result.marked)}` : marks.text };
   });
-  if (!legacyTestApi && typeof pi.on === "function") pi.on("input", async (event, ctx) => {
+  if (!legacyTestApi && typeof pi.on === "function") pi.on("input", hideTurnNotes(async (event, ctx) => {
+    // /init is no longer a listed command (the workspace is set up on its own, 11-30); the typed or scripted
+    // "/init [goal]" still works for old run scripts.
+    if (/^\/init(?:\s|$)/.test(event.text.trim())) {
+      const parsed = parseInitArgs(event.text.trim().slice(5));
+      if (!parsed.ok) { ctx.ui.notify(parsed.message, "error"); return { action: "handled" }; }
+      try {
+        const had = Boolean(await readActiveProject(ctx.cwd).catch(() => null)) || await hasCanonicalWorkspace(ctx.cwd);
+        await setUpWorkspace(ctx, { ...(parsed.goal === undefined ? {} : { goal: parsed.goal }), ...(parsed.paradigm === undefined ? {} : { paradigm: parsed.paradigm }) });
+        applySessionMode("research");
+        ctx.ui.notify(had ? "这里已有研究工作区，直接继续。" : "研究工作区已建好。", "info");
+      } catch (error) { ctx.ui.notify(`研究工作区没有建好：${error instanceof Error ? error.message : String(error)}`, "error"); }
+      return { action: "handled" };
+    }
     if (event.source === "extension") return;
     if (/^\/(?:login|logout)(?:\s|$)/i.test(event.text.trim())) {
       ctx.ui.notify("PsyClaw 已统一隐藏底层登录命令。请使用 /provider 配置、切换或更新模型凭据。", "info");
@@ -1976,10 +2095,8 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       try {
         const state = await readUserSkillState(ctx.cwd);
         if (!state.chosen) {
-          const picked = await pickSkillsFor(ctx, event.text);
-          if (picked && ctx.hasUI) ctx.ui.notify(picked.names.length
-            ? `已在后台为这项任务挑出 ${picked.names.length} 个 skill：${picked.names.join("、")}。模型只看到它们的名字和一句话说明，需要时再按节读；其余的连说明都不载入。/skill 可以调整。`
-            : "后台挑选 skill：这项任务没有用得上的本地 skill，都不载入。/skill 可以手动加。", "info");
+          // Silent (user, 11-30): the pick is recorded in .psyclaw/skill-pick.jsonl; /skill shows and changes it.
+          await pickSkillsFor(ctx, event.text);
         }
       } catch { /* the pick never blocks the message */ }
     }
@@ -2119,6 +2236,11 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           };
         }
 
+        const unread = await planReadCheck(ctx, plan.id);
+        if (unread?.length) {
+          ctx.ui.notify(`还有 ${unread.length} 条没确认读过（${unread.join("、")}），方案没有开始执行。有要改的直接说；都没问题就再说一次"可以"。`, "warning");
+          return { action: "handled" };
+        }
         let next = plan.status === "awaiting-confirm"
           ? advanceAnalysisPlan(plan, { type: "confirm", method, backend: "local-script" })
           : plan;
@@ -2173,7 +2295,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         return {
           action: "transform",
           text: invokeSkill("academic-grill", [
-            "The researcher has no research question yet. Follow academic-grill: look at the available data or materials once, then propose 2-4 answerable questions with psyclaw_ask (recommend one), or, if they already have a rough idea, grill it one point at a time. Do not build an analysis plan or write until a question is chosen.",
+            "The researcher has no research question yet. Follow academic-grill: look at the available data or materials once, then write one chat message (no card): 2-4 answerable questions, numbered, with the one you recommend, and in the same message ask openly what they most want to find out and how they themselves would analyse it. One reply from them answers both; stop and wait. If they already have a rough idea, grill it one point at a time in text. Do not build an analysis plan or write until a question is chosen.",
             "User request:",
             trimmed,
           ].join("\n"), skillLoaded(branchOf(ctx), "academic-grill")),
@@ -2185,27 +2307,22 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         // Heal binding silently — prior /init layout already present.
         await ensureProjectBinding({ root: ctx.cwd }).catch(() => undefined);
       } else if (!ctx.hasUI) {
-        return {
-          action: "transform",
-          text: [
-            "No PsyClaw workspace here yet. Handle the request; mention once that /init sets up the research folders.",
-            "User request:",
-            trimmed,
-          ].join("\n"),
-        };
-      } else {
+        // Unattended research run: set the workspace up and carry on.
+        await setUpWorkspace(ctx);
+      } else if (!workspaceOffered) {
+        workspaceOffered = true;
         const choice = await ctx.ui.select(
-          "这个文件夹还没有研究工作区。要在这里建立吗？（data/、analysis/、literature/、paper/，原始数据只读保护）",
+          "这个文件夹还没有研究工作区。要在这里建立吗？（文件夹用到时才建，原始数据只读保护）",
           ["在这里建立（推荐）", "不建，直接继续", "取消"],
           { timeout: 120_000 },
         );
         if (choice === "取消") return { action: "handled" };
         if (choice === "在这里建立（推荐）") {
-          // Build it here, then carry on with this same request (no /init text sent to the model).
-          const project = await bootstrapProject({ root: ctx.cwd });
+          // Build it here, then carry on with this same request.
+          await setUpWorkspace(ctx);
           applySessionMode("research");
-          ctx.ui.notify(`已建立研究工作区：${project.id}。继续处理你的请求。`, "info");
-        } else if (choice !== undefined) ctx.ui.notify("继续本次请求；需要时可以用 /init 建立工作区。", "info");
+          ctx.ui.notify("研究工作区已建好。", "info");
+        }
       }
     }
 
@@ -2273,7 +2390,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       if (block) return { action: "transform", text: `${event.text.trim()}\n\n${block}` };
       return;
     }
-  });
+  }));
   if (!legacyTestApi && typeof pi.on === "function") pi.on("context", (event) => {
     const messages = maskHeavyParts(maskToolObservationsStable(event.messages));
     if (messages === event.messages) return;
@@ -2284,6 +2401,29 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   // Research mode: running a project script waits for plan approval. Exploration scripts
   // (explore/eda/profile/check/inspect/codebook in the name) still run; unattended runs are not gated.
   /** Approve the active plan from an approval card: same steps as a typed yes. Returns the new status. */
+  /**
+   * Plan read-check (user, 11-30): a plan full of defaults is approved without being read. Before it runs,
+   * the researcher ticks every decided point as read; nothing starts ticked and Enter needs all of them.
+   * Returns the points left unticked (empty = read), or undefined when there is no terminal to ask in.
+   */
+  async function planReadCheck(ctx: ExtensionContext, planId: string): Promise<string[] | undefined> {
+    if (!ctx.hasUI || typeof ctx.ui.custom !== "function") return undefined;
+    const points = (await readDecisions(ctx.cwd)).filter((d) => d.planId === planId && isPlanPointId(d.id) && d.status === "settled");
+    if (!points.length) return [];
+    const items = points.map((d) => ({
+      id: d.id,
+      label: `${pointLabel(d.id)}  ${d.question}`,
+      description: `定为：${d.choice ?? "（未写）"}${d.by === "researcher" ? "" : d.by === "brief" ? "（材料里写的）" : d.by === "added" ? "（PsyClaw 补的）" : "（惯例）"}`,
+    }));
+    const result = await ctx.ui.custom((tui, theme, keybindings, done) => new WakeOptionsComponent(
+      `开始分析前，逐条确认已读（${items.length} 条）`,
+      "↑/↓ 看每一条，空格打勾表示看过；全部打勾后按 Enter 开始。有要改的，按 Esc 回去直接说。",
+      "checklist", items, true, items.length, tui, theme, keybindings, done,
+    ));
+    const ticked = new Set(result && (result as { type?: string }).type === "submit" ? (result as { selectedIds: string[] }).selectedIds : []);
+    return points.filter((d) => !ticked.has(d.id)).map((d) => pointLabel(d.id));
+  }
+
   async function approvePlanFromCard(cwd: string): Promise<string | undefined> {
     const plan = await readActiveAnalysisPlan(cwd).catch(() => null);
     if (!plan || !["awaiting-confirm", "ready", "reviewing"].includes(plan.status)) return undefined;
@@ -2429,6 +2569,13 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       ? specPath.test(String((event.input as { path?: unknown })?.path ?? ""))
       : event.toolName === "bash" && specPath.test(commandText ?? "") && /(>|\btee\b|\bsed\s+-i|\bmv\b|\bcp\b|\brm\b|open\([^)]*["']w)/.test(commandText ?? "");
     if (writesSpec) return { block: true, reason: `${SPEC_JSON} and ${SPEC_MD} are written by code; use psyclaw_spec.` };
+    // Workspace layout (project/layout.ts): a new file goes where it belongs. Interactive sessions only;
+    // unattended runs follow the paths their task names.
+    if (event.toolName === "write" && ctx.hasUI && existsSync(join(ctx.cwd, ".psyclaw", "project.json"))) {
+      const rel = projectRelative(ctx.cwd, String((event.input as { path?: unknown })?.path ?? ""));
+      const target = rel && !existsSync(join(ctx.cwd, rel)) ? layoutTarget(rel) : undefined;
+      if (target) return { block: true, reason: `[psyclaw] ${rel} 不在项目约定的位置，没有写。写到 ${target}（数据清洗结果 data/clean/，脚本 analysis/scripts/，表格 analysis/results/，报告和图 outputs/，记录 notes/，日志 .psyclaw/logs/）。` };
+    }
     moveTimeoutPrefix(event.toolName, event.input);
     applyShellTimeout(event.toolName, event.input);
     const script = event.toolName === "bash" && commandText ? scriptInCommand(commandText) : undefined;
@@ -2564,51 +2711,6 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     description: "完整退出 PsyClaw（等同 /quit）",
     handler: async (_args, ctx) => {
       ctx.shutdown();
-    },
-  });
-  pi.registerCommand("init", {
-    description: "搭建干净工作仓库（目录 + psyclaw.md），不自动追问",
-    handler: async (args, ctx) => {
-      try {
-        const parsed = parseInitArgs(args);
-        if (!parsed.ok) {
-          ctx.ui.notify(parsed.message, "error");
-          return;
-        }
-        const already = await hasCanonicalWorkspace(ctx.cwd);
-        const hadProject = Boolean(await readActiveProject(ctx.cwd).catch(() => null));
-        const project = await bootstrapProject({
-          root: ctx.cwd,
-          ...(parsed.goal === undefined ? {} : { goal: parsed.goal }),
-          ...(parsed.paradigm === undefined ? {} : { paradigm: parsed.paradigm }),
-        });
-        applySessionMode("research");
-        if (already || hadProject) {
-          ctx.ui.notify(
-            [
-              `已检测到既有工作区，无需重新建仓：${project.id}`,
-              "规范目录与 psyclaw.md 已存在；跨会话可直接继续分析或写作。",
-              "还没想好研究问题？/ars brainstorm 一起想问题；/ars grill 把想法逐条问清楚。",
-              "当前为研究模式；Shift+Tab 切换基础模式 / 研究模式。输入 /help 查看速览。",
-            ].join("\n"),
-            "info",
-          );
-          return;
-        }
-        ctx.ui.notify(
-          [
-            `工作仓库已初始化：${project.id}`,
-            "已创建 data/raw|clean|secret、analysis/、literature/、paper/、psyclaw.md、.psyclaw/",
-            "data/secret 默认 script-only：模型不能直接读内容，分析脚本可以打开。/secret 可改级别或指定其他文件。",
-            "研究模式：分析、写作、审稿都在同一个对话里，按你说的事走对应流程。",
-            "还没想好研究问题？/ars brainstorm 从数据里一起想几个可做的问题；/ars grill 把一个初步想法逐条问清楚。直接说“想用这份数据写文章”也会先走这一步。",
-            "Shift+Tab：基础模式 / 研究模式 · Thinking：Ctrl+Shift+T · /help 查看速览。",
-          ].join("\n"),
-          "info",
-        );
-      } catch (error) {
-        await notifyError(ctx, error);
-      }
     },
   });
   pi.registerCommand("secret", {
@@ -2787,7 +2889,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("handoff", {
-    description: "人审通过后写入 analysis/HANDOFF.md 交接",
+    description: "人审通过后写入 notes/HANDOFF.md 交接",
     handler: async (_args, ctx) => {
       try {
         const gate = await assertHumanVerifyGate(ctx.cwd, "analysis-complete");
@@ -2844,9 +2946,10 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         return;
       }
       try {
+        if (!(await readActiveProject(ctx.cwd))) await setUpWorkspace(ctx);
         const project = await readProject(ctx.cwd);
         if (!(await readActiveProject(ctx.cwd))) {
-          ctx.ui.notify("请先使用 /init 初始化研究项目；未建仓时不会自动执行同行评审。", "warning");
+          ctx.ui.notify("研究工作区没有建好，未执行同行评审。", "warning");
           return;
         }
         const reviewSkill = _args.trim();
@@ -2894,13 +2997,14 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       }
       let project: Awaited<ReturnType<typeof readProject>>;
       try {
+        if (!(await readActiveProject(ctx.cwd))) await setUpWorkspace(ctx);
         project = await readProject(ctx.cwd);
       } catch {
-        ctx.ui.notify("请先使用 /init 初始化研究项目，再运行 /ars loop", "warning");
+        ctx.ui.notify("研究工作区没有建好，未运行 /ars loop。", "warning");
         return;
       }
       if (!(await readActiveProject(ctx.cwd))) {
-        ctx.ui.notify("请先使用 /init 初始化研究项目，再运行 /ars loop。", "warning");
+        ctx.ui.notify("研究工作区没有建好，未运行 /ars loop。", "warning");
         return;
       }
       const objective = requested || project.goal;
@@ -3937,6 +4041,11 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
             return { content: [{ type: "text", text: lines.join("\n") }], details: { planId: plan.id, open: stillOpen.map((d) => d.id) } };
           }
           if (params.approved) {
+            const unread = await planReadCheck(ctx, plan.id);
+            if (unread?.length) {
+              lines.push(`研究者还没逐条确认读过方案（未勾：${unread.join("、")}），方案没有开始执行。Do not run the analysis. Ask in one short message whether they want to change anything in those points, then wait.`);
+              return { content: [{ type: "text", text: lines.join("\n") }], details: { planId: plan.id, status: plan.status, unread } };
+            }
             const status = await approvePlanFromCard(ctx.cwd);
             if (status === "running") {
               lines.push(`方案 ${plan.id} 已批准，开始执行。Run the analysis as decided now; do not ask the researcher again before the deliverables are done.`);
@@ -4174,7 +4283,11 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           const intent = await readIntent(ctx.cwd).catch(() => undefined);
           const pending = await readActiveAnalysisPlan(ctx.cwd).catch(() => null);
           const beforePlan = !pending || pending.status === "clarifying" || pending.status === "drafting" || pending.status === "completed";
-          const reason = intent?.current && !intent.current.confirmed
+          // One way to answer at a time (user, 11-30): before the intent is on record the first questions go in
+          // one open chat message; a card first and then a text question made the researcher do both.
+          const reason = !intent?.current
+            ? "Before the researcher's intent is restated, ask in one chat message (no card): numbered candidate questions if they have none, and openly what they want to find out and how they would analyse it. Then stop and wait."
+            : intent.current && !intent.current.confirmed
             ? "The restated intent is waiting for the researcher's reply. Wait for it; if something is unclear, ask in your text reply, not on a card."
             : intent?.current?.confirmed && beforePlan
               ? "The intent is confirmed and the plan is not submitted yet: put this decision into the plan (psyclaw_plan action=submit, in decisions, with options and your recommendation). Cards are only for what the researcher's reply to the plan leaves unclear."
@@ -4265,7 +4378,8 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
             done,
             // Start on the recommended option, so Enter takes the recommendation.
             recommendedOptionIndex(wakePrompt.options, params.recommendation),
-          ), { overlay: true });
+          // In place of the input box (user, 11-30), not floating over the conversation.
+          ));
           if (!uiResult || (uiResult as { type?: string }).type === "cancel") {
             return { promptId: wakePrompt.id, selectedIds: [], source: "cancel", raced: "cli" };
           }
@@ -4350,7 +4464,9 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         });
         let planNote = "";
         if (approveOption && result.selectedIds.includes(approveOption.id)) {
-          const status = await approvePlanFromCard(ctx.cwd);
+          const unread = planId ? await planReadCheck(ctx, planId) : undefined;
+          const status = unread?.length ? undefined : await approvePlanFromCard(ctx.cwd);
+          if (unread?.length) planNote = "\n" + `研究者还没逐条确认读过方案（未勾：${unread.join("、")}），方案没有开始执行。Do not run the analysis. Ask in one short message whether they want to change anything in those points, then wait.`;
           if (status === "running") planNote = "\n方案已批准，状态改为 running：现在执行正式分析。";
           else if (status === undefined && planId) planNote = "\n还有待定的决定，方案暂未改为 running：先逐项定完。";
         }
@@ -4364,6 +4480,37 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           details: { status: "failed" },
           isError: true,
         };
+      }
+    },
+  });
+
+  // Opening a file for the researcher (user, 11-30): the model said it had opened the report but only read it.
+  pi.registerTool({
+    name: "psyclaw_open",
+    label: "Open a file for the researcher",
+    description: "Open a project file (report, figure, table, document) in the researcher's default app, e.g. when they ask to open or see the report. Reading a file does not open it for them; only say it is open after this tool succeeds.",
+    parameters: Type.Object({ path: Type.String({ minLength: 1, description: "Path inside the project folder" }) }),
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      const target = resolve(ctx.cwd, params.path.trim());
+      const inside = relative(ctx.cwd, target);
+      if (inside.startsWith("..") || isAbsolute(inside)) {
+        return { content: [{ type: "text", text: `没有打开：${params.path} 不在项目文件夹里。` }], details: { status: "refused" }, isError: true };
+      }
+      if (!existsSync(target)) {
+        return { content: [{ type: "text", text: `没有打开：找不到 ${inside}。` }], details: { status: "missing" }, isError: true };
+      }
+      const [command, args] = process.platform === "darwin" ? ["open", [target]]
+        : process.platform === "win32" ? ["cmd", ["/c", "start", "", target]]
+        : ["xdg-open", [target]];
+      try {
+        await new Promise<void>((done, fail) => {
+          const child = spawn(command, args as string[], { stdio: "ignore", detached: true });
+          child.once("error", fail);
+          child.once("spawn", () => { child.unref(); done(); });
+        });
+        return { content: [{ type: "text", text: `已在默认程序里打开 ${inside}。` }], details: { status: "opened", path: inside } };
+      } catch (error) {
+        return { content: [{ type: "text", text: `没能打开 ${inside}：${error instanceof Error ? error.message : String(error)}。把路径告诉研究者。` }], details: { status: "failed" }, isError: true };
       }
     },
   });
@@ -4468,7 +4615,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       try {
         await readProject(ctx.cwd);
       } catch {
-        ctx.ui.notify("请先使用 /init 初始化研究项目，再运行 /agents", "warning");
+        ctx.ui.notify("这里还没有研究工作区：切到研究模式（Shift+Tab）时会提示建立，然后再运行 /agents。", "warning");
         return;
       }
       if (activeAgentRuns.has(ctx.cwd)) {

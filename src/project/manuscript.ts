@@ -56,7 +56,7 @@ export async function readManuscript(root: string): Promise<Manuscript> {
   if (found) return { exists: true, path: found.path, markdown: found.markdown };
   // 3. Report fallbacks only when no manuscript exists at all.
   const candidates = [
-    "analysis/outputs/meta-analysis.md",
+    "analysis/results/meta-analysis.md",
     "outputs/literature-review.md",
     "notes/HANDOFF.md",
   ];

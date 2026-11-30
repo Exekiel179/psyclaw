@@ -34,7 +34,7 @@ export function projectPaths(root: string) {
     analysisResults: resolve(base, "analysis", "results"),
     analysisOutputs: resolve(base, "analysis", "outputs"),
     analysisPlans: resolve(base, "analysis", "plans"),
-    analysisHandoff: resolve(base, "analysis", "HANDOFF.md"),
+    analysisHandoff: resolve(base, "notes", "HANDOFF.md"),
     literature: resolve(base, "literature"),
     literaturePdfs: resolve(base, "literature", "pdfs"),
     paper: resolve(base, "paper"),
@@ -65,23 +65,9 @@ export async function ensureProjectDirectories(root: string): Promise<void> {
     `${PSYCLAW_DIR}/ars-runs`,
     `${PSYCLAW_DIR}/data`,
     `${PSYCLAW_DIR}/data/raw`,
-    "data",
-    "data/raw",
-    "data/secret",
-    "data/clean",
-    "analysis",
-    "analysis/scripts",
-    "analysis/configs",
-    "analysis/results",
-    "analysis/outputs",
-    "analysis/plans",
-    "literature",
-    "literature/pdfs",
-    "paper",
-    "paper/archive",
-    "notes",
-    "outputs",
-    "logs",
+    `${PSYCLAW_DIR}/logs`,
+    // The researcher's folders (data/, analysis/, outputs/, notes/ …) are made when something is first
+    // written there (user, 11-30: no empty folders up front).
   ];
   for (const target of directoryTargets) {
     const candidate = resolve(paths.root, target);

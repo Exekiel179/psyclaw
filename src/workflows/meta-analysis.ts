@@ -110,7 +110,7 @@ export function parseEffectCsv(text: string): EffectRow[] {
 }
 
 export async function loadEffectDataset(root: string): Promise<EffectRow[] | undefined> {
-  const candidates = ["data/clean/effects.csv", "analysis/outputs/effects.csv", "outputs/effects.csv"];
+  const candidates = ["data/clean/effects.csv", "analysis/results/effects.csv", "outputs/effects.csv"];
   for (const candidate of candidates) {
     try {
       const rows = parseEffectCsv(await readFile(join(root, candidate), "utf8"));
@@ -135,8 +135,8 @@ export function metaforScript(datasetPath: string): string {
     'png("outputs/figures/forest.png", width = 800, height = 480, res = 110)',
     "forest(fit)",
     "dev.off()",
-    'dir.create("analysis/outputs", recursive = TRUE, showWarnings = FALSE)',
-    'saveRDS(fit, "analysis/outputs/meta_fit.rds")',
+    'dir.create("analysis/results", recursive = TRUE, showWarnings = FALSE)',
+    'saveRDS(fit, "analysis/results/meta_fit.rds")',
     "",
   ].join("\n");
 }
@@ -233,8 +233,8 @@ export async function runMetaAnalysis(root: string, options: MetaAnalysisOptions
         "> 统计数值由 R (metafor) 在数据集就绪后计算，本文件不伪造任何效应量或检验结果。",
         "",
       ].join("\n");
-      await atomicWriteFile(join(root, "analysis", "outputs", "meta-analysis.json"), `${JSON.stringify(summary, null, 2)}\n`);
-      await atomicWriteFile(join(root, "analysis", "outputs", "meta-analysis.md"), markdown);
+      await atomicWriteFile(join(root, "analysis", "results", "meta-analysis.json"), `${JSON.stringify(summary, null, 2)}\n`);
+      await atomicWriteFile(join(root, "analysis", "results", "meta-analysis.md"), markdown);
       return { studies: studies.length, rows: dataset?.length ?? 0 };
     },
     (result) => `签发 ${result.studies} 条研究账本条目，报告落盘`,
@@ -243,7 +243,7 @@ export async function runMetaAnalysis(root: string, options: MetaAnalysisOptions
   return finalizeWorkflow(root, metaAnalysisSpec, {
     gates,
     outputs: [
-      { path: "meta-analysis.md", contents: `# Meta-Analysis: ${options.target}\n\n见 analysis/outputs/meta-analysis.md\n` },
+      { path: "meta-analysis.md", contents: `# Meta-Analysis: ${options.target}\n\n见 analysis/results/meta-analysis.md\n` },
       { path: "meta-analysis.json", contents: `${JSON.stringify({ target: options.target, studies: studies.length, effectRows: dataset?.length ?? 0 }, null, 2)}\n` },
     ],
     completed: ["literature intake", "effect-size contract", "metafor delegation", "report written"],
