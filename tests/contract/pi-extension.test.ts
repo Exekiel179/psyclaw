@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import extension from "../../src/adapters/pi/extension.js";
 import { bootstrapProject } from "../../src/project/bootstrap.js";
+import { readIntent, recordSaid, restateIntent } from "../../src/research/intent.js";
 import { setObservabilityHandleForTests, shutdownObservability } from "../../src/observability/index.js";
 
 describe("Pi extension contract", () => {
@@ -680,6 +681,35 @@ describe("Pi extension contract", () => {
     expect(first.text).toContain("topic=interactions");
     const second = await handlers.get("input")!({ text: "再做一次调节分析", source: "interactive" }, ctx);
     expect(second.text).not.toContain("[psyclaw:method-skill");
+  });
+
+  it("asks whether there is a research question only until the intent is on record (11-30 run jd76_r1)", async () => {
+    const handlers = new Map<string, (event: any, ctx: any) => Promise<any>>();
+    const api = {
+      registerCommand() {},
+      registerTool() {},
+      appendEntry() {},
+      on(name: string, handler: (event: any, ctx: any) => Promise<any>) { handlers.set(name, handler); },
+    } as any;
+    extension(api);
+    const root = await mkdtemp(join(tmpdir(), "psyclaw-question-gate-"));
+    await bootstrapProject({ root, goal: "question gate", paradigm: "survey-observational" });
+    const asked: string[] = [];
+    const ctx = { ...fakeJudge((q, t) => { asked.push(q); return defaultJudgeAnswer(q, t); }),
+      cwd: root, hasUI: false, ui: { notify() {} },
+      sessionManager: { getBranch: () => [{ type: "custom", customType: "psyclaw-session-mode", data: { mode: "research" } }] } };
+    const reply = "收到。请现在跑一遍分析检查，然后告诉我结果。"; // judged analysis, no question of its own
+    const before = await handlers.get("input")!({ text: reply, source: "interactive" }, ctx);
+    expect(before?.text ?? "").toContain("academic-grill");
+
+    await recordSaid(root, "我想知道干预组和对照组的焦虑是否有差异");
+    const said = (await readIntent(root)).said.map((x) => x.text).join("\n");
+    const ok = await restateIntent(root, { items: [{ field: "question", label: "RQ1", text: "Do the groups differ in anxiety?", quote: "干预组和对照组的焦虑是否有差异" }], materials: "", said });
+    expect(ok.problems).toEqual([]);
+    asked.length = 0;
+    const after = await handlers.get("input")!({ text: reply, source: "interactive" }, ctx);
+    expect(after?.text ?? "").not.toContain("The researcher has no research question yet");
+    expect(asked.some((q) => /research question/.test(q))).toBe(false);
   });
 
   it("injects topics from the task document an unattended prompt names, plus the reporting checklist", async () => {

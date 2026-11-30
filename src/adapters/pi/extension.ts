@@ -2123,9 +2123,12 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     const wantsAcademic = routed?.route === "writing";
     if (mode === "research" && (wantsStats || wantsAcademic)) setStage(ctx.sessionManager, wantsStats ? "analysis" : "writing");
     // No research question yet: start with academic-grill (brainstorm questions from the data, or grill
-    // a rough idea) before any plan or writing.
-    if (mode === "research" && trimmed.length <= 2_000) {
-      const noQuestion = (wantsStats || wantsAcademic)
+    // a rough idea) before any plan or writing. Asked only while the project has no restated intent: once
+    // the intent is on record, a later reply ("收到，请跑 quick check") is not a new request and must not be
+    // read alone as having no question (11-30 run jd76_r1: four such replies were sent to academic-grill).
+    if (mode === "research" && trimmed.length <= 2_000 && (wantsStats || wantsAcademic)) {
+      const intentOnRecord = Boolean((await readIntent(ctx.cwd).catch(() => undefined))?.current);
+      const noQuestion = !intentOnRecord
         && (await judge(ctx, "has-question", { message: trimmed }, HAS_QUESTION_QUESTION, HAS_QUESTION_QUESTION_B)) === false;
       if (noQuestion) {
         return {
