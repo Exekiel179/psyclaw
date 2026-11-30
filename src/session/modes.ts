@@ -26,8 +26,8 @@ export const MODE_STATUS: Record<PsyClawSessionMode, string | undefined> = {
 
 export const MODE_BORDER: Record<PsyClawSessionMode, ((text: string) => string) | undefined> = {
   basic: undefined,
-  // teal for research mode
-  research: (text: string) => `\x1b[38;2;46;196;182m${text}\x1b[39m`,
+  // indigo for research mode (11-30 palette)
+  research: (text: string) => `\x1b[38;2;139;147;255m${text}\x1b[39m`,
   // amber for analysis (estimand) mode
   estimand: (text: string) => `\x1b[38;2;229;192;123m${text}\x1b[39m`,
 };

@@ -115,7 +115,7 @@ describe("createStageRunner", () => {
   });
 
   it("formats colorized lines for TTY output", () => {
-    expect(formatStageLine("audit", "run", true)).toBe("\x1b[36m[audit]\x1b[0m run");
+    expect(formatStageLine("audit", "run", true)).toBe("\x1b[38;2;139;147;255m[audit]\x1b[0m run");
     expect(formatStageLine("audit", "run", false)).toBe("[audit] run");
     expect(formatNoteLine("note", false)).toBe("  note");
   });

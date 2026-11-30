@@ -13,10 +13,10 @@ export const PSYCLAW_VERSION: string = readPsyClawVersionSync() ?? "0.0.0";
 export const PSYCLAW_CONFIG_DIR = ".psyclaw";
 
 /** Accent colors for PsyClaw's first-run setup and shell TUI. */
-export const PSYCLAW_ACCENT = "#2ec4b6";
-export const PSYCLAW_OK = "#7ec699";
-export const PSYCLAW_WARN = "#e5c07b";
-export const PSYCLAW_ERROR = "#e06c75";
+export const PSYCLAW_ACCENT = "#8b93ff";
+export const PSYCLAW_OK = "#7dd3a8";
+export const PSYCLAW_WARN = "#e6c07b";
+export const PSYCLAW_ERROR = "#ef8a8a";
 
 /**
  * Base system prompt for PsyClaw. Passed as Pi `--system-prompt` (full replace of

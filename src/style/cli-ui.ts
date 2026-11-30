@@ -19,7 +19,7 @@ export const c = {
   underline: (t: string) => wrap("\x1b[4m", t),
 
   // 24-bit Truecolor & ANSI colors
-  teal: (t: string) => wrap("\x1b[38;2;46;196;182m", t),
+  teal: (t: string) => wrap("\x1b[38;2;139;147;255m", t), // accent (indigo since 11-30; name kept)
   cyan: (t: string) => wrap("\x1b[38;2;56;189;248m", t),
   blue: (t: string) => wrap("\x1b[38;2;99;102;241m", t),
   green: (t: string) => wrap("\x1b[38;2;34;197;94m", t),
@@ -29,10 +29,10 @@ export const c = {
   darkGray: (t: string) => wrap("\x1b[38;2;86;99;122m", t),
   white: (t: string) => wrap("\x1b[38;2;240;244;252m", t),
 
-  bgTeal: (t: string) => wrap("\x1b[48;2;46;196;182;30m", t),
+  bgTeal: (t: string) => wrap("\x1b[48;2;139;147;255;30m", t),
   badge: (label: string, tone: "teal" | "green" | "yellow" | "blue" = "teal") => {
     const tones = {
-      teal: "\x1b[38;2;5;20;27;48;2;46;196;182m",
+      teal: "\x1b[38;2;16;18;40;48;2;139;147;255m",
       green: "\x1b[38;2;5;20;10;48;2;34;197;94m",
       yellow: "\x1b[38;2;30;20;5;48;2;245;158;11m",
       blue: "\x1b[38;2;10;15;35;48;2;99;102;241m",

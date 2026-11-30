@@ -6,7 +6,7 @@
  * for tests.
  */
 
-const ACCENT = "\x1b[36m"; // teal
+const ACCENT = "\x1b[38;2;139;147;255m"; // indigo accent
 const DIM = "\x1b[2m";
 const RESET = "\x1b[0m";
 

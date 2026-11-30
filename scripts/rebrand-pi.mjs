@@ -449,17 +449,28 @@ const SETTINGS_DEFAULTS_PATCHES = [
 
 // Pi 1.x: the header shows a two-line logo (the version beside the top line, key hints beside the bottom
 // line) and hides itself under quietStartup. PsyClaw shows its own name there and keeps the header.
+// The PsyClaw wordmark (11-30): the 0.33 two-row block letters back on the startup header, painted
+// indigo → violet. Line 1 is followed by the version, line 2 by the key hints (Pi's header layout).
 const PSYCLAW_LOGO_LINES = `export function piLogoLines() {
     const mode = theme.getColorMode();
-    const fg = (color) => foregroundAnsi(color, mode);
-    // PsyClaw: the name in the research-mode teal; the bottom line pads to the same width for the key hints.
-    const top = \`\${fg(rgbColor(46, 196, 182))}ψ PsyClaw\${RESET}\`;
-    const bottom = " ".repeat(9);
-    return [top, bottom];
+    const stops = [[124, 134, 248], [155, 140, 246], [192, 168, 245]];
+    const paint = (row) => {
+        const cells = Array.from(row);
+        const last = Math.max(1, cells.length - 1);
+        return \`\\x1b[1m\${cells.map((cell, i) => {
+            if (cell === " ") return cell;
+            const t = i / last;
+            const k = t < 0.5 ? 0 : 1;
+            const local = k === 0 ? t * 2 : (t - 0.5) * 2;
+            const [r, g, b] = stops[k].map((v, j) => Math.round(v + (stops[k + 1][j] - v) * local));
+            return \`\${foregroundAnsi(rgbColor(r, g, b), mode)}\${cell}\`;
+        }).join("")}\${RESET}\`;
+    };
+    return [paint("█▀█ █▀▀ █ █ █▀▀ █    █▀█ █ █"), paint("█▀▀ ▄██  █  █▄▄ █▄▄ ▄█▀ █▀█")];
 }`;
 const PSYCLAW_WORDMARK = `export function piWordmark() {
     const mode = theme.getColorMode();
-    return \`\${foregroundAnsi(rgbColor(46, 196, 182), mode)}ψ PsyClaw\${RESET}\`;
+    return \`\${foregroundAnsi(rgbColor(139, 147, 255), mode)}ψ PsyClaw\${RESET}\`;
 }`;
 const HEADER_PATCHES = [
   {

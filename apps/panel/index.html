@@ -9,12 +9,13 @@
   <style>
     :root {
       color-scheme: light;
-      --brand-primary: #0d766e;
-      --brand-primary-hover: #0f766e;
-      --brand-primary-active: #115e59;
-      --brand-primary-light: #f0fdfa;
-      --brand-primary-border: #ccfbf1;
-      --brand-accent: #0284c7;
+      /* indigo since 11-30 (was teal); same family as the terminal theme */
+      --brand-primary: #4f56d6;
+      --brand-primary-hover: #4349c4;
+      --brand-primary-active: #383db0;
+      --brand-primary-light: #eef0ff;
+      --brand-primary-border: #d9dcff;
+      --brand-accent: #7c5fd6;
 
       --bg-app: #f8fafc;
       --bg-surface: #ffffff;
@@ -908,7 +909,7 @@
     }
     .markdown code {
       background: var(--bg-surface-subtle);
-      color: #0f766e;
+      color: var(--brand-primary);
       padding: 2px 5px;
       border-radius: var(--radius-xs);
       border: 1px solid #e2e8f0;
@@ -1603,7 +1604,7 @@
     }
     .log-agent p code, .log-agent li code {
       background: var(--bg-surface-subtle);
-      color: #0f766e;
+      color: var(--brand-primary);
       border: 1px solid var(--border-subtle);
       padding: 1px 5px;
       border-radius: 4px;
