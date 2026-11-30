@@ -19,10 +19,6 @@ export interface BootstrapOptions {
   now?: string;
 }
 
-const CANONICAL_MARKERS = [
-  "psyclaw.md",
-  ".psyclaw",
-] as const;
 
 async function pathExists(path: string): Promise<boolean> {
   try {
@@ -33,13 +29,14 @@ async function pathExists(path: string): Promise<boolean> {
   }
 }
 
-/** True when the directory already looks like a prior /init (cross-session). */
+/**
+ * True when the folder is a research workspace: .psyclaw/project.json (since 11-30 the only marker; no
+ * psyclaw.md is written). A workspace made before that, with psyclaw.md and .psyclaw/, still counts.
+ */
 export async function hasCanonicalWorkspace(root: string): Promise<boolean> {
   const paths = projectPaths(root);
-  const checks = await Promise.all(
-    CANONICAL_MARKERS.map(async (marker) => pathExists(marker === "psyclaw.md" ? paths.psyclawMd : join(paths.root, marker))),
-  );
-  return checks.every(Boolean);
+  if (await pathExists(join(paths.root, ".psyclaw", "project.json"))) return true;
+  return (await pathExists(paths.psyclawMd)) && (await pathExists(join(paths.root, ".psyclaw")));
 }
 
 /**

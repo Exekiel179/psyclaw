@@ -11,7 +11,7 @@ async function tempProject(): Promise<string> {
 }
 
 describe("project bootstrap 0.29", () => {
-  it("scaffolds clean workspace with data/raw and psyclaw.md without grill", async () => {
+  it("sets up a workspace with only .psyclaw/project.json, no psyclaw.md", async () => {
     const root = await tempProject();
     const project = await bootstrapProject({
       root,
@@ -24,7 +24,7 @@ describe("project bootstrap 0.29", () => {
     // 11-30: no empty folders up front, inside .psyclaw/ either; each is made when something is first written there.
     expect(existsSync(join(root, ".psyclaw", "project.json"))).toBe(true);
     for (const dir of ["data", "analysis", "outputs", "notes", "paper", "literature", "logs", ".psyclaw/logs", ".psyclaw/skills", ".psyclaw/runs", ".psyclaw/agents"]) expect(existsSync(join(root, dir))).toBe(false);
-    expect(await readFile(join(root, "psyclaw.md"), "utf8")).toContain("Shift+Tab");
+    expect(existsSync(join(root, "psyclaw.md"))).toBe(false);
     expect(existsSync(join(root, "notes", "HANDOFF.md"))).toBe(false);
     expect(existsSync(join(root, "notes", "research-spec.md"))).toBe(false);
     await writeHandoff(root, {

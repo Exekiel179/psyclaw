@@ -93,7 +93,7 @@ describe("decision tools", () => {
       sessionManager: { getBranch: () => [{ type: "custom", customType: "psyclaw-session-mode", data: { mode: "research" } }] },
     };
     const result = await handlers.get("input")!({ text: "帮我分析一下 data/survey.csv，看两组是否有差异", source: "interactive" }, ctx);
-    expect(existsSync(join(root, "psyclaw.md"))).toBe(true);
+    expect(existsSync(join(root, ".psyclaw", "project.json"))).toBe(true);
     expect(result.action).toBe("continue");
     expect(result.hidden).not.toMatch(/^\/init/);
     expect(result.hidden).toMatch(/<skill(-index)? name="analysis-plan"/);

@@ -1,60 +1,9 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import { RESIDENT_METHOD_RULES } from "../analysis/method-rules.js";
-import { atomicWriteFile } from "../project/jsonl.js";
-import { assertSafeProjectPath, ensureProjectDirectories, projectPaths } from "../project/paths.js";
+import { ensureProjectDirectories } from "../project/paths.js";
 
 export const PSYCLAW_MD = "psyclaw.md" as const;
 export const ANALYSIS_HANDOFF = "notes/HANDOFF.md" as const;
 export const ANALYSIS_PLAN_TEMPLATE = "notes/plan.md" as const;
-
-export function defaultPsyClawMarkdown(projectLabel = "未命名研究项目"): string {
-  return [
-    `# ${projectLabel}`,
-    "",
-    "本文件是项目上层约定（PsyClaw 0.34+）。这个文件夹默认进入研究模式；Shift+Tab 在基础模式和研究模式之间切换。",
-    "",
-    "## 目录",
-    "",
-    "- `data/raw/` — 原始数据（只读）；`data/clean/` — 清洗后的数据",
-    "- `analysis/scripts/` — 分析脚本（01_、02_ 编号）；`analysis/results/` — 表格和模型结果（csv）",
-    "- `outputs/` — 给人看的：`report.md`、`figures/`、`tables/`",
-    "- `notes/` — `plan.md`、`decisions.md`、做法对照",
-    "- `literature/`、`paper/` — 手稿和文献",
-    "",
-    "文件夹都是用到时才建。",
-    "- `.psyclaw/` — 机器文件：方案记录、运行日志（`logs/`）、会话导出、缓存",
-    "",
-    "## 流水线",
-    "",
-    "初始化仓库 → 澄清 → 审查 → 形成方案（`/plan`）→ 审查 → 分析 → AI `/check quick` → **人审核实** → 分析报告 / HANDOFF → academic/ARS → 定稿前人审。",
-    "",
-    "第一要务：把结果跑出来。第二：AI `/check quick` 核查核心字段后，analysis/academic 收尾必须人在 Panel「核实」。不把 SHA256 当学术过关证明。",
-    "",
-    "## 模式",
-    "",
-    "| 模式 | 用途 |",
-    "| --- | --- |",
-    "| chat | 普通对话 |",
-    "| analysis | 数据分析与 `/plan` 统计方案 |",
-    "| academic | ARS 写作审稿（消费 HANDOFF，不重选检验） |",
-    "",
-  ].join("\n");
-}
-
-export function defaultAnalysisHandoff(): string {
-  return [
-    "# Analysis → Academic handoff",
-    "",
-    "- Status: draft",
-    "- Question / design:",
-    "- Primary results paths:",
-    "- Key numbers (N, effects):",
-    "- Limits / unverified items:",
-    "- Ready for academic: no",
-    "",
-  ].join("\n");
-}
 
 /** Starting plan with the analysis-plan hypotheses-to-models table already laid out. */
 export function defaultAnalysisPlan(): string {
@@ -91,15 +40,8 @@ export async function scaffoldWorkspace(root: string, options?: { label?: string
   psyclawMd: string;
   handoff: string;
 }> {
+  // No psyclaw.md (11-30): nothing read it. The workspace is .psyclaw/project.json; long-standing project
+  // requirements are project rules (.psyclaw/rules/). notes/HANDOFF.md is written when a plan completes; notes/plan.md when the first analysis plan opens.
   await ensureProjectDirectories(root);
-  const paths = projectPaths(root);
-  const psyclawMdPath = join(paths.root, PSYCLAW_MD);
-  try {
-    await readFile(psyclawMdPath, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    await writeFile(psyclawMdPath, defaultPsyClawMarkdown(options?.label), "utf8");
-  }
-  // notes/HANDOFF.md is written when a plan completes; notes/plan.md when the first analysis plan opens.
   return { root, psyclawMd: PSYCLAW_MD, handoff: ANALYSIS_HANDOFF };
 }
