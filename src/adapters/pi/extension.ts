@@ -1,8 +1,11 @@
 import { createEditToolDefinition, DefaultPackageManager, getAgentDir, SettingsManager, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { withArgRepair } from "./arg-repair.js";
 import { applyAnswers, applyReply, ATTR_ZH, cardItems, cardText, planMessage as estimandPlanMessage, toConfirm as estimandsToConfirm, gaps as estimandGaps, loadSpec, MAX_CONFIRMS, materialsText, recordResult, researchQuestionLabels, saveSpec, settleByRecommendation, SPEC_JSON, SPEC_MD, stale as estimandStale, writeSpec, type Answer } from "../../analysis/estimand.js";
-import { APPROVAL_QUESTION, ASK_RESEARCHER_QUESTION, DecisionModel, HAS_QUESTION_QUESTION, ROUTE_QUESTION, WRITING_SKILL_QUESTION } from "../../router/decision-model.js";
-import { lacksResearchQuestion } from "../../analysis/stats-router.js";
+import {
+  APPROVAL_QUESTION, APPROVAL_QUESTION_B, ASK_RESEARCHER_QUESTION, ASK_RESEARCHER_QUESTION_B, DecisionModel, type DeciderQuestion,
+  HAS_QUESTION_QUESTION, HAS_QUESTION_QUESTION_B, ROUTE_QUESTION, ROUTE_QUESTION_B, WRITING_SKILL_QUESTION, WRITING_SKILL_QUESTION_B,
+} from "../../router/decision-model.js";
+import { judgePrompt, parseJudge } from "../../router/llm-judge.js";
 import { isInstructionResult, isObservationEvidence, maskedPlaceholderReason, maskHeavyParts, maskToolObservationsStable, observationSettledLimit } from "./observation-mask.js";
 import { outputLogFooter, persistToolOutput } from "../../analysis/output-log.js";
 import { applyShellTimeout, isShellTimeout, moveTimeoutPrefix, scriptInCommand, ShellClock } from "../../analysis/shell-timeout.js";
@@ -97,7 +100,6 @@ import { buildArsDoctorReport, ensurePdfEngineForExport } from "../../ars/doctor
 import {
   formatAcademicSoftRouteInvocation,
   rankAcademicSoftRoutes,
-  resolveAcademicSoftRoute,
 } from "../../ars/academic-router.js";
 import type { AcademicSoftRouteSkill } from "../../ars/academic-router.js";
 import {
@@ -124,7 +126,6 @@ import {
 } from "../../analysis/skill-resolution.js";
 import {
   formatAnalysisPlanTakeover,
-  resolveStatsIntent,
 } from "../../analysis/stats-router.js";
 import { arsRoot } from "../../ars/pi-panel-executor.js";
 import { ArsModeEditor, isArsModeEditorText } from "../../ars/mode-editor.js";
@@ -142,7 +143,7 @@ import {
   continuouslyWorkWarningText,
   isContinuouslyWorkEnabled,
 } from "../../session/continuously-work.js";
-import { assertHumanVerifyGate, formatVerifyChecklist, isNaturalPlanConfirm, isPlanRitualConfirm, PLAN_RITUAL_PHRASE, ensureDefaultVerifyChecklist, loadVerifyChecklist, recordHumanVerification } from "../../verify/checklist.js";
+import { assertHumanVerifyGate, formatVerifyChecklist, isPlanRitualConfirm, PLAN_RITUAL_PHRASE, ensureDefaultVerifyChecklist, loadVerifyChecklist, recordHumanVerification } from "../../verify/checklist.js";
 import { formatSessionHelp, formatSessionHelpBrief } from "../../session/help.js";
 import { openResearchWorkbench } from "../../panel/workbench.js";
 import {
@@ -1458,9 +1459,46 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       },
     } as Parameters<typeof register>[0]);
   }
-  // Small decision model (StartLux, local server on 127.0.0.1:8090 by default; PSYCLAW_DECIDER_URL=off turns it off);
-  // every use below falls back to the regex rule when the server is not running.
+  // Judging what a message means (11-30): no regular expression decides it. The small decision model (StartLux,
+  // local server on 127.0.0.1:8090 by default; PSYCLAW_DECIDER_URL=off turns it off) answers each question in
+  // two wordings at once; when they disagree or are unsure, or the server is not running, the session's model
+  // answers in a side call that sees only the question and the text. Each judgment is logged to .psyclaw/judge.jsonl.
   const decider = new DecisionModel();
+  const judge = async (
+    ctx: unknown,
+    purpose: string,
+    state: unknown,
+    a: DeciderQuestion,
+    b: DeciderQuestion,
+  ): Promise<string | boolean | undefined> => {
+    const started = Date.now();
+    const cwd = (ctx as { cwd?: string }).cwd;
+    const note = (by: string, value: string | boolean | undefined, usage?: unknown) => {
+      if (!cwd || !existsSync(join(cwd, ".psyclaw"))) return;
+      try {
+        appendFileSync(join(cwd, ".psyclaw", "judge.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), purpose, by, value: value ?? null, ms: Date.now() - started, ...(usage ? { usage } : {}) })}\n`);
+      } catch { /* the log is best effort */ }
+    };
+    const quick = decider.enabled ? await decider.decide(purpose, state, a, b) : undefined;
+    if (quick !== undefined) { note("startlux", quick); return quick; }
+    const registryApi = (ctx as { modelRegistry?: { complete?: (m: unknown, c: unknown, o?: unknown) => Promise<{ content?: Array<{ type: string; text?: string }>; usage?: unknown }> } }).modelRegistry;
+    const model = (ctx as { model?: unknown }).model;
+    if (!model || typeof registryApi?.complete !== "function") { note("none", undefined); return undefined; }
+    try {
+      const prompt = judgePrompt(a, state);
+      const reply = await Promise.race([
+        registryApi.complete(model, { systemPrompt: prompt.system, messages: [{ role: "user", content: prompt.user, timestamp: Date.now() }] }, { maxTokens: 300 }),
+        new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 30_000)),
+      ]);
+      const text = (reply?.content ?? []).filter((part) => part.type === "text").map((part) => part.text ?? "").join("");
+      const value = parseJudge(text, a);
+      note("model", value, reply?.usage);
+      return value;
+    } catch {
+      note("none", undefined);
+      return undefined;
+    }
+  };
   // --- analysis (estimand) mode ------------------------------------------------------------
   const userTexts = (ctx: { sessionManager?: unknown }): string => {
     try {
@@ -1942,13 +1980,12 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
 
     // Plan confirmations (0.34): each card settles its own choice; once every choice is settled, a plain yes
     // (「可以」「批准」) or the old approval sentence approves the whole plan. No typed ritual is required.
-    let approves = isPlanRitualConfirm(trimmed) || isNaturalPlanConfirm(trimmed);
-    if (mode === "research" && decider.enabled && trimmed.length <= 400 && !isPlanRitualConfirm(trimmed)) {
+    // The typed ritual is a command (exact text); any other reply is judged for its meaning, never by a pattern.
+    let approves = isPlanRitualConfirm(trimmed);
+    if (!approves && mode === "research" && trimmed.length <= 400) {
       const pending = await readActiveAnalysisPlan(ctx.cwd).catch(() => null);
       if (pending && ["awaiting-confirm", "ready", "reviewing", "clarifying", "drafting"].includes(pending.status)) {
-        const answers = await decider.ask("plan-approval", { reply: trimmed }, { meaning: APPROVAL_QUESTION });
-        const meaning = DecisionModel.confident(answers?.meaning);
-        if (meaning) approves = meaning === "approve";
+        approves = (await judge(ctx, "plan-approval", { reply: trimmed }, APPROVAL_QUESTION, APPROVAL_QUESTION_B)) === "approve";
       }
     }
     // A reply while the restated intent waits for the researcher: confirm it or restate again.
@@ -2065,29 +2102,25 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
 
     if (mode !== "research") return;
     // Analysis first: a data-analysis request that also asks for figures or a write-up is still an
-    // analysis (resolveStatsIntent already steps aside for writing-dominant requests such as 写论文).
-    // The decision model routes when it is on and confident; otherwise the regex rules do.
+    // analysis.
+    // The meaning is judged (decision model in two wordings, else a large-model side call), never by a pattern.
     let routed: { route: string; skill?: AcademicSoftRouteSkill } | undefined;
-    if (decider.enabled && !/^\//.test(trimmed)) {
-      const answers = await decider.ask("route", { message: trimmed.slice(0, 6_000) }, { route: ROUTE_QUESTION, writing_skill: WRITING_SKILL_QUESTION });
-      const route = DecisionModel.confident(answers?.route);
-      if (route) {
-        const skill = DecisionModel.confident(answers?.writing_skill, 0.6) as AcademicSoftRouteSkill | undefined;
-        routed = { route, ...(skill ? { skill } : {}) };
+    if (!/^\//.test(trimmed)) {
+      const message = { message: trimmed.slice(0, 6_000) };
+      const route = await judge(ctx, "route", message, ROUTE_QUESTION, ROUTE_QUESTION_B);
+      if (typeof route === "string") {
+        const skill = route === "writing" ? await judge(ctx, "writing-skill", message, WRITING_SKILL_QUESTION, WRITING_SKILL_QUESTION_B) : undefined;
+        routed = { route, ...(typeof skill === "string" ? { skill: skill as AcademicSoftRouteSkill } : {}) };
       }
     }
-    const wantsStats = routed ? routed.route === "analysis" : Boolean(resolveStatsIntent(trimmed));
-    const wantsAcademic = routed ? routed.route === "writing" : !wantsStats && Boolean(resolveAcademicSoftRoute(trimmed));
+    const wantsStats = routed?.route === "analysis";
+    const wantsAcademic = routed?.route === "writing";
     if (mode === "research" && (wantsStats || wantsAcademic)) setStage(ctx.sessionManager, wantsStats ? "analysis" : "writing");
     // No research question yet: start with academic-grill (brainstorm questions from the data, or grill
     // a rough idea) before any plan or writing.
     if (mode === "research" && trimmed.length <= 2_000) {
-      let noQuestion = lacksResearchQuestion(trimmed);
-      if (decider.enabled && (wantsStats || wantsAcademic || noQuestion)) {
-        const answers = await decider.ask("has-question", { message: trimmed }, { has_question: HAS_QUESTION_QUESTION });
-        const has = DecisionModel.yesNo(answers?.has_question);
-        if (has !== undefined) noQuestion = !has;
-      }
+      const noQuestion = (wantsStats || wantsAcademic)
+        && (await judge(ctx, "has-question", { message: trimmed }, HAS_QUESTION_QUESTION, HAS_QUESTION_QUESTION_B)) === false;
       if (noQuestion) {
         return {
           action: "transform",
@@ -2131,7 +2164,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     if (wantsAcademic) {
       const match = routed?.skill
         ? { skill: routed.skill, reason: "decision model", priority: 0 }
-        : resolveAcademicSoftRoute(event.text) ?? (routed ? { skill: "academic-paper" as AcademicSoftRouteSkill, reason: "decision model (writing)", priority: 0 } : null);
+        : routed ? { skill: "academic-paper" as AcademicSoftRouteSkill, reason: "decision model (writing)", priority: 0 } : null;
       if (!match) return;
       const ranked = rankAcademicSoftRoutes(event.text, 3);
       return {
@@ -2142,9 +2175,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     {
       const userSkills = await userSkillsOutsideScriptOnly(ctx.cwd).catch(() => []);
       const userSkillNames = userSkills.map((skill) => skill.name);
-      const match = routed
-        ? (routed.route === "analysis" ? { kind: "stats-analysis" as const, reason: "decision model", topics: methodTopicsIn(event.text) } : null)
-        : resolveStatsIntent(event.text, { userSkillNames });
+      const match = routed?.route === "analysis" ? { kind: "stats-analysis" as const, reason: "decision model", topics: methodTopicsIn(event.text) } : null;
       const namesUserSkill = mentionsLoadedSkill(event.text, userSkillNames);
       // The task often lives in a document the message names ("Read BRIEF.md"), not in the message itself.
       const documents = namesUserSkill
@@ -3895,13 +3926,12 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         // The decision model may promote a convention to the researcher (never the reverse).
         const submitted = (params.decisions ?? []) as PlanPoint[];
         const promote = new Set<number>();
-        if (decider.enabled) {
-          for (const [i, p] of submitted.entries()) {
-            if (p.by !== "analyst" || !p.reason?.trim()) continue;
-            const answers = await decider.ask("ask-researcher", { question: p.question, choice: p.options?.[(p.recommended ?? 1) - 1] ?? "", reason: p.reason }, { intent: ASK_RESEARCHER_QUESTION });
-            if (DecisionModel.yesNo(answers?.intent) === true) promote.add(i);
-          }
-        }
+        // All analyst decisions are judged at once (side calls run in parallel, so a plan waits for one, not ten).
+        await Promise.all(submitted.map(async (p, i) => {
+          if (p.by !== "analyst" || !p.reason?.trim()) return;
+          const state = { question: p.question, choice: p.options?.[(p.recommended ?? 1) - 1] ?? "", reason: p.reason };
+          if ((await judge(ctx, "ask-researcher", state, ASK_RESEARCHER_QUESTION, ASK_RESEARCHER_QUESTION_B)) === true) promote.add(i);
+        }));
         const numbered = numberPoints(plan.id, submitted, promote);
         // Quotes are checked against their source. by brief: the materials or a message (briefs are often pasted);
         // by researcher: their messages or their answers on cards (which live in the decision record).
@@ -4048,9 +4078,8 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         // Only ever escalates: a decision the analyst settled that the model judges intent-dependent
         // gets a note to ask the researcher. It never cancels a question.
         let escalate = "";
-        if (params.by === "analyst" && decider.enabled) {
-          const answers = await decider.ask("ask-researcher", { question: event.question, choice: event.choice, reason: params.reason ?? "" }, { intent: ASK_RESEARCHER_QUESTION });
-          if (DecisionModel.yesNo(answers?.intent) === true) {
+        if (params.by === "analyst") {
+          if ((await judge(ctx, "ask-researcher", { question: event.question, choice: event.choice, reason: params.reason ?? "" }, ASK_RESEARCHER_QUESTION, ASK_RESEARCHER_QUESTION_B)) === true) {
             escalate = `\n[psyclaw] 这一项看起来取决于研究者的意图，不是惯例：请用 psyclaw_ask 问研究者（id ${event.id}），给出你的推荐。`;
           }
         }

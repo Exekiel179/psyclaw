@@ -1,3 +1,4 @@
+import { fakeJudge } from "../helpers.js";
 import { describe, expect, it } from "vitest";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -37,7 +38,7 @@ describe("decision tools", () => {
     await bootstrapProject({ root, goal: "decision tools", paradigm: "survey-observational" });
     const plan = await writeAnalysisPlan(root, { ...createAnalysisPlan({ goal: "decision tools" }), status: "awaiting-confirm" });
     const notes: string[] = [];
-    const ctx = {
+    const ctx = { ...fakeJudge(),
       cwd: root,
       hasUI: false,
       ui: { notify(message: string) { notes.push(message); } },
@@ -85,13 +86,13 @@ describe("decision tools", () => {
   it("builds the workspace when the researcher picks 在这里建立 and continues into the analysis flow", async () => {
     const { handlers } = load();
     const root = await mkdtemp(join(tmpdir(), "psyclaw-build-here-"));
-    const ctx = {
+    const ctx = { ...fakeJudge(),
       cwd: root,
       hasUI: true,
       ui: { notify() {}, select: async () => "在这里建立（推荐）" },
       sessionManager: { getBranch: () => [{ type: "custom", customType: "psyclaw-session-mode", data: { mode: "research" } }] },
     };
-    const result = await handlers.get("input")!({ text: "帮我分析一下 data/survey.csv", source: "interactive" }, ctx);
+    const result = await handlers.get("input")!({ text: "帮我分析一下 data/survey.csv，看两组是否有差异", source: "interactive" }, ctx);
     expect(existsSync(join(root, "psyclaw.md"))).toBe(true);
     expect(result.action).toBe("transform");
     expect(result.text).not.toMatch(/^\/init/);
@@ -102,7 +103,7 @@ describe("decision tools", () => {
     const { tools, handlers } = load();
     const root = await mkdtemp(join(tmpdir(), "psyclaw-plan-gate-"));
     await bootstrapProject({ root, goal: "plan gate", paradigm: "survey-observational" });
-    const ctx = {
+    const ctx = { ...fakeJudge(),
       cwd: root,
       hasUI: true,
       ui: { notify() {}, select: async () => undefined },

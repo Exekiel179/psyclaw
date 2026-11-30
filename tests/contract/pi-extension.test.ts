@@ -1,3 +1,4 @@
+import { fakeJudge, defaultJudgeAnswer } from "../helpers.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { mkdtemp, readFile, writeFile, mkdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -105,8 +106,8 @@ describe("Pi extension contract", () => {
     extension(api);
     const root = await mkdtemp(join(tmpdir(), "psyclaw-headless-mode-"));
     await bootstrapProject({ root, goal: "headless mode", paradigm: "survey-observational" });
-    const ctxWith = (branch: unknown[]) => ({ cwd: root, hasUI: false, ui: { notify() {} }, sessionManager: { getBranch: () => branch } });
-    const event = { text: "帮我分析数据 data/wave.csv", source: "interactive" };
+    const ctxWith = (branch: unknown[]) => ({ ...fakeJudge(), cwd: root, hasUI: false, ui: { notify() {} }, sessionManager: { getBranch: () => branch } });
+    const event = { text: "帮我分析数据 data/wave.csv，看两波之间是否有差异", source: "interactive" };
 
     const analysis = await handlers.get("input")!(event, ctxWith([
       { type: "custom", customType: "psyclaw-session-mode", data: { mode: "analysis" } },
@@ -667,7 +668,8 @@ describe("Pi extension contract", () => {
     extension(api);
     const root = await mkdtemp(join(tmpdir(), "psyclaw-method-inject-"));
     await bootstrapProject({ root, goal: "method injection", paradigm: "survey-observational" });
-    const ctx = {
+    // The researcher states a question here, so the turn goes to analysis, not academic-grill.
+    const ctx = { ...fakeJudge((q, t) => (/research question/.test(q) ? "yes" : defaultJudgeAnswer(q, t))),
       cwd: root,
       hasUI: false,
       ui: { notify() {} },

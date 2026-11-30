@@ -92,6 +92,26 @@ export class DecisionModel {
     }
   }
 
+  /**
+   * Ask one question in two wordings in the same request. The answer counts only when both wordings give
+   * the same answer and their mean confidence is above `min` (for a yes/no question, confidence is the
+   * distance from 0.5, doubled). Otherwise undefined: the caller asks the large model in a side call.
+   * In the 11-30 check on 58 labelled cases, above 0.5 let 41 answers through, all right; 17 went to the side call.
+   */
+  async decide(purpose: string, state: unknown, a: DeciderQuestion, b: DeciderQuestion, min = 0.5): Promise<string | boolean | undefined> {
+    const answers = await this.ask(purpose, state, { a, b });
+    return DecisionModel.agreed(answers?.a, answers?.b, min);
+  }
+
+  static agreed(a: DeciderAnswer | undefined, b: DeciderAnswer | undefined, min = 0.5): string | boolean | undefined {
+    const read = (x: DeciderAnswer | undefined) => !x ? undefined
+      : x.type === "choice" ? { v: x.choice as string | boolean, c: x.confidence }
+        : { v: x.noul > 0.5, c: Math.abs(x.noul - 0.5) * 2 };
+    const ra = read(a), rb = read(b);
+    if (!ra || !rb || ra.v !== rb.v || (ra.c + rb.c) / 2 <= min) return undefined;
+    return ra.v;
+  }
+
   /** The chosen option when the model is at least `min` confident, else undefined. */
   static confident(answer: DeciderAnswer | undefined, min = DECIDER_GATE): string | undefined {
     if (!answer || answer.type !== "choice") return undefined;
@@ -160,4 +180,55 @@ export const ASK_RESEARCHER_QUESTION: DeciderQuestion = {
 export const HAS_QUESTION_QUESTION: DeciderQuestion = {
   type: "noul",
   instructions: "Does this message state a specific research question, hypothesis, outcome or comparison to study (not just a dataset or a wish to write a paper)?",
+};
+
+// --- Second wordings (11-30) ---------------------------------------------------------------
+// Each question is asked in two wordings in the same request; the model's answer counts only when both
+// wordings agree (see DecisionModel.decide). Same options, worded differently.
+
+export const ROUTE_QUESTION_B: DeciderQuestion = {
+  type: "choice",
+  instructions: "A researcher sent this message to their research assistant. Which kind of help are they asking for?",
+  criteria: {
+    analysis: "work on their own data: statistical tests, models, data cleaning or an analysis pipeline, or a task brief that asks for such work",
+    writing: "work on a paper or the literature: finding or reviewing studies, writing or editing a manuscript, reviewing a paper, references, paper figures, language polishing",
+    concept: "an explanation of a statistical or research concept, without asking for their data to be analysed",
+    named_skill: "they name a particular skill or slash command to be used",
+    other: "something else, such as a greeting, configuration, managing files, translating text or casual talk",
+  },
+};
+
+export const WRITING_SKILL_QUESTION_B: DeciderQuestion = {
+  type: "choice",
+  instructions: "What part of academic writing does this request concern?",
+  criteria: {
+    "deep-research": "searching, reviewing or synthesising the research literature, or checking facts",
+    "academic-paper": "drafting or revising sections of a paper: abstract, outline, introduction, literature review, citations",
+    "academic-paper-reviewer": "reviewing a manuscript, writing a referee report, answering reviewers",
+    "academic-pipeline": "going all the way from the research question to a finished paper",
+    "nature-figure": "making figures for publication",
+    "nature-ref-verifier": "checking the details of references such as DOI, authors and year",
+    "nature-polishing": "polishing the language of text that is already written",
+  },
+};
+
+export const APPROVAL_QUESTION_B: DeciderQuestion = {
+  type: "choice",
+  instructions: "The researcher was asked whether the proposed analysis plan can go ahead. How did they answer?",
+  criteria: {
+    approve: "yes: the plan can run as proposed, with no change requested",
+    revise: "not yet: they ask for at least one change to the plan, even if they agree with the rest",
+    other: "neither: they ask something, postpone, or talk about another topic",
+  },
+};
+
+export const ASK_RESEARCHER_QUESTION_B: DeciderQuestion = {
+  type: "noul",
+  instructions:
+    "Could two careful researchers with different aims reasonably make this analysis choice differently, so that the choice should come from the researcher who owns the study (for example who is included or excluded, how a measure is coded or scored, how missing data are handled, how the model is specified, or which alpha or decision rule applies), rather than being fixed by the study materials or by a standard convention?",
+};
+
+export const HAS_QUESTION_QUESTION_B: DeciderQuestion = {
+  type: "noul",
+  instructions: "Does the message name what the researcher wants to find out, such as a research question, a hypothesis, an outcome to explain or a comparison to make? A dataset alone or a wish to write a paper does not count.",
 };

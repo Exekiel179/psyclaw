@@ -24,6 +24,18 @@ describe("decision model client", () => {
     expect(new DecisionModel("").enabled).toBe(true); // empty: the default local server
   });
 
+  it("counts a two-wording answer only when both agree above the gate", () => {
+    const c = (choice: string, confidence: number) => ({ type: "choice" as const, choice, confidence });
+    expect(DecisionModel.agreed(c("approve", 0.9), c("approve", 0.6))).toBe("approve");
+    expect(DecisionModel.agreed(c("approve", 0.9), c("other", 0.9))).toBeUndefined();
+    expect(DecisionModel.agreed(c("approve", 0.5), c("approve", 0.5))).toBeUndefined();
+    const y = (noul: number) => ({ type: "noul" as const, noul });
+    expect(DecisionModel.agreed(y(0.9), y(0.8))).toBe(true);
+    expect(DecisionModel.agreed(y(0.1), y(0.2))).toBe(false);
+    expect(DecisionModel.agreed(y(0.7), y(0.6))).toBeUndefined(); // agree, but mean confidence 0.3
+    expect(DecisionModel.agreed(y(0.9), undefined)).toBeUndefined();
+  });
+
   it("applies the confidence gates", () => {
     expect(DecisionModel.confident({ type: "choice", choice: "analysis", confidence: 0.95 })).toBe("analysis");
     expect(DecisionModel.confident({ type: "choice", choice: "analysis", confidence: 0.7 })).toBe("analysis");
@@ -53,13 +65,14 @@ describe("skill-name mentions (regex fallback)", () => {
 
 describe("extension with the decision model on", () => {
   it("routes by the model and reads a 'yes, but' reply as a revision", async () => {
-    const replies: Record<string, unknown> = {};
+    // Both wordings (a, b) get the same reply: the two wordings agree.
+    let reply: unknown;
     const server = createServer((req, res) => {
       let body = "";
       req.on("data", (d) => { body += d; });
       req.on("end", () => {
         const q = Object.keys(JSON.parse(body).questions);
-        const answers = Object.fromEntries(q.map((k) => [k, replies[k]]));
+        const answers = Object.fromEntries(q.map((k) => [k, reply]));
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ answers }));
       });
@@ -76,16 +89,15 @@ describe("extension with the decision model on", () => {
       const ctx = { cwd: root, hasUI: true, ui: { notify() {}, select: async () => undefined }, sessionManager: { getBranch: () => [{ type: "custom", customType: "psyclaw-session-mode", data: { mode: "research" } }] } };
       const input = handlers.get("input2")!;
 
-      replies.route = { type: "choice", choice: "analysis", confidence: 0.97 };
-      replies.writing_skill = { type: "choice", choice: "academic-paper", confidence: 0.2 };
+      reply = { type: "choice", choice: "analysis", confidence: 0.97 };
       const routed = await input({ text: "Here are the survey files; tell me whether the treatment moved intent.", source: "interactive" }, ctx);
       expect(routed?.text).toContain("/skill:analysis-plan");
 
-      replies.route = { type: "choice", choice: "other", confidence: 0.98 };
+      reply = { type: "choice", choice: "other", confidence: 0.98 };
       expect(await input({ text: "分析一下这个文件夹为什么这么大", source: "interactive" }, ctx)).toBeUndefined();
 
       await writeAnalysisPlan(root, { ...createAnalysisPlan({ goal: "x" }), status: "awaiting-confirm" });
-      replies.meaning = { type: "choice", choice: "revise", confidence: 0.95 };
+      reply = { type: "choice", choice: "revise", confidence: 0.95 };
       await input({ text: "可以，但把协变量去掉", source: "interactive" }, ctx);
       expect((await readActiveAnalysisPlan(root))?.status).toBe("awaiting-confirm");
     } finally {

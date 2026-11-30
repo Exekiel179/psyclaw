@@ -24,3 +24,30 @@ export const postJson = (base: string, path: string, body: unknown) =>
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
+
+/**
+ * A stand-in for the large-model side call that judges what a message means (src/router/llm-judge.ts).
+ * Spread into a test's ctx. The default answers stand in for a model reading the test's short messages;
+ * a test can pass its own answer function.
+ */
+export function fakeJudge(answer: (question: string, text: string) => string = defaultJudgeAnswer) {
+  return {
+    model: { id: "fake-judge" },
+    modelRegistry: {
+      async complete(_model: unknown, context: { messages: Array<{ content: string }> }) {
+        const user = String(context.messages[0]?.content ?? "");
+        const question = /Question: (.*)/.exec(user)?.[1] ?? "";
+        const text = user.slice(user.indexOf("Text:") + 5);
+        return { content: [{ type: "text", text: JSON.stringify({ answer: answer(question, text) }) }] };
+      },
+    },
+  };
+}
+
+export function defaultJudgeAnswer(question: string, text: string): string {
+  if (/approval/.test(question)) return /可以|确认|同意|批准|\bok\b|\byes\b/i.test(text) && !/但|不过|but/i.test(text) ? "approve" : "other";
+  if (/ask the assistant to do/.test(question)) return /分析|差异|比较|调节|analy/i.test(text) ? "analysis" : "other";
+  if (/kind of writing/.test(question)) return "academic-paper";
+  if (/research question/.test(question)) return /差异|比较|是否|whether|differ/i.test(text) ? "yes" : "no";
+  return "no";
+}
