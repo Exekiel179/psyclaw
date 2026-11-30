@@ -152,6 +152,7 @@ import { openResearchWorkbench } from "../../panel/workbench.js";
 import { quietToolRenderer, whatsNewBanner, WorkTimer } from "../../tui/quiet-work.js";
 import { activePalette, savePalette } from "../../branding.js";
 import { discoverMcpSkills, knownMcpSkills, mcpSkillNamed } from "../../skills/mcp-skills.js";
+import { registerFileRewind } from "../../project/file-rewind.js";
 import { PSYCLAW_PALETTES } from "../../psyclaw-theme.js";
 import { layoutTarget, misplacedSince, projectRelative, strayDataFiles } from "../../project/layout.js";
 import {
@@ -759,7 +760,17 @@ function skillRowLabel(row: SkillManagerRow): string {
   return `${state}  ${row.name}  [${row.id}]`;
 }
 
-function skillManagerItems(rows: SkillManagerRow[]): SkillManagerItem[] {
+function skillManagerItems(rows: SkillManagerRow[], served: ReturnType<typeof knownMcpSkills> = []): SkillManagerItem[] {
+  // 12-01: skills an MCP server provides get their own group, one per server.
+  const servedItems: SkillManagerItem[] = [...served].sort((a, b) => a.server.localeCompare(b.server) || a.name.localeCompare(b.name)).map((skill) => ({
+    id: `mcp:${skill.server}:${skill.name}`,
+    name: skill.name,
+    description: skill.description,
+    status: "served" as const,
+    sourceRef: `${skill.server} MCP 服务器`,
+    group: `${skill.server} MCP 自带`,
+  }));
+  const grouped = servedItems.length > 0;
   return [
     ...coreSkillNames().map((name) => ({
       id: `core:${name}`,
@@ -767,8 +778,11 @@ function skillManagerItems(rows: SkillManagerRow[]): SkillManagerItem[] {
       description: "PsyClaw 核心研究流程 Skill。",
       status: "core" as const,
       sourceRef: "PsyClaw core",
+      ...(grouped ? { group: "PsyClaw 内置" } : {}),
     })),
+    ...servedItems,
     ...rows.map((row) => ({
+      ...(grouped ? { group: "其他 Skill" } : {}),
       id: row.id,
       name: row.name,
       description: row.description,
@@ -788,7 +802,7 @@ function skillManagerItems(rows: SkillManagerRow[]): SkillManagerItem[] {
 
 async function openSkillManager(ctx: ExtensionCommandContext, rows: SkillManagerRow[]): Promise<SkillManagerAction> {
   return ctx.ui.custom((tui, theme, keybindings, done) => (
-    new SkillManagerComponent(skillManagerItems(rows), tui, theme, keybindings, done)
+    new SkillManagerComponent(skillManagerItems(rows, knownMcpSkills()), tui, theme, keybindings, done)
   ));
 }
 
@@ -1240,6 +1254,7 @@ async function showSkillManager(pi: ExtensionAPI, ctx: ExtensionCommandContext):
     const rows = await skillManagerRows(ctx.cwd, state);
     const lines = [
       ...coreSkillNames().map((name) => `● 内置  ${name}`),
+      ...knownMcpSkills().map((skill) => `◇ ${skill.server} MCP 自带  ${skill.name}`),
       ...rows.map((row) => `${skillRowLabel(row)}${row.reason ? ` — ${row.reason}` : ""}`),
     ];
     ctx.ui.notify(lines.join("\n"), "info");
@@ -1825,6 +1840,8 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       },
     };
   });
+  // File rewind (12-01): /fork and /tree can put the project files back too (.psyclaw/checkpoints.git).
+  if (!legacyTestApi && typeof pi.on === "function") registerFileRewind(pi.on.bind(pi) as Parameters<typeof registerFileRewind>[0]);
   const WHATS_NEW_WIDGET = "psyclaw-whats-new";
   let whatsNewShown = false;
   // Folds away when the first turn starts (after the researcher's first message).

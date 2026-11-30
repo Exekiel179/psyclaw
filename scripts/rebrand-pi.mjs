@@ -587,7 +587,8 @@ async function applyLogoPatches(pkgDir) {
 // /login and /logout commands in autocomplete or command help.
 // 11-30: also out of the "/" list — /bug reports to Pi's developers and /changelog shows Pi's notes (not
 // PsyClaw's), /share uploads the session to a third party, and the rest are developer tools.
-const HIDDEN_PI_COMMANDS = ["login", "logout", "model", "bug", "changelog", "share", "import", "clone", "tree", "scoped-models"];
+// 12-01: /tree is back — with file rewind, going back in the conversation can bring the files back too.
+const HIDDEN_PI_COMMANDS = ["login", "logout", "model", "bug", "changelog", "share", "import", "clone", "scoped-models"];
 
 async function applySlashCommandPatches(slashCommandsPath) {
   let content = await readFile(slashCommandsPath, "utf8");

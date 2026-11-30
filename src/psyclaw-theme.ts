@@ -156,3 +156,25 @@ export const PSYCLAW_THEME = PSYCLAW_THEMES[0]!;
 export function paletteForTheme(name: string | undefined): PsyClawPalette {
   return PSYCLAW_PALETTES.find((p) => p.theme === name) ?? PSYCLAW_PALETTES[0]!;
 }
+
+/**
+ * Light-page colours of each palette for the Panel (12-01): the Panel follows the /prefs choice. The
+ * terminal colours are for a dark background, so the Panel gets darker shades of the same hue.
+ */
+const PANEL_BRAND: Record<PsyClawPalette["id"], { primary: string; hover: string; active: string; light: string; border: string; accent: string }> = {
+  indigo: { primary: "#4f56d6", hover: "#4349c4", active: "#383db0", light: "#eef0ff", border: "#d9dcff", accent: "#7c5fd6" },
+  amber: { primary: "#a86f1c", hover: "#935f15", active: "#7c4f10", light: "#fdf5e8", border: "#f1dcb6", accent: "#c27c2c" },
+  ice: { primary: "#2f6fd6", hover: "#2860bd", active: "#2152a3", light: "#ecf3ff", border: "#cfe0fb", accent: "#4f8ad8" },
+};
+
+/** A `<style>` block that sets the Panel's brand variables to this palette. */
+export function panelPaletteStyle(palette: PsyClawPalette): string {
+  const c = PANEL_BRAND[palette.id] ?? PANEL_BRAND.indigo;
+  return `<style id="psyclaw-palette">:root{--brand-primary:${c.primary};--brand-primary-hover:${c.hover};--brand-primary-active:${c.active};--brand-primary-light:${c.light};--brand-primary-border:${c.border};--brand-accent:${c.accent};}</style>`;
+}
+
+/** Put the palette style at the end of <head>, so it overrides the page's defaults. */
+export function injectPanelPalette(html: string, palette: PsyClawPalette): string {
+  const style = panelPaletteStyle(palette);
+  return html.includes("</head>") ? html.replace("</head>", `${style}\n</head>`) : `${style}\n${html}`;
+}

@@ -17,6 +17,7 @@ export const WHATS_NEW: Record<string, readonly string[]> = {
     "不再需要 /init：文件夹用到才建，日志和记录收进 .psyclaw/，散落的数据可一键移进 data/raw/",
     "命令只剩 9 个（/model /skill /plugin /prefs 等）；skill 直接输入 /名字 调用",
     "新配色靛紫，/prefs 里可换暖金或冰蓝；MCP 服务器自带的 skill（如 MNE-MCP 0.5.0）直接从服务器读",
+    "回退对话时文件也能回退：/fork 或 /tree 回到之前某一步，会问要不要把文件一起恢复（快照存在 .psyclaw/，不碰你自己的 git）",
   ],
   "0.33.1": [
     "提供新的交互模式 prior。按 Shift+Tab 可切到先回忆；批准后的分析以已定稿方案为准",

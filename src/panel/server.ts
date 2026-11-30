@@ -5,6 +5,8 @@ import { lstat, mkdir, readFile, readdir, realpath, writeFile } from "node:fs/pr
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { activePalette } from "../branding.js";
+import { injectPanelPalette } from "../psyclaw-theme.js";
 import { listRuns, projectRunSnapshot } from "./projection.js";
 import { readSessionUsage } from "./usage.js";
 import { buildClaimLiteratureMap } from "./literature-map.js";
@@ -2200,10 +2202,10 @@ export function createPanelServer(root: string, options: PanelServerOptions = {}
       }
       if (url.pathname === "/" || url.pathname === "/index.html") {
         const preference = await readTelemetryPreference(telemetryPreferenceOptions(options.telemetrySettingsPath));
-        const html = injectBrowserObservabilityConfig(
+        const html = injectPanelPalette(injectBrowserObservabilityConfig(
           await readFile(panelHtmlPath, "utf8"),
           browserConfigForPreference(process.env, preference, "panel"),
-        );
+        ), activePalette());
         response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
         response.end(html);
         return;

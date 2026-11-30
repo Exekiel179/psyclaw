@@ -2,7 +2,8 @@ import type { KeybindingsManager, TUI } from "@earendil-works/pi-tui";
 import { Key, matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 
-export type SkillManagerStatus = "core" | "enabled" | "disabled" | "missing" | "blocked";
+/** "served": provided by a connected MCP server (12-01), available while the server is on. */
+export type SkillManagerStatus = "core" | "served" | "enabled" | "disabled" | "missing" | "blocked";
 
 export interface SkillManagerItem {
   id: string;
@@ -13,6 +14,8 @@ export interface SkillManagerItem {
   reason?: string;
   details?: string[];
   configuredEnabled?: boolean;
+  /** Heading shown above the first item of a group, e.g. "mne MCP 自带". */
+  group?: string;
 }
 
 export interface SkillManagerOptions {
@@ -38,6 +41,7 @@ const MAX_VISIBLE = 10;
 
 function statusLabel(status: SkillManagerStatus): string {
   if (status === "core") return "[◆]";
+  if (status === "served") return "[◇]";
   if (status === "enabled") return "[●]";
   if (status === "disabled") return "[ ]";
   if (status === "missing") return "[↓]";
@@ -46,6 +50,7 @@ function statusLabel(status: SkillManagerStatus): string {
 
 function statusText(status: SkillManagerStatus, options: SkillManagerOptions): string {
   if (status === "core") return "内置，始终启用";
+  if (status === "served") return "由 MCP 服务器提供，服务器连上就能用（在 /mcp 里启停服务器）";
   if (status === "enabled") return options.enabledText ?? "已启用，重启后按此配置加载";
   if (status === "disabled") return options.disabledText ?? "已安装，当前未启用";
   if (status === "missing") return "尚未安装";
@@ -72,7 +77,7 @@ export class SkillManagerComponent {
 
   render(width: number): string[] {
     const contentWidth = Math.max(24, width - 4);
-    const enabled = this.items.filter((item) => item.status === "core" || item.status === "enabled").length;
+    const enabled = this.items.filter((item) => item.status === "core" || item.status === "served" || item.status === "enabled").length;
     const issues = this.items.filter((item) => item.status === "blocked").length;
     const selected = this.items[this.selectedIndex];
     const start = Math.min(
@@ -90,11 +95,15 @@ export class SkillManagerComponent {
     ];
 
     for (const [offset, item] of visible.entries()) {
+      const previous = offset > 0 ? visible[offset - 1] : this.items[start - 1];
+      if (item.group && (offset === 0 || item.group !== previous?.group)) {
+        lines.push(this.theme.fg("dim", truncateToWidth(`  ${item.group}`, contentWidth)));
+      }
       const active = start + offset === this.selectedIndex;
       const prefix = active ? this.theme.fg("accent", ">") : " ";
       const state = item.status === "blocked"
         ? this.theme.fg("warning", statusLabel(item.status))
-        : item.status === "enabled" || item.status === "core"
+        : item.status === "enabled" || item.status === "core" || item.status === "served"
           ? this.theme.fg("success", statusLabel(item.status))
           : this.theme.fg("muted", statusLabel(item.status));
       const label = `${prefix} ${state} ${item.name}`;
@@ -157,8 +166,8 @@ export class SkillManagerComponent {
     // `r` reinstalls an already-present recommended item without changing the
     // Space/Enter enable-disable path.
     if (matchesKey(data, "r") && this.options.toggleEnabled !== false) {
-      if (item.status === "core") {
-        this.notice = this.options.lockedMessage ?? "核心 Skill 始终启用，不能重新安装。";
+      if (item.status === "core" || item.status === "served") {
+        this.notice = item.status === "served" ? "这个 Skill 由 MCP 服务器提供，升级服务器即更新。" : this.options.lockedMessage ?? "核心 Skill 始终启用，不能重新安装。";
         this.tui.requestRender();
         return;
       }
@@ -206,6 +215,11 @@ export class SkillManagerComponent {
           return;
         }
         this.notice = `此处只管理推荐安装；${this.options.itemLabel ?? "项目"}的启停与移除由其原生管理器处理。`;
+        this.tui.requestRender();
+        return;
+      }
+      if (item.status === "served") {
+        this.notice = "这个 Skill 由 MCP 服务器提供，不能在这里单独启停；在 /mcp 里启停对应的服务器。";
         this.tui.requestRender();
         return;
       }
