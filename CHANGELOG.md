@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.34.0-preview.5 - 2026-11-30（预览版，npm install -g psyclaw@preview）
+
+- Research UI: tool work folds to one line (ctrl+o expands); the working row shows what is going on and a turn timer; startup and skill notices removed
+- PsyClaw's own instructions no longer show up as your message
+- Choice cards sit in place of the input box; one way to answer at a time; before a plan runs you tick every point as read; files can be opened from the chat
+- Workspace: folders are made when first used; logs, plan records and session exports live in .psyclaw/; data outside data/ can be moved into data/raw/; /init and psyclaw.md are gone
+- Slash commands cut to nine: /model (services folded in), /skill, /plugin (recommended MCP and biosignal pack), /secret, /brain, /prefs, /panel, /help, /exit; /ars removed
+- Indigo palette and the PsyClaw block wordmark (was teal)
+- Preview build: install with npm install -g psyclaw@preview
+
 ## 0.34.0-preview.4 - 2026-11-30（预览版，npm install -g psyclaw@preview）
 
 - psyclaw update: read npm dist-tags from the package document; the per-tag endpoint kept returning an old preview, so preview installs never moved on
