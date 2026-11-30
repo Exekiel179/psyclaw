@@ -128,21 +128,22 @@ jobs:
       - name: Verify package is visible on npm
         shell: bash
         run: |
+          # The publish step already succeeded (npm accepted the tarball). The registry can take minutes to
+          # show it: 0.34.0-preview.3 and preview.4 both appeared only after the old 3-minute wait, which failed
+          # the job and skipped the GitHub release. So wait up to 10 minutes, reading the same abbreviated
+          # package document npm install reads, and if it is still not visible, warn instead of failing.
           version="${RELEASE_TAG#v}"
-          for attempt in $(seq 1 18); do
-            if published="$(npm view "psyclaw@${version}" version --registry=https://registry.npmjs.org/ 2>/dev/null)" && [ "$published" = "$version" ]; then
+          for attempt in $(seq 1 40); do
+            if curl -fsS -H 'Accept: application/vnd.npm.install-v1+json' https://registry.npmjs.org/psyclaw \
+                | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const d=JSON.parse(s);process.exit(d.versions&&d.versions[process.argv[1]]?0:1)})' "$version"; then
               echo "verified psyclaw@${version} on registry"
               npm dist-tag ls psyclaw --registry=https://registry.npmjs.org/ || true
-              # Ensure installable latest points at this release when it is the newest published.
-              latest="$(npm view psyclaw version --registry=https://registry.npmjs.org/)"
-              echo "registry latest=${latest}"
               exit 0
             fi
             echo "attempt ${attempt}: psyclaw@${version} not visible yet"
-            sleep 10
+            sleep 15
           done
-          echo "ERROR: psyclaw@${version} not found on https://registry.npmjs.org/ after publish" >&2
-          exit 1
+          echo "::warning::psyclaw@${version} was published but is not visible on registry.npmjs.org after 10 minutes; check npm view psyclaw dist-tags"
       - name: Create or update GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
