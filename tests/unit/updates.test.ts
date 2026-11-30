@@ -65,6 +65,18 @@ describe("registry helpers", () => {
       [PI_CODING_AGENT]: "0.84.4",
     });
   });
+
+  it("reads a dist-tag from the package document, not the per-tag endpoint", async () => {
+    const urls: string[] = [];
+    const registry = createHttpRegistry(async (url) => {
+      urls.push(String(url));
+      return { ok: true, json: async () => ({ "dist-tags": { latest: "0.33.1", preview: "0.34.0-preview.3" } }) } as unknown as Response;
+    });
+    await expect(registry.latestNpm("psyclaw")).resolves.toBe("0.33.1");
+    await expect(registry.latestNpm("psyclaw", "preview")).resolves.toBe("0.34.0-preview.3");
+    await expect(registry.latestNpm("psyclaw", "beta")).resolves.toBeUndefined();
+    expect(urls).toEqual(Array(3).fill("https://registry.npmjs.org/psyclaw"));
+  });
 });
 
 describe("skill drift detection", () => {

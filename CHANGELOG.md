@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.34.0-preview.4 - 2026-11-30（预览版，npm install -g psyclaw@preview）
+
+- psyclaw update: read npm dist-tags from the package document; the per-tag endpoint kept returning an old preview, so preview installs never moved on
+- Preview build: install with npm install -g psyclaw@preview; from this version on, psyclaw update follows the preview channel reliably
+
 ## 0.34.0-preview.3 - 2026-11-30（预览版，npm install -g psyclaw@preview）
 
 - Runtime: Pi 0.84.4 → 1.7.0; MCP now uses Pi's built-in support (PsyClaw's own /mcp removed)

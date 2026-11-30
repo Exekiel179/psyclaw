@@ -49,13 +49,19 @@ export function createHttpRegistry(
   return {
     async latestNpm(packageName: string, tag = "latest"): Promise<string | undefined> {
       try {
+        // Read dist-tags from the package document, not GET /<name>/<tag>: on registry.npmjs.org that tag
+        // endpoint kept answering 0.34.0-preview.2 for over half an hour after preview.3 was tagged.
         const response = await fetchFn(
-          `${npmRegistry}/${encodeURIComponent(packageName)}/${encodeURIComponent(tag)}`,
-          { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) },
+          `${npmRegistry}/${encodeURIComponent(packageName)}`,
+          {
+            headers: { accept: "application/vnd.npm.install-v1+json" },
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          },
         );
         if (!response.ok) return undefined;
-        const body = await response.json() as { version?: unknown };
-        return typeof body.version === "string" && body.version.trim() ? body.version.trim() : undefined;
+        const body = await response.json() as { "dist-tags"?: Record<string, unknown> };
+        const version = body["dist-tags"]?.[tag];
+        return typeof version === "string" && version.trim() ? version.trim() : undefined;
       } catch {
         return undefined;
       }
