@@ -17,14 +17,24 @@ describe("decision model client", () => {
     expect(failing.enabled).toBe(true);
     expect(await failing.ask("route", {}, {})).toBeNull();
     expect(failing.log.at(-1)?.error).toBe("down");
+    // after a failure it rests instead of retrying on every message
+    expect(await failing.ask("route", {}, {})).toBeNull();
+    expect(failing.log).toHaveLength(1);
+    expect(new DecisionModel("off").enabled).toBe(false);
+    expect(new DecisionModel("").enabled).toBe(true); // empty: the default local server
   });
 
   it("applies the confidence gates", () => {
     expect(DecisionModel.confident({ type: "choice", choice: "analysis", confidence: 0.95 })).toBe("analysis");
-    expect(DecisionModel.confident({ type: "choice", choice: "analysis", confidence: 0.7 })).toBeUndefined();
+    expect(DecisionModel.confident({ type: "choice", choice: "analysis", confidence: 0.7 })).toBe("analysis");
+    expect(DecisionModel.confident({ type: "choice", choice: "analysis", confidence: 0.4 })).toBeUndefined();
+    expect(DecisionModel.confident({ type: "choice", choice: "analysis", confidence: 0.7 }, 0.9)).toBeUndefined();
     expect(DecisionModel.yesNo({ type: "noul", noul: 0.93 })).toBe(true);
     expect(DecisionModel.yesNo({ type: "noul", noul: 0.05 })).toBe(false);
     expect(DecisionModel.yesNo({ type: "noul", noul: 0.5 })).toBeUndefined();
+    expect(DecisionModel.yesNo({ type: "noul", noul: 0.57 })).toBe(true);
+    expect(DecisionModel.yesNo({ type: "noul", noul: 0.45 })).toBe(false);
+    expect(DecisionModel.yesNo({ type: "noul", noul: 0.57 }, 0.9)).toBeUndefined();
   });
 });
 

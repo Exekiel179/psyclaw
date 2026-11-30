@@ -1458,7 +1458,8 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       },
     } as Parameters<typeof register>[0]);
   }
-  // Optional small decision model (PSYCLAW_DECIDER_URL); every use below falls back to the regex rule.
+  // Small decision model (StartLux, local server on 127.0.0.1:8090 by default; PSYCLAW_DECIDER_URL=off turns it off);
+  // every use below falls back to the regex rule when the server is not running.
   const decider = new DecisionModel();
   // --- analysis (estimand) mode ------------------------------------------------------------
   const userTexts = (ctx: { sessionManager?: unknown }): string => {

@@ -2,9 +2,13 @@
  * Small local decision model for PsyClaw's routing and other natural-language judgments.
  *
  * Talks to a StartLux-Decision server (`startlux-decide serve --backend mlx --port 8090`,
- * POST /v1/systemone). Off unless PSYCLAW_DECIDER_URL points at a loopback address. Every
- * caller keeps its regex rule as the fallback: when the server is off, slow, failing or not
- * confident enough, the old rule decides. The StartLux weights are CC BY-NC 4.0 (non-commercial).
+ * POST /v1/systemone). On by default at http://127.0.0.1:8090; PSYCLAW_DECIDER_URL points it at another
+ * loopback address, or turns it off with "off". Every caller keeps its regex rule as the fallback: when the
+ * server is not running, slow or failing, the old rule decides (after a failure the client rests for a
+ * minute, so a machine without the server pays one refused connection, not one per message).
+ * Gate: the model's own pick (0.5), set from the 11-30 offline check, where StartLux got 56/58 against
+ * the regex rules' 36/58 and the old 0.9 gate let it decide only 20 times.
+ * The StartLux weights are CC BY-NC 4.0 (non-commercial).
  */
 
 export type DeciderQuestion =
@@ -25,10 +29,14 @@ export interface DeciderLogEntry {
   error?: string;
 }
 
-const DEFAULT_TIMEOUT_MS = 600;
+const DEFAULT_TIMEOUT_MS = 2_000; // a cold first call took ~1.5 s in the 11-30 check
+const DEFAULT_URL = "http://127.0.0.1:8090";
+const REST_MS = 60_000;
+export const DECIDER_GATE = 0.5;
 
 function loopbackUrl(raw: string | undefined): string | undefined {
-  if (!raw?.trim()) return undefined;
+  if (raw?.trim().toLowerCase() === "off") return undefined;
+  if (!raw?.trim()) raw = DEFAULT_URL;
   try {
     const url = new URL(raw.trim());
     if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
@@ -53,6 +61,7 @@ const fetchTransport: DeciderTransport = async (url, body, timeoutMs) => {
 export class DecisionModel {
   private readonly endpoint: string | undefined;
   readonly log: DeciderLogEntry[] = [];
+  private restUntil = 0;
 
   constructor(
     url: string | undefined = process.env.PSYCLAW_DECIDER_URL,
@@ -70,28 +79,31 @@ export class DecisionModel {
   async ask(purpose: string, state: unknown, questions: Record<string, DeciderQuestion>): Promise<Record<string, DeciderAnswer> | null> {
     if (!this.endpoint) return null;
     const started = Date.now();
+    if (started < this.restUntil) return null;
     try {
       const raw = (await this.transport(this.endpoint, { state, questions, none_check: false }, this.timeoutMs)) as { answers?: Record<string, DeciderAnswer> };
       const answers = raw?.answers && typeof raw.answers === "object" ? raw.answers : null;
       this.record({ at: new Date().toISOString(), purpose, answers, ms: Date.now() - started });
       return answers;
     } catch (error) {
+      this.restUntil = Date.now() + REST_MS;
       this.record({ at: new Date().toISOString(), purpose, answers: null, ms: Date.now() - started, error: error instanceof Error ? error.message : String(error) });
       return null;
     }
   }
 
   /** The chosen option when the model is at least `min` confident, else undefined. */
-  static confident(answer: DeciderAnswer | undefined, min = 0.9): string | undefined {
+  static confident(answer: DeciderAnswer | undefined, min = DECIDER_GATE): string | undefined {
     if (!answer || answer.type !== "choice") return undefined;
     return answer.confidence >= min ? answer.choice : undefined;
   }
 
-  /** true / false when P(yes) is at least `min` / at most 1 - `min`, else undefined. */
-  static yesNo(answer: DeciderAnswer | undefined, min = 0.9): boolean | undefined {
+  /** true / false when P(yes) is above `min` / below 1 - `min`, else undefined (a tie at 0.5 decides nothing). */
+  static yesNo(answer: DeciderAnswer | undefined, min = DECIDER_GATE): boolean | undefined {
     if (!answer || answer.type !== "noul") return undefined;
-    if (answer.noul >= min) return true;
-    if (answer.noul <= 1 - min) return false;
+    const strict = min <= 0.5; // at the 0.5 gate, 0.5 itself is a tie
+    if (strict ? answer.noul > min : answer.noul >= min) return true;
+    if (strict ? answer.noul < 1 - min : answer.noul <= 1 - min) return false;
     return undefined;
   }
 
