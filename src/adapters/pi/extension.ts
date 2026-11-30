@@ -13,7 +13,7 @@ import { decisionPointsNotice } from "../../analysis/decision-points.js";
 import { backgroundInstallMinutes, condaChannels, condaTargets, cranProfile, cranTargets, describeRoute, fastest, installTimeoutSeconds, isRInstall, PackageNet, parsePipInstall, probeSpeeds, routeCommand, routeCondaCommand, routeRCommand, shellQuote, startBackgroundInstall, type UrlSpeed } from "../../analysis/package-net.js";
 import { registerAnalysisRuntimeTools } from "../../analysis/runtime-tools.js";
 import { PSYCLAW_BASIC_PROMPT, PSYCLAW_IDENTITY_PROMPT, PSYCLAW_VERSION, PSYCLAW_WRITING_RULES } from "../../branding.js";
-import { takeWhatsNew } from "../../updates/whats-new.js";
+import { formatWhatsNew, takeWhatsNewNotes } from "../../updates/whats-new.js";
 import { formatDataAccess, loadDataAccess, redactScriptOnlyOutput, scriptOnlyBlock, setDataAccess } from "../../safety/data-access.js";
 import { Type } from "typebox";
 import { isUserSkillFile, skillCommandName, withResearchSkillNote } from "../../session/skill-reference.js";
@@ -114,7 +114,7 @@ import {
   writeAnalysisPlan,
 } from "../../analysis/plan.js";
 import { bundledCoreSkillsDir, METHOD_TOPICS, mentionsLoadedSkill, methodTopicsIn, type MethodTopic } from "../../analysis/method-rules.js";
-import { appendFileSync, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { validateAnalysisPlan } from "../../analysis/hooks.js";
 import {
@@ -149,7 +149,7 @@ import {
 import { assertHumanVerifyGate, formatVerifyChecklist, isPlanRitualConfirm, PLAN_RITUAL_PHRASE, ensureDefaultVerifyChecklist, loadVerifyChecklist, recordHumanVerification } from "../../verify/checklist.js";
 import { formatSessionHelp, formatSessionHelpBrief } from "../../session/help.js";
 import { openResearchWorkbench } from "../../panel/workbench.js";
-import { quietToolRenderer, WorkTimer } from "../../tui/quiet-work.js";
+import { quietToolRenderer, whatsNewBanner, WorkTimer } from "../../tui/quiet-work.js";
 import { activePalette, savePalette } from "../../branding.js";
 import { discoverMcpSkills, knownMcpSkills, mcpSkillNamed } from "../../skills/mcp-skills.js";
 import { PSYCLAW_PALETTES } from "../../psyclaw-theme.js";
@@ -1795,13 +1795,65 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   // Quiet work display (user, 11-30): one dim line per tool call (ctrl+o expands), and a working row
   // that says what is going on with a turn timer, so the researcher <-> model conversation stands out.
   if (!legacyTestApi && typeof pi.registerToolRenderer === "function") pi.registerToolRenderer(quietToolRenderer);
+  /**
+   * Picking up where the last session left off (12-01): in a folder with an earlier analysis (a handoff
+   * or a report), the first reply of a new session opens with a short summary of what was analysed and
+   * found, from those files, then asks what to do next. Hidden from the transcript; once per session.
+   */
+  let resumeChecked = false;
+  if (!legacyTestApi && typeof pi.on === "function") pi.on("before_agent_start", (event, ctx) => {
+    if (resumeChecked || event.messageType !== "user" || typeof ctx?.cwd !== "string") return;
+    resumeChecked = true;
+    if (!existsSync(join(ctx.cwd, ".psyclaw"))) return;
+    // A resumed conversation already has the history.
+    const branch = (ctx.sessionManager as { getBranch?: () => Array<{ type?: string; message?: { role?: string } }> } | undefined)?.getBranch?.() ?? [];
+    if (branch.some((entry) => entry.message?.role === "assistant")) return;
+    const earlier = ["notes/HANDOFF.md", "outputs/report.md", "results/report.md", "analysis/HANDOFF.md", "analysis/report.md", "notes/practice_comparison.md", "analysis/practice_comparison.md"]
+      .filter((f) => existsSync(join(ctx.cwd, f)));
+    // Reports a run named itself (analysis/results/task2_report.md in the 11-30 demo).
+    for (const dir of ["outputs", "analysis/results"]) {
+      try {
+        for (const name of readdirSync(join(ctx.cwd, dir))) if (/report.*\.md$/i.test(name) && !earlier.includes(`${dir}/${name}`)) earlier.push(`${dir}/${name}`);
+      } catch { /* no such folder */ }
+    }
+    if (!earlier.length) return;
+    return {
+      message: {
+        customType: "psyclaw-resume",
+        display: false,
+        content: `[psyclaw] This folder has an earlier analysis: ${earlier.join(", ")}. Open your reply with a short summary of it for the researcher (what was asked, what was analysed, the main results with their numbers, anything left open), read from those files and nothing else; then answer their message and ask what they want to do next. Do not redo or re-run anything for this summary.`,
+      },
+    };
+  });
+  const WHATS_NEW_WIDGET = "psyclaw-whats-new";
+  let whatsNewShown = false;
+  // Folds away when the first turn starts (after the researcher's first message).
+  if (!legacyTestApi && typeof pi.on === "function") pi.on("agent_start", (_event, ctx) => {
+    if (!whatsNewShown || !ctx?.hasUI) return;
+    whatsNewShown = false;
+    try { ctx.ui.setWidget(WHATS_NEW_WIDGET, undefined); } catch { /* already gone */ }
+  });
   const workTimer = new WorkTimer();
+  /**
+   * A turn-end nudge to the model (12-01): sent as a hidden message that starts the next turn, so it does
+   * not show up as if the researcher had typed it.
+   */
+  const nudgeModel = (text: string) => {
+    if (typeof pi.sendMessage === "function") {
+      pi.sendMessage({ customType: "psyclaw-nudge", content: text, display: false }, { triggerTurn: true, deliverAs: "followUp" });
+    } else {
+      pi.sendUserMessage(text, { deliverAs: "followUp" });
+    }
+  };
   let turnStartedForLayout: number | undefined;
+  /** When the current agent run started (for "did this turn write it" checks). */
+  let runStartedAt: number | undefined;
   let workspaceOffered = false;
   let workspaceUiContext: ExtensionContext | undefined;
   let layoutNudged = false;
   if (!legacyTestApi && typeof pi.on === "function") {
     pi.on("agent_start", (_event, ctx) => {
+      runStartedAt = Date.now() - 1000;
       if (ctx?.hasUI) workTimer.start(ctx.ui);
       turnStartedForLayout = Date.now() - 1000;
     });
@@ -1822,7 +1874,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       const list = misplaced.map((m) => `${m.path} → ${m.target}`).join("\n");
       if (!layoutNudged) {
         layoutNudged = true;
-        pi.sendUserMessage(`[psyclaw] 这一轮新建的文件不在约定位置，移过去（脚本里写这些文件的路径也一起改）：\n${list}`, { deliverAs: "followUp" });
+        nudgeModel(`[psyclaw] 这一轮新建的文件不在约定位置，移过去（脚本里写这些文件的路径也一起改）：\n${list}`);
       } else {
         layoutNudged = false;
         ctx.ui.notify(`有文件不在约定位置：\n${list}`, "warning");
@@ -1895,7 +1947,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         const left = estimandGaps(ctx.cwd, loadSpec(ctx.cwd), estimandRqs(ctx.cwd, ctx), estimandReport(ctx.cwd));
         if (left.length) {
           estimandNudges += 1;
-          pi.sendUserMessage(`[psyclaw] The analysis is not finished yet:\n- ${left.join("\n- ")}`, { deliverAs: "followUp" });
+          nudgeModel(`[psyclaw] The analysis is not finished yet:\n- ${left.join("\n- ")}`);
         }
       }
     } catch { /* the gate never blocks the turn's bookkeeping */ }
@@ -1903,14 +1955,17 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     try {
       if (restoreSessionMode(ctx?.sessionManager) === "research" && ctx?.cwd && practiceNudges < 2) {
         const plan = await readActiveAnalysisPlan(ctx.cwd).catch(() => null);
-        const report = ["results/report.md", "outputs/report.md", "analysis/report.md", "notes/HANDOFF.md", "analysis/HANDOFF.md"].find((f) => existsSync(join(ctx.cwd, f)));
+        // Only a report written or changed in this turn (12-01: a plain 你好 in a folder with an old report got a nudge).
+        const since = runStartedAt ?? Number.POSITIVE_INFINITY;
+        const report = ["results/report.md", "outputs/report.md", "analysis/report.md", "notes/HANDOFF.md", "analysis/HANDOFF.md"]
+          .find((f) => existsSync(join(ctx.cwd, f)) && statSync(join(ctx.cwd, f)).mtimeMs >= since);
         if (plan && (plan.status === "running" || plan.status === "completed") && report) {
           const practice = join(ctx.cwd, PRACTICE_PATH);
           const record = join(ctx.cwd, ".psyclaw", "decisions.jsonl");
           const stale = existsSync(practice) && existsSync(record) && statSync(record).mtimeMs > statSync(practice).mtimeMs + 1000;
           if (!existsSync(practice) || stale) {
             practiceNudges += 1;
-            pi.sendUserMessage(`[psyclaw] ${stale ? "做法对照 is older than the decision record" : `${report} has no 做法对照 yet`}: call psyclaw_plan action=compare with one check per item the researcher asked for, and put the section it returns at the top of ${report}.`, { deliverAs: "followUp" });
+            nudgeModel(`[psyclaw] ${stale ? "做法对照 is older than the decision record" : `${report} has no 做法对照 yet`}: call psyclaw_plan action=compare with one check per item the researcher asked for, and put the section it returns at the top of ${report}.`);
           }
         }
       }
@@ -2032,8 +2087,14 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     }
     if (ctx.hasUI) {
       try {
-        const notice = await takeWhatsNew(PSYCLAW_VERSION, join(getAgentDir(), "psyclaw-whats-new.json"));
-        if (notice) ctx.ui.notify(notice, "info");
+        const notes = await takeWhatsNewNotes(PSYCLAW_VERSION, join(getAgentDir(), "psyclaw-whats-new.json"));
+        if (notes) {
+          // A framed banner above the input box; it folds away after the first message (see the input handler).
+          if (typeof ctx.ui.setWidget === "function") {
+            ctx.ui.setWidget(WHATS_NEW_WIDGET, (_tui, theme) => whatsNewBanner(PSYCLAW_VERSION, notes, theme));
+            whatsNewShown = true;
+          } else ctx.ui.notify(formatWhatsNew(PSYCLAW_VERSION, notes), "info");
+        }
       } catch { /* the notice must not block the session */ }
     }
     if (isContinuouslyWorkEnabled() && ctx.hasUI) {

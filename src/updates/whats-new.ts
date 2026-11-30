@@ -6,8 +6,18 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
-/** User-facing notes per version, newest first. Versions without an entry stay quiet. */
+/**
+ * User-facing notes per version, newest first. Versions without an entry stay quiet. A preview
+ * (0.34.0-preview.6) shows its own entry if it has one, else the entry of the release it previews (0.34.0).
+ */
 export const WHATS_NEW: Record<string, readonly string[]> = {
+  "0.34.0": [
+    "界面更安静：工具过程折叠成一行（ctrl+o 展开），工作行显示正在做什么和已用时间",
+    "先问清你想做什么，一次只要一种回答；开工前方案逐条打勾确认，● 你定的 ○ PsyClaw 提的 ◐ 惯例",
+    "不再需要 /init：文件夹用到才建，日志和记录收进 .psyclaw/，散落的数据可一键移进 data/raw/",
+    "命令只剩 9 个（/model /skill /plugin /prefs 等）；skill 直接输入 /名字 调用",
+    "新配色靛紫，/prefs 里可换暖金或冰蓝；MCP 服务器自带的 skill（如 MNE-MCP 0.5.0）直接从服务器读",
+  ],
   "0.33.1": [
     "提供新的交互模式 prior。按 Shift+Tab 可切到先回忆；批准后的分析以已定稿方案为准",
   ],
@@ -32,6 +42,14 @@ export const WHATS_NEW: Record<string, readonly string[]> = {
   ],
 };
 
+export function notesFor(version: string, notes: Record<string, readonly string[]> = WHATS_NEW): readonly string[] | undefined {
+  const exact = notes[version];
+  if (exact?.length) return exact;
+  const base = /^(\d+\.\d+\.\d+)-[0-9A-Za-z.-]+$/.exec(version)?.[1];
+  const previewed = base ? notes[base] : undefined;
+  return previewed?.length ? previewed : undefined;
+}
+
 export function formatWhatsNew(version: string, notes: readonly string[]): string {
   return [`PsyClaw 已更新到 v${version}：`, ...notes.map((note) => `· ${note}`)].join("\n");
 }
@@ -45,6 +63,16 @@ export async function takeWhatsNew(
   statePath: string,
   notes: Record<string, readonly string[]> = WHATS_NEW,
 ): Promise<string | undefined> {
+  const entry = await takeWhatsNewNotes(version, statePath, notes);
+  return entry ? formatWhatsNew(version, entry) : undefined;
+}
+
+/** The notes to show once for `version` (see takeWhatsNew), as a list for the startup banner. */
+export async function takeWhatsNewNotes(
+  version: string,
+  statePath: string,
+  notes: Record<string, readonly string[]> = WHATS_NEW,
+): Promise<readonly string[] | undefined> {
   let lastSeen: unknown;
   try {
     lastSeen = (JSON.parse(await readFile(statePath, "utf8")) as { lastSeenVersion?: unknown }).lastSeenVersion;
@@ -56,6 +84,5 @@ export async function takeWhatsNew(
   } catch {
     return undefined; // without a record the notice would repeat every session
   }
-  const entry = notes[version];
-  return entry && entry.length > 0 ? formatWhatsNew(version, entry) : undefined;
+  return notesFor(version, notes);
 }

@@ -6,7 +6,7 @@
  */
 import { basename } from "node:path";
 import type { Theme, ToolRenderers } from "@earendil-works/pi-coding-agent";
-import { Container, Text } from "@earendil-works/pi-tui";
+import { Container, Text, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 
 type Renderers = ToolRenderers;
 
@@ -171,4 +171,31 @@ export class WorkTimer {
     const text = this.message();
     if (text) this.ui?.setWorkingMessage?.(text);
   }
+}
+
+/**
+ * The "what's new" banner above the input box after an update (12-01): a framed box in the accent with
+ * the version and a few lines; it folds away after the researcher's first message.
+ */
+export function whatsNewBanner(version: string, notes: readonly string[], theme: Theme): { render(width: number): string[]; invalidate(): void } {
+  return {
+    invalidate() {},
+    render(width: number) {
+      const inner = Math.max(20, Math.min(width, 100) - 4);
+      const edge = (text: string) => theme.fg("accent", text);
+      const title = ` PsyClaw 已更新到 v${version} `;
+      const top = edge(`╭─${title}${"─".repeat(Math.max(0, inner + 1 - visibleWidth(title)))}╮`);
+      const body: string[] = [];
+      for (const note of notes) {
+        const wrapped = wrapTextWithAnsi(note, inner - 2);
+        wrapped.forEach((line, i) => {
+          const text = `${i === 0 ? theme.fg("accent", "·") : " "} ${line}`;
+          body.push(`${edge("│")} ${text}${" ".repeat(Math.max(0, inner - visibleWidth(text)))} ${edge("│")}`);
+        });
+      }
+      const hint = " 发第一条消息后收起 · /help 看全部说明 ";
+      const bottom = `${edge("╰─")}${theme.fg("dim", hint)}${edge(`${"─".repeat(Math.max(0, inner + 1 - visibleWidth(hint)))}╯`)}`;
+      return [top, ...body, bottom].map((line) => truncateToWidth(line, width));
+    },
+  };
 }
