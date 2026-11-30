@@ -42,7 +42,7 @@ Every analytic fork is one decision in the project's decision record. Code write
 Give every point its `impact`: `key` when the choice changes the answer to a research question or the conclusion, with `why` (one line on what changes; at most 4 key points are shown in full), `intent` when it depends on what the researcher wants, `convention` when the field settles it. Open points get 2-3 options. Only a convention can be settled by `analyst`; code puts a research-intent decision (sample, coding, primary outcome, model, covariates, missing data, inference rules) to the researcher with your choice as the recommendation. Analyses you add beyond the request go into `agentAdditions` with the reason; the message lists them as 我打算补的分析. Submit the plan with `psyclaw_plan` action=submit, every decision point in `decisions` (with its `rq` label). Code numbers them D1…Dn and returns one message: post it as your whole reply, unchanged, and stop. Do not ask cards before the researcher's reply.
 - For each research question, offer the analyses a reviewer would expect (the tests the hypotheses-to-models table implies, standard breakdowns and sensitivity analyses) as points or as listed analyses; the message asks the researcher to name what is missing.
 
-## Stage 4. The researcher's reply (required unless `/plan auto`)
+## Stage 4. The researcher's reply (required unless plan approval is off in /prefs)
 
 Record it with one `psyclaw_plan` action=answers call: the reply as `quote`, one answer per point it names (option number, or their own approach as text), `rest` = recommended when it accepts the recommendations for the rest, `approved` when it approves, `additions` for the analyses it says are missing. Code records each decision and approves the plan once nothing is open.
 - Ask a `psyclaw_ask` card only for a point the reply leaves unclear, one card per point, the same id. If they answer in text, record it with `psyclaw_decide` (by `researcher`, their words as the quote, the same id).
@@ -50,7 +50,7 @@ Record it with one `psyclaw_plan` action=answers call: the reply as `quote`, one
 
 ## Stage 5. Auto mode
 
-If the researcher ran `/plan auto`, proceed without ritual, but every report/script summary must state **「未经人审批」**.
+If the researcher turned plan approval off in /prefs, proceed without ritual, but every report/script summary must state **「未经人审批」**.
 
 ## Stage 6. Crosscheck / verify (human-gated)
 
@@ -83,7 +83,7 @@ Once the deliverables the request names are done, do not open cards for further 
 
 ## Persistence
 
-Keep state with `psyclaw_plan` (submit / status); the researcher can type `/plan auto` or `/plan human`. Soft「可以」acknowledges a node; the typed ritual authorizes run when `approvalMode=human`.
+Keep state with `psyclaw_plan` (submit / status); whether the plan needs the researcher's approval is set in /prefs. Soft「可以」acknowledges a node; the typed ritual authorizes run when `approvalMode=human`.
 
 ## Boundaries
 

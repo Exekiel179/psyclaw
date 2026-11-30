@@ -310,7 +310,7 @@ const MODE_PATCHES = [
             }`,
     next: `if (text === "/login" || text.startsWith("/login ")) {
                 this.editor.setText("");
-                this.showWarning("PsyClaw 已统一隐藏底层登录命令。请使用 /provider 配置或切换模型。");
+                this.showWarning("PsyClaw 已统一隐藏底层登录命令。请使用 /model 配置或切换模型。");
                 return;
             }`,
   },
@@ -322,7 +322,7 @@ const MODE_PATCHES = [
             }`,
     next: `if (text === "/logout") {
                 this.editor.setText("");
-                this.showWarning("PsyClaw 已统一隐藏底层退出命令。请使用 /provider 管理模型配置。");
+                this.showWarning("PsyClaw 已统一隐藏底层退出命令。请使用 /model 管理模型配置。");
                 return;
             }`,
   },

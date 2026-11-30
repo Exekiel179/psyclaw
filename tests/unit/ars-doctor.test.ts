@@ -10,7 +10,8 @@ describe("buildArsDoctorReport", () => {
       projectActive: false,
     });
     expect(report).toContain("psyclaw_ars_multi_agent");
-    expect(report).toContain("/agents");
+    expect(report).toContain("Subagent ✓");
+    expect(report).not.toContain("/agents"); // removed command (11-30)
     expect(report).toContain("PsyClaw analysis hooks");
     expect(report).toContain("不预检 Tectonic");
     expect(report).not.toContain("Tectonic:");

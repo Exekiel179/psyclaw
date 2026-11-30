@@ -61,16 +61,16 @@ export async function buildArsDoctorReport(input: ArsDoctorInput): Promise<strin
           ? "psyclaw_ars_multi_agent ✓（Stage 3 五席进程隔离 / Stage 3′ 三门串行）"
           : undefined,
         hasAgentsCommand
-          ? "/agents ✓（项目 Subagent，独立 Pi RPC worker）"
+          ? "Subagent ✓（项目 Subagent，独立 Pi RPC worker，经 psyclaw_ars_multi_agent 调用）"
           : undefined,
       ].filter(Boolean).join("；")
-    : "未发现 PsyClaw 编排入口（异常：应随包提供 psyclaw_ars_multi_agent 与 /agents）";
+    : "未发现 PsyClaw 编排入口（异常：应随包提供 psyclaw_ars_multi_agent）";
 
   const hooks = [
-    "PsyClaw analysis hooks ✓（/create hook、.psyclaw/analysis-hooks.json；已 /init 项目的分析路径强制门禁）",
+    "PsyClaw analysis hooks ✓（.psyclaw/analysis-hooks.json；有工作区的项目分析路径强制门禁）",
     hasToolCallGate
-      ? "tool_call 审批 ✓（项目已 /init；高后果写入/外发需确认）"
-      : "tool_call 审批：尚未 /init（普通对话不拦截）",
+      ? "tool_call 审批 ✓（已有研究工作区；高后果写入/外发需确认）"
+      : "tool_call 审批：尚无研究工作区（普通对话不拦截）",
     "Claude Code PreToolUse：Pi 不加载 Claude hooks.json；写入范围以 PsyClaw 门禁与提示约束为准，不冒充 Claude hook",
   ].join("\n   ");
 

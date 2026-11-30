@@ -4284,7 +4284,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       try {
         if (!(await readActiveProject(ctx.cwd))) {
           return {
-            content: [{ type: "text", text: "当前目录尚未 /init；请先运行 /init，之后才会启用引用归档与论文证据门禁。" }],
+            content: [{ type: "text", text: "当前目录还没有研究工作区：研究者进入研究模式或提出分析、写作请求时会自动建立，之后才会启用引用归档与论文证据门禁。不要让研究者运行 /init。" }],
             details: { status: "general-mode" },
           };
         }

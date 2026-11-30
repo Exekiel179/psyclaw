@@ -330,4 +330,14 @@ describe("decision tools", () => {
     const log = (await readFile(join(root, ".psyclaw", "judge.jsonl"), "utf8")).trim().split("\n").map((l) => JSON.parse(l));
     expect(log.find((x) => x.purpose === "plan-review")?.missing).toEqual(["RQ1: How the 7-point labels are turned into numbers"]);
   });
+  it("lists every registered psyclaw_ tool in the agent's --tools allowlist (11-30: psyclaw_check was missing)", async () => {
+    const { FULL_AGENT_TOOLS } = await import("../../src/chat.js");
+    const { tools } = load();
+    const allowed = FULL_AGENT_TOOLS.split(",");
+    // Pi only exposes tools named in --tools: a registered tool missing there can never be called.
+    // psyclaw_create has never been exposed (since 0.28.0); whether the model may create skills, rules, hooks
+    // and subagents on request is a product decision still open (11-30).
+    const notExposed = ["psyclaw_create"];
+    expect([...tools.keys()].filter((name) => name.startsWith("psyclaw_") && !allowed.includes(name) && !notExposed.includes(name))).toEqual([]);
+  });
 });
