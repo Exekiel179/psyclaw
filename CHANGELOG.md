@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.34.0-preview.6 - 2026-11-30（预览版，npm install -g psyclaw@preview）
+
+- Decision marks everywhere a decision shows: ● you decided, ○ PsyClaw proposed or added, ◐ field convention (plan message, read-check before a run, 做法对照)
+- Startup mark: a pixel ψ as forking paths beside the PSYCLAW wordmark
+- Palettes: indigo (default), amber, ice — switch in /prefs
+- The / list is shorter: seven Pi developer commands hidden; bundled skills no longer listed as /skill:<name>; your own skills show as /<name>, and typing /<skill name> loads it
+- Skills served by MCP servers (skill:// resources, SEP-2640) are read from the server and preferred over local copies; needs an MCP server that serves them (MNE-MCP branch mcp-skills)
+- Preview build: install with npm install -g psyclaw@preview
+
 ## 0.34.0-preview.5 - 2026-11-30（预览版，npm install -g psyclaw@preview）
 
 - Research UI: tool work folds to one line (ctrl+o expands); the working row shows what is going on and a turn timer; startup and skill notices removed
