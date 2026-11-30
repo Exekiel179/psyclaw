@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.34.0-preview.8 - 2026-11-30（预览版，npm install -g psyclaw@preview）
+
+- 回退对话时文件也能回退：/fork、/tree 回到之前某一步时可一起恢复文件
+- /skill 里 MCP 服务器自带的 skill 单独成组
+- Panel 网页跟随 /prefs 配色
+- 包含 preview.7 的全部改动（preview.7 的 CI 因 macOS 机器排队失败，未发布）
+
 ## 0.34.0-preview.7 - 2026-11-30（预览版，npm install -g psyclaw@preview）
 
 - What's-new banner above the input box after an update; folds away after the first message
