@@ -54,7 +54,7 @@ If the researcher ran `/plan auto`, proceed without ritual, but every report/scr
 
 ## Stage 6. Crosscheck / verify (human-gated)
 
-Do **not** start `/check quick` or `/check full` automatically. After scripts (or before a costly pass), ask whether to open that block; only run it after an explicit yes. Skipping must mark **「未经核对」**.
+Do **not** start `psyclaw_check mode=quick` or `psyclaw_check mode=full` automatically. After scripts (or before a costly pass), ask whether to open that block; only run it after an explicit yes. Skipping must mark **「未经核对」**.
 
 ## Stage 7. Execute: decoupled steps, checked as you go
 
@@ -90,4 +90,4 @@ Keep state with `psyclaw_plan` (submit / status); the researcher can type `/plan
 - Never overwrite `data/raw`.
 - No novel stats algorithms in PsyClaw core.
 - Do not merge with ARS planning.
-- Model **proposes** crosschecks after asking; humans mark items — do not expect users to invent `/check full` ids themselves.
+- Model **proposes** crosschecks after asking; humans mark items — do not expect users to invent `psyclaw_check mode=full` ids themselves.

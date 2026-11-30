@@ -395,7 +395,7 @@ export function renderAnalysisPlanMarkdown(plan: AnalysisPlanRecord, decisions?:
     plan.status === "ready" || plan.status === "deferred"
       ? "- Ask the researcher to run now or defer, then execute with local scripts."
       : plan.status === "completed"
-        ? "- Run `/handoff` (after Panel verify) before switching to academic."
+        ? "- The handoff (notes/HANDOFF.md) is written by code once the researcher verifies the analysis; then switch to writing."
         : "- Continue the current stage; do not jump to academic/ARS.",
     "",
   ];

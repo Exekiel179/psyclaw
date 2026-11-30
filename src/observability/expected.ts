@@ -13,7 +13,7 @@ export class ExpectedUserError extends Error {
 }
 
 const MISSING_API_KEY_MESSAGE = /^未找到 [A-Z][A-Z0-9_]{0,127}；请输入 API Key 后再继续/;
-const MISSING_PROVIDER_CREDENTIAL_MESSAGE = /^未找到 .+ 的可用凭据；请重新运行 \/provider/;
+const MISSING_PROVIDER_CREDENTIAL_MESSAGE = /^未找到 .+ 的可用凭据；请(?:重新运行 \/provider|在 \/model 里)/;
 
 export function isExpectedUserErrorMessage(message: string): boolean {
   const text = message.trim();

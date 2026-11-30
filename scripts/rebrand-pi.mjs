@@ -209,6 +209,11 @@ const MODE_PATCHES = [
     next: 'PsyClaw 可自解释研究范式、文献核验规则与证据账本。直接输入研究目标或向其提问即可。',
   },
   {
+    // PsyClaw's /model (models + adding a model service) runs instead of Pi's built-in selector.
+    old: 'if (text === "/model" || text.startsWith("/model ")) {',
+    next: 'if ((text === "/model" || text.startsWith("/model ")) && !this.isExtensionCommand(text)) {',
+  },
+  {
     // Startup header: version and key hints only. The "press ctrl+o for full startup help" line and the
     // onboarding sentence are noise for researchers (user, 11-30).
     old: 'new BuiltInHeader(() => `${withLogo(compactInstructions())}\\n${compactOnboarding()}\\n\\n${onboarding()}`, () => `${withLogo(expandedInstructions())}\\n\\n${onboarding()}`',
@@ -493,10 +498,10 @@ async function applyLogoPatches(pkgDir) {
   return applied;
 }
 
-// PsyClaw owns provider setup through /provider. Keep Pi's authentication
+// PsyClaw owns model and provider setup through its own /model (11-30: /provider merged in). Keep Pi's authentication
 // implementation available underneath, but do not expose its lower-level
 // /login and /logout commands in autocomplete or command help.
-const HIDDEN_PI_COMMANDS = ["login", "logout"];
+const HIDDEN_PI_COMMANDS = ["login", "logout", "model"];
 
 async function applySlashCommandPatches(slashCommandsPath) {
   let content = await readFile(slashCommandsPath, "utf8");

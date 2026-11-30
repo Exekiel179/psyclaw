@@ -328,7 +328,7 @@ async function promptProviderText(
   initial = "",
 ): Promise<string | undefined> {
   if (typeof ctx.ui.custom !== "function") {
-    throw new Error(`${title}：当前环境不支持交互输入。请在交互式终端运行 /provider。`);
+    throw new Error(`${title}：当前环境不支持交互输入。请在交互式终端运行 /model。`);
   }
   const result = await ctx.ui.custom<TextInputResult>((tui, theme, keybindings, done) =>
     new TextInputComponent(title, hint, tui, theme, keybindings, done, initial));
@@ -344,7 +344,7 @@ async function configureCustomProvider(ctx: ExtensionCommandContext): Promise<{
   const preset = PROVIDER_PRESETS.find((item) => item.id === "custom");
   if (!preset) throw new Error("内置 custom Provider 预设缺失");
   if (!ctx.hasUI || typeof ctx.ui.custom !== "function") {
-    throw new Error("请在交互式终端运行 /provider，选择「自定义 OpenAI 兼容接口」，并填写 Base URL 与模型 ID");
+    throw new Error("请在交互式终端运行 /model，选「添加或配置模型服务」再选「自定义 OpenAI 兼容接口」，并填写 Base URL 与模型 ID");
   }
   const baseUrlRaw = await promptProviderText(
     ctx,
@@ -1094,7 +1094,7 @@ function modelBiosignalPackInstallTask(
     `研究域：${plan.domainNames.join("、")}（${plan.domainIds.join(", ")}）`,
     `当前项目：${root}`,
     `Skill 安装位置：${skillScopeLabel(skillScope)}。`,
-    "用户已通过 /biosignal 向导明确授权本次打包安装。你可以直接联网、克隆或下载来源、使用所需包管理器安装依赖、执行安装命令，并写入与清单有关的项目或用户级配置；不要再次要求用户批准这些安装步骤。",
+    "用户已通过生理信号能力包向导（/plugin）明确授权本次打包安装。你可以直接联网、克隆或下载来源、使用所需包管理器安装依赖、执行安装命令，并写入与清单有关的项目或用户级配置；不要再次要求用户批准这些安装步骤。",
     "不要写入 data/raw、.git、凭据或符号链接目标。不要把模型口头声称当作完成证据；每个条目安装后检查目标目录或 MCP 配置是否存在。",
     "",
     "MCP 清单：",
@@ -1180,7 +1180,7 @@ async function queueBiosignalPackInstall(
   ].filter(Boolean).join("\n");
   const approved = await ctx.ui.confirm(
     "交给当前模型安装生理信号能力包？",
-    `${summary}\n\n模型将按 /mcp-recommended 与 /skill 的约定完成下载与配置（MCP 写入 mcp.json）；安装后默认启用。`,
+    `${summary}\n\n模型将按推荐 MCP 与 skill 的约定完成下载与配置（MCP 写入 mcp.json）；安装后默认启用。`,
   );
   if (!approved) return;
   await markBiosignalPackDesired(ctx.cwd, plan, scope);
@@ -1198,7 +1198,7 @@ async function showBiosignalPack(pi: ExtensionAPI, ctx: ExtensionCommandContext)
     const lines = [
       "生理信号分析能力包（无交互 UI 时仅列出研究域）：",
       ...catalog.domains.map((domain) => `- ${domain.id}: ${domain.name} — ${domain.description}`),
-      "请在交互式终端运行 /biosignal 完成选型与安装。",
+      "请在交互式终端运行 /plugin，选「生理信号能力包」完成选型与安装。",
     ];
     ctx.ui.notify(lines.join("\n"), "info");
     return;
@@ -1670,7 +1670,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   // Tools each mode leaves out. basic: only Pi's tools, skills, MCP and the choice box. research: the
   // research workflow, no estimand tool. analysis (estimand): data tools and psyclaw_spec, no research
   // workflow tools. Other active tools, such as ones added on the command line, are kept.
-  const MANAGED_TOOLS = ["psyclaw_workbench", "psyclaw_data_profile", "psyclaw_read_results", "psyclaw_recall_output", "psyclaw_plan", "psyclaw_cite", "psyclaw_ars_multi_agent", "psyclaw_ensure_pdf_engine", "psyclaw_spec", "psyclaw_intent", "psyclaw_brain"];
+  const MANAGED_TOOLS = ["psyclaw_workbench", "psyclaw_data_profile", "psyclaw_read_results", "psyclaw_recall_output", "psyclaw_plan", "psyclaw_cite", "psyclaw_ars_multi_agent", "psyclaw_ensure_pdf_engine", "psyclaw_spec", "psyclaw_intent", "psyclaw_brain", "psyclaw_check"];
   const MODE_TOOLS: Record<PsyClawSessionMode, string[]> = {
     basic: [],
     research: MANAGED_TOOLS.filter((name) => name !== "psyclaw_spec"),
@@ -1797,6 +1797,11 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     pi.on("tool_execution_end", (event) => { if (!event.parentToolCallId) workTimer.toolEnded(); });
     pi.on("agent_end", async (_event, ctx) => {
       workTimer.stop(ctx?.hasUI ? ctx.ui : undefined);
+      // Verified in the Panel or on a card since the last turn: hand the analysis over now.
+      if (ctx?.hasUI && typeof ctx.cwd === "string" && existsSync(join(ctx.cwd, ".psyclaw", "project.json"))) {
+        const handed = await handOffAnalysis(ctx.cwd).catch(() => undefined);
+        if (handed) ctx.ui.notify(`人审已通过，分析已交接到 ${handed}，可以接着写论文。`, "info");
+      }
       // Files a script wrote in the wrong place this turn: the model moves them once; after that the researcher is told.
       if (!ctx?.hasUI || typeof ctx.cwd !== "string" || turnStartedForLayout === undefined || !existsSync(join(ctx.cwd, ".psyclaw", "project.json"))) return;
       const misplaced = await misplacedSince(ctx.cwd, turnStartedForLayout).catch(() => []);
@@ -2037,7 +2042,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     }
     if (event.source === "extension") return;
     if (/^\/(?:login|logout)(?:\s|$)/i.test(event.text.trim())) {
-      ctx.ui.notify("PsyClaw 已统一隐藏底层登录命令。请使用 /provider 配置、切换或更新模型凭据。", "info");
+      ctx.ui.notify("PsyClaw 已统一隐藏底层登录命令。请使用 /model 配置、切换或更新模型凭据。", "info");
       return { action: "handled" };
     }
     if (/^\/help(?:\s|$)/i.test(event.text.trim())) {
@@ -2102,7 +2107,8 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       }
       try {
         await recordHumanVerification(ctx.cwd, scope, trimmed);
-        ctx.ui.notify(`已记录用户人审确认（${scope}）；不会自动将分析标为完成或交接。`, "info");
+        const handed = scope === "analysis-complete" ? await handOffAnalysis(ctx.cwd) : undefined;
+        ctx.ui.notify(handed ? `已记录你的人审确认，分析已交接到 ${handed}，可以接着写论文。` : `已记录你的人审确认（${scope}）。`, "info");
       } catch (error) {
         ctx.ui.notify(`人审记录失败：${error instanceof Error ? error.message : String(error)}`, "error");
       }
@@ -2186,7 +2192,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
               pendingChoices.length > 0
                 ? `Open decisions in the decision record: ${pendingChoices.map((d) => `${d.id} (${d.question})`).join(", ")}. Ask the next one with psyclaw_ask (same id) and wait; if the researcher already answered in text, record it with psyclaw_decide.`
                 : "All listed choices are decided. Ask the user to approve the whole plan (a plain yes is enough).",
-              "Do not start /check quick or /check full until the user explicitly agrees to open that block.",
+              "Do not start psyclaw_check mode=quick or psyclaw_check mode=full until the user explicitly agrees to open that block.",
             ].join("\n"), skillLoaded(branchOf(ctx), "analysis-plan")),
           };
         }
@@ -2230,7 +2236,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
             `User approved the plan ("${trimmed}"). Execute plan ${next.id} now.`,
             `Confirmed method: ${next.confirmedMethod ?? method}`,
             next.approvalMode === "auto" ? "approvalMode=auto: label outputs as 未经人审批." : "Human plan approval recorded.",
-            "Do NOT auto-start /check quick or /check full. After scripts finish, ask whether to open those blocks; only proceed if the user agrees.",
+            "Do NOT auto-start psyclaw_check mode=quick or psyclaw_check mode=full. After scripts finish, ask whether to open those blocks; only proceed if the user agrees.",
           ].join("\n"), skillLoaded(branchOf(ctx), "analysis-plan")),
         };
       }
@@ -2715,90 +2721,45 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       }
     },
   });
-  const handleCrosscheck = async (args: string, ctx: ExtensionCommandContext): Promise<void> => {
-    try {
-      await ensureDefaultVerifyChecklist(ctx.cwd);
-      const focus = args.trim();
-      if (!focus) {
-        ctx.ui.notify(
-          [
-            formatVerifyChecklist(await loadVerifyChecklist(ctx.cwd)),
-            "/check quick <焦点>：过程核对（数据、引文是否真实存在、格式/报告要求等）。",
-            "/check full <焦点>：整体验证（分析结果是否成立、引文是否合理、方法是否合理）。",
-            "人审不经斜杠命令：收尾门禁会要求 Panel「核实」或选择框。",
-          ].join("\n"),
-          "info",
-        );
-        return;
-      }
-      pi.sendUserMessage(
-        [
-          "/check quick — 过程性交叉核对（AI）。",
-          `焦点：${focus}`,
-          "范围重点：",
-          "1) 数据与表：字段、N、表内数值与脚本/输出是否过程一致；",
-          "2) 引文真实性：DOI/题录能否解析，是否指向真实文献（存在性，不在此阶段裁决引用是否“该不该引”）；",
-          "3) 格式与报告要求：APA/三线表/必备报告字段、清单项是否齐；",
-          "4) 过程产物：脚本入口、中间文件、可复现痕迹是否齐全。",
-          "执行方式：派出至少两个独立审查视角（例如：数据一致性；引文存在性；格式/报告合同），各自给出发现后再合并为一份报告；标出一致项与冲突项。",
-          "不得自称已过人审。不要在用户未明确同意前自动启动本核对。人审由系统在交接/定稿门禁自动要求，经 Panel「核实」或选择框完成。",
-        ].join("\n"),
-        ctx.isIdle() ? {} : { deliverAs: "followUp" },
-      );
-      ctx.ui.notify(`已启动过程核对 /check quick（焦点：${focus}）。大段核对应先征得用户同意。`, "info");
-    } catch (error) {
-      await notifyError(ctx, error);
-    }
+  // AI checks (was psyclaw_check mode=quick|full, 11-30): the model offers one, and runs it with this tool once the
+  // researcher agrees. Human approval stays the Panel「核实」or a card.
+  const CHECK_BRIEF: Record<"quick" | "full", string[]> = {
+    quick: [
+      "过程性交叉核对（AI 快查）。范围重点：",
+      "1) 数据与表：字段、N、表内数值与脚本/输出是否过程一致；",
+      "2) 引文真实性：DOI/题录能否解析，是否指向真实文献（存在性，不在此阶段裁决引用是否“该不该引”）；",
+      "3) 格式与报告要求：APA/三线表/必备报告字段、清单项是否齐；",
+      "4) 过程产物：脚本入口、中间文件、可复现痕迹是否齐全。",
+      "执行方式：从至少两个独立审查视角（例如：数据一致性；引文存在性；格式/报告合同）各自给出发现，再合并为一份报告；标出一致项与冲突项。",
+    ],
+    full: [
+      "整体性实质验证（AI 全查）。范围重点：",
+      "1) 分析结果是否属实、是否成立：效应方向/量级、不确定性、与脚本输出是否支持正文主张；",
+      "2) 引文是否合理：是否支撑该主张、有无断章取义或装饰性引用（不仅是 DOI 能否解析）；",
+      "3) 方法是否合理：设计、估计目标、检验/模型选择与研究问题是否匹配；",
+      "4) 解释边界：相关≠因果、探索/确证区分、过度声称。",
+      "给出可核对的判断（成立 / 存疑 / 不成立）及依据。",
+    ],
   };
-
-  const handleVerify = async (args: string, ctx: ExtensionCommandContext): Promise<void> => {
-    try {
+  if (typeof pi.registerTool === "function") pi.registerTool({
+    name: "psyclaw_check",
+    label: "AI check",
+    description: "Run an AI check of the work once the researcher has agreed to it (never on your own): mode quick = process check (data and tables match the outputs, citations exist, format and reporting items, reproducible artifacts); mode full = substance check (results hold, citations support the claims, methods fit the question, no over-claiming). Returns the checklist and the brief to follow; then do the check and report. It never counts as the human review.",
+    parameters: Type.Object({
+      mode: Type.Union([Type.Literal("quick"), Type.Literal("full")]),
+      focus: Type.Optional(Type.String({ description: "What to check, e.g. 表 2 与回归输出；参考文献" })),
+    }),
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       await ensureDefaultVerifyChecklist(ctx.cwd);
-      const focus = args.trim();
-      if (!focus) {
-        ctx.ui.notify(
-          [
-            formatVerifyChecklist(await loadVerifyChecklist(ctx.cwd)),
-            "/check full <焦点>：整体验证（分析结果是否属实/成立、引文是否合理、方法是否合理）。",
-            "人审不经斜杠命令：Panel「核实」或选择框。",
-          ].join("\n"),
-          "info",
-        );
-        return;
-      }
-      pi.sendUserMessage(
-        [
-          "/check full — 整体性实质验证（AI）。",
-          `焦点：${focus}`,
-          "范围重点：",
-          "1) 分析结果是否属实、是否成立：效应方向/量级、不确定性、与脚本输出是否支持正文主张；",
-          "2) 引文是否合理：是否支撑该主张、有无断章取义或装饰性引用（不仅是 DOI 能否解析）；",
-          "3) 方法是否合理：设计、估计目标、检验/模型选择与研究问题是否匹配；",
-          "4) 解释边界：相关≠因果、探索/确证区分、过度声称。",
-          "给出可核对的判断（成立 / 存疑 / 不成立）及依据；不得自称已过人审。",
-          "人审由交接/定稿门禁自动要求，经 Panel「核实」或选择框完成。",
-        ].join("\n"),
-        ctx.isIdle() ? {} : { deliverAs: "followUp" },
-      );
-      ctx.ui.notify(`已启动整体验证 /check full（焦点：${focus}）。人审由收尾门禁自动要求。`, "info");
-    } catch (error) {
-      await notifyError(ctx, error);
-    }
-  };
-
-  pi.registerCommand("check", {
-    description: "AI 核对：/check quick <焦点> 查数据、引文、格式；/check full <焦点> 查结果、引文、方法是否成立",
-    handler: async (args, ctx) => {
-      const trimmed = args.trim();
-      const [sub = "", ...rest] = trimmed.split(/\s+/);
-      const focus = rest.join(" ");
-      if (sub === "quick") return handleCrosscheck(focus, ctx);
-      if (sub === "full") return handleVerify(focus, ctx);
-      if (trimmed) {
-        ctx.ui.notify("用法：/check quick <焦点>（过程核对）或 /check full <焦点>（整体验证）；只输入 /check 查看核对清单。", "error");
-        return;
-      }
-      return handleCrosscheck("", ctx);
+      const text = [
+        ...CHECK_BRIEF[params.mode],
+        `焦点：${params.focus?.trim() || "当前分析/稿件的主要结论与产出"}`,
+        "",
+        formatVerifyChecklist(await loadVerifyChecklist(ctx.cwd)),
+        "",
+        "不得自称已过人审：人审由交接/定稿时的 Panel「核实」或选择框完成。",
+      ].join("\n");
+      return { content: [{ type: "text", text }], details: { mode: params.mode } };
     },
   });
 
@@ -2819,89 +2780,24 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       }
     },
   });
-  pi.registerCommand("plan", {
-    description: "分析方案：/plan 查看状态，/plan <目标> 新建，/plan auto 不经人审批，/plan human 恢复人审",
-    handler: async (args, ctx) => {
-      try {
-        const goal = args.trim();
-        if (goal === "auto" || goal === "human") {
-          const active = await readActiveAnalysisPlan(ctx.cwd);
-          if (!active) { ctx.ui.notify("没有活跃分析方案。先在研究模式里说要分析什么，或 /plan <目标>。", "info"); return; }
-          const next = await writeAnalysisPlan(ctx.cwd, advanceAnalysisPlan(active, { type: "set-approval-mode", mode: goal }));
-          ctx.ui.notify(goal === "auto"
-            ? `${formatAnalysisPlanStatus(next)}\n已改为不经人审批：正式分析不再等你批准，所有结果都会标注「未经人审批」。/plan human 恢复。`
-            : `${formatAnalysisPlanStatus(next)}\n已恢复人审：正式分析要等你批准方案。`, "info");
-          return;
-        }
-        if (goal) {
-          const plan = await writeAnalysisPlan(ctx.cwd, createAnalysisPlan({ goal }));
-          ctx.ui.notify(`${formatAnalysisPlanStatus(plan)}\n已按目标创建。用自然语言确认方法（如「可以」）；完成后用 /handoff 交接。`, "info");
-          pi.sendUserMessage(
-            invokeSkill("analysis-plan", [
-              `Active plan ${plan.id} created for goal: ${goal}`,
-              "Clarify methods with the researcher; prefer natural-language confirmation. Do not invent numbers.",
-            ].join("\n"), skillLoaded(branchOf(ctx), "analysis-plan")),
-            { expandPromptTemplates: true, ...(ctx.isIdle() ? {} : { deliverAs: "followUp" as const }) },
-          );
-          return;
-        }
-        const plan = await readActiveAnalysisPlan(ctx.cwd);
-        if (!plan) {
-          ctx.ui.notify("没有活跃分析 Plan。用 /plan <目标> 创建，或在研究模式里直接说要分析什么。", "info");
-          return;
-        }
-        ctx.ui.notify(`${formatAnalysisPlanStatus(plan, (await openDecisions(ctx.cwd, plan.id)).length)}\n${formatDecisionsBrief(await readDecisions(ctx.cwd))}\n确认与执行请用自然语言；交接用 /handoff。`, "info");
-      } catch (error) {
-        await notifyError(ctx, error);
-      }
-    },
-  });
 
-  pi.registerCommand("handoff", {
-    description: "人审通过后写入 notes/HANDOFF.md 交接",
-    handler: async (_args, ctx) => {
-      try {
-        const gate = await assertHumanVerifyGate(ctx.cwd, "analysis-complete");
-        if (!gate.ok) {
-          ctx.ui.notify(gate.message, "error");
-          return;
-        }
-        let plan = await readActiveAnalysisPlan(ctx.cwd);
-        if (!plan) {
-          ctx.ui.notify("没有活跃分析 Plan，无法交接。先 /plan <目标>，或在研究模式里推进分析。", "warning");
-          return;
-        }
-        const path = await syncHandoffFromAnalysisPlan(ctx.cwd, plan);
-        if (plan.status === "running") {
-          plan = advanceAnalysisPlan(
-            plan,
-            plan.scriptEntrypoint
-              ? { type: "complete", scriptEntrypoint: plan.scriptEntrypoint }
-              : { type: "complete" },
-          );
-          plan = await writeAnalysisPlan(ctx.cwd, plan);
-        }
-        ctx.ui.notify(`${formatAnalysisPlanStatus(plan)}\n已写入 ${path}。可以接着写论文。`, "info");
-      } catch (error) {
-        await notifyError(ctx, error);
-      }
-    },
-  });
+  /**
+   * Hand the analysis over to writing once the researcher has verified it (was /handoff, 11-30): write
+   * notes/HANDOFF.md from the plan and mark a running plan complete. Quiet when there is nothing to hand over.
+   */
+  const handOffAnalysis = async (cwd: string): Promise<string | undefined> => {
+    if (!(await assertHumanVerifyGate(cwd, "analysis-complete")).ok) return undefined;
+    let plan = await readActiveAnalysisPlan(cwd).catch(() => null);
+    if (!plan || plan.status === "completed") return undefined;
+    const path = await syncHandoffFromAnalysisPlan(cwd, plan);
+    if (plan.status === "running") {
+      plan = advanceAnalysisPlan(plan, plan.scriptEntrypoint ? { type: "complete", scriptEntrypoint: plan.scriptEntrypoint } : { type: "complete" });
+      await writeAnalysisPlan(cwd, plan);
+    }
+    return path;
+  };
 
 
-  if (!legacyTestApi) pi.registerCommand("create", {
-    description: "预览并创建项目级 skill、hook、rule 或 subagent：/create <种类> <名称与需求>",
-    handler: async (args, ctx) => {
-      const [kind = "", ...rest] = args.trim().split(/\s+/);
-      const requirements = rest.join(" ").trim();
-      const kinds = ["skill", "hook", "rule", "subagent"] as const;
-      if (!(kinds as readonly string[]).includes(kind) || !requirements) {
-        ctx.ui.notify("请使用 /create <skill|hook|rule|subagent> <名称与需求描述>", "info");
-        return;
-      }
-      pi.sendUserMessage(creationCommandPrompt(kind as (typeof kinds)[number], requirements), ctx.isIdle() ? {} : { deliverAs: "followUp" });
-    },
-  });
 
   if (!legacyTestApi) pi.registerCommand("skill", {
     description: "Skill 管理页（勾选要加载的 skill）；/skill pick <研究方向> 由模型挑选；/skill preference [reset] 方法主题的 skill 选择",
@@ -2942,10 +2838,26 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       } catch (error) { await notifyError(ctx, error); }
   };
 
+  // One page for what can be added (11-30): plugins, recommended MCP servers, the biosignal pack
+  // (/mcp-recommended and /biosignal folded in). Skills keep their own /skill page.
   if (!legacyTestApi) pi.registerCommand("plugin", {
-    description: "打开 Plugin 推荐与管理页",
-    handler: async (_args, ctx) => {
-      try { await showPluginManager(ctx); } catch (error) { await notifyError(ctx, error); }
+    description: "推荐与管理：插件、推荐 MCP、生理信号能力包（EEG/MEG/fNIRS）",
+    handler: async (args, ctx) => {
+      try {
+        const sub = args.trim().toLowerCase();
+        let page = sub === "mcp" ? "mcp" : sub === "biosignal" ? "biosignal" : sub ? "plugin" : "";
+        if (!page) {
+          if (!ctx.hasUI || typeof ctx.ui.select !== "function") page = "plugin";
+          else {
+            const choice = await ctx.ui.select("推荐与管理", ["插件", "推荐 MCP（查看、安装、启用）", "生理信号能力包（EEG/MEG/fNIRS 的 MCP 与 Skill）"]);
+            if (!choice) return;
+            page = choice.startsWith("推荐 MCP") ? "mcp" : choice.startsWith("生理信号") ? "biosignal" : "plugin";
+          }
+        }
+        if (page === "mcp") await showMcpManager(pi, ctx);
+        else if (page === "biosignal") await showBiosignalPack(pi, ctx);
+        else await showPluginManager(ctx);
+      } catch (error) { await notifyError(ctx, error); }
     },
   });
 
@@ -2995,22 +2907,8 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     },
   });
 
-  if (!legacyTestApi) pi.registerCommand("mcp-recommended", {
-    description: "推荐 MCP 目录：查看、安装、启用（连接和登录用 /mcp）",
-    handler: async (_args, ctx) => {
-      try { await showMcpManager(pi, ctx); } catch (error) { await notifyError(ctx, error); }
-    },
-  });
-  if (!legacyTestApi) pi.registerCommand("biosignal", {
-    description: "生理信号分析能力包（EEG/MEG/fNIRS 的 MCP 与 Skill）",
-    handler: async (_args, ctx) => {
-      try { await showBiosignalPack(pi, ctx); } catch (error) { await notifyError(ctx, error); }
-    },
-  });
-
-  if (!legacyTestApi) pi.registerCommand("provider", {
-    description: "查看、配置或切换 Provider（含自定义 OpenAI 兼容接口）",
-    handler: async (args, ctx) => {
+  // Adding or configuring a model service (was /provider; since 11-30 the last entry of /model).
+  const providerFlow = async (args: string, ctx: ExtensionCommandContext): Promise<void> => {
       try {
         let requested = args.trim();
         const providers = new Map<string, ReturnType<typeof ctx.modelRegistry.getAll>>();
@@ -3034,7 +2932,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           });
           if (!ctx.hasUI || typeof ctx.ui.custom !== "function") {
             const lines = [...available].map(([id, preset]) => `${id}${id === current ? " *" : ""} — ${preset.name}`);
-            ctx.ui.notify([`当前 Provider: ${current}`, ...lines, "", "切换：/provider <id>（自定义：/provider custom）"].join("\n"), "info");
+            ctx.ui.notify([`当前 Provider: ${current}`, ...lines, "", "切换：/model <id>（自定义：/model custom）"].join("\n"), "info");
             return;
           }
           const selectedProvider = await pickProviderItem(ctx, "选择模型 Provider", [...available].map(([id, preset]) => ({
@@ -3048,7 +2946,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           if (!selectedProvider) return;
           requested = selectedProvider;
         }
-        if (!/^[A-Za-z0-9._:-]+$/.test(requested)) throw new Error("请使用 /provider 打开选择，或 /provider <provider-id>");
+        if (!/^[A-Za-z0-9._:-]+$/.test(requested)) throw new Error("请用 /model 打开选择");
 
         if (requested === "custom") {
           const custom = await configureCustomProvider(ctx);
@@ -3072,7 +2970,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
             model.provider === "custom" && model.id === custom.modelId);
           if (!selected) throw new Error(`自定义模型未出现在目录中：custom/${custom.modelId}；请检查 Base URL 后重试`);
           const changed = await pi.setModel(selected);
-          if (!changed) throw new Error("未找到 custom 的可用凭据；请重新运行 /provider custom 并输入 API Key");
+          if (!changed) throw new Error("未找到 custom 的可用凭据；请在 /model 里重新配置自定义服务并输入 API Key");
           await saveDefaultModel("custom", selected.id);
           ctx.ui.notify(`已切换并设为默认模型：custom/${selected.id}（${custom.baseUrl}）`, "info");
           return;
@@ -3119,12 +3017,11 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         const selected = models.find((model) => model.id === selectedId);
         if (!selected) throw new Error(`No model selected for provider: ${requested}`);
         const changed = await pi.setModel(selected);
-        if (!changed) throw new Error(`未找到 ${requested} 的可用凭据；请重新运行 /provider 并输入 API Key`);
+        if (!changed) throw new Error(`未找到 ${requested} 的可用凭据；请在 /model 里重新配置这个服务并输入 API Key`);
         await saveDefaultModel(requested, selected.id);
         ctx.ui.notify(`已切换并设为默认模型：${requested}/${selected.id}`, "info");
       } catch (error) { await notifyError(ctx, error); }
-    },
-  });
+  };
 
   const petCommand: { description: string; handler: (args: string, ctx: ExtensionCommandContext) => Promise<void> } = {
     description: "启动横幅宠物：单独查看状态，或附带 on/off",
@@ -3166,18 +3063,41 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     },
   };
 
+  // One settings page (11-30): pick a line to switch it. Typed /prefs pet|telemetry on|off still work.
   if (!legacyTestApi) pi.registerCommand("prefs", {
-    description: "偏好设置：/prefs pet [on|off] 启动横幅宠物，/prefs telemetry [on|off] 匿名产品遥测",
+    description: "设置页：启动横幅宠物、匿名遥测、分析方案是否要你批准",
     handler: async (args, ctx: ExtensionCommandContext) => {
       const [sub = "", ...rest] = args.trim().split(/\s+/);
       if (sub === "pet") return petCommand.handler(rest.join(" "), ctx);
       if (sub === "telemetry") return telemetryCommand.handler(rest.join(" "), ctx);
-      if (sub) {
-        ctx.ui.notify("用法：/prefs pet [on|off] 或 /prefs telemetry [on|off]", "error");
+      if (!ctx.hasUI || typeof ctx.ui.select !== "function") {
+        await petCommand.handler("", ctx);
+        await telemetryCommand.handler("", ctx);
         return;
       }
-      await petCommand.handler("", ctx);
-      await telemetryCommand.handler("", ctx);
+      while (true) {
+        const pet = await petPreference();
+        const telemetry = (await readTelemetryPreference()).enabled;
+        const plan = await readActiveAnalysisPlan(ctx.cwd).catch(() => null);
+        const auto = (plan?.approvalMode ?? "human") === "auto";
+        const lines = [
+          `启动横幅宠物：${pet ? "开" : "关"}`,
+          `匿名产品遥测：${telemetry ? "开" : "关"}`,
+          ...(plan && plan.status !== "completed" ? [`当前分析方案：${auto ? "不经批准直接执行（结果标注未经人审批）" : "先经你批准再执行"}`] : []),
+        ];
+        const choice = await ctx.ui.select("设置（选一项切换，Esc 退出）", lines);
+        if (!choice) return;
+        if (choice.startsWith("启动横幅宠物")) {
+          await setPetPreference(!pet);
+          ctx.ui.notify(`启动横幅宠物已${pet ? "关闭" : "开启"}，下次启动生效`, "info");
+        } else if (choice.startsWith("匿名产品遥测")) {
+          await writeTelemetryPreference({ enabled: !telemetry, noticeAcknowledged: true });
+          ctx.ui.notify(telemetry ? "已关闭匿名产品遥测，下次启动不再发送。" : "已开启匿名产品遥测，下次启动生效。", "info");
+        } else if (plan) {
+          await writeAnalysisPlan(ctx.cwd, advanceAnalysisPlan(plan, { type: "set-approval-mode", mode: auto ? "human" : "auto" }));
+          ctx.ui.notify(auto ? "已恢复：正式分析要等你批准方案。" : "已改为不经批准：正式分析不再等你批准，所有结果标注「未经人审批」。", "info");
+        }
+      }
     },
   });
 
@@ -3380,7 +3300,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         const project = await readActiveProject(ctx.cwd);
         const softNote = project
           ? undefined
-          : "尚未 /init（软门禁）：继续执行；收尾前须 AI /check quick 后人审。建议先 /init 建仓。";
+          : "还没有研究工作区（软门禁）：继续执行；收尾前须 AI 核对后人审。";
         const request = params.request.trim();
         const combined = `${request} ${params.identifier ?? ""}`;
         const explicitWorkflow = params.workflow?.trim();
@@ -4371,84 +4291,64 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   });
   }
 
-  if (developerCommands || legacyTestApi) pi.registerCommand("model", {
-    description: "列出或切换当前模型",
+  pi.registerCommand("model", {
+    description: "选择模型；最后一项可添加或配置模型服务（含自定义 OpenAI 兼容接口）",
     handler: async (args, ctx) => {
       try {
-        if (!args.trim()) {
+        const requested = args.trim();
+        if (requested && !requested.includes("/")) return await providerFlow(requested, ctx);
+        if (requested) return await switchModel(requested, ctx);
+        if (!ctx.hasUI || typeof ctx.ui.custom !== "function") {
           ctx.ui.notify(modelSummary(ctx), "info");
           return;
         }
-        const ref = parseModelRef(args);
-        const model = ctx.modelRegistry.find(ref.provider, ref.id);
-        if (!model) throw new Error(`Model not found: ${ref.provider}/${ref.id}`);
-        const changed = await pi.setModel(model);
-        if (!changed) throw new Error("Model authentication is not configured");
-        ctx.ui.notify(`Model selected: ${ref.provider}/${ref.id}`, "info");
+        const ADD = "__add_provider";
+        const add = { id: ADD, label: "添加或配置模型服务…", description: "DeepSeek、OpenAI、自定义 OpenAI 兼容接口等（需要 API Key）", current: false };
+        // Only models that can run now (a key is configured); new services come in through the last entry.
+        let usable = typeof ctx.modelRegistry.getAvailable === "function" ? ctx.modelRegistry.getAvailable() : ctx.modelRegistry.getAll();
+        const services = [...new Set(usable.map((model) => model.provider))];
+        // Many models: pick the service first, then its model.
+        if (usable.length > 15 && services.length > 1) {
+          const service = await pickProviderItem(ctx, "选择模型服务", [
+            ...services.map((id) => ({
+              id,
+              label: ctx.modelRegistry.getProviderDisplayName(id),
+              description: `${usable.filter((model) => model.provider === id).length} 个模型`,
+              current: ctx.model?.provider === id,
+            })),
+            add,
+          ]);
+          if (!service) return;
+          if (service === ADD) return await providerFlow("", ctx);
+          usable = usable.filter((model) => model.provider === service);
+        }
+        const choice = await pickProviderItem(ctx, "选择模型", [
+          ...usable.map((model) => ({
+            id: `${model.provider}/${model.id}`,
+            label: "name" in model && typeof model.name === "string" && model.name ? model.name : model.id,
+            description: `${ctx.modelRegistry.getProviderDisplayName(model.provider)} · ${model.id}`,
+            current: ctx.model?.provider === model.provider && ctx.model.id === model.id,
+          })),
+          add,
+        ]);
+        if (!choice) return;
+        if (choice === ADD) return await providerFlow("", ctx);
+        await switchModel(choice, ctx);
       } catch (error) {
         await notifyError(ctx, error);
       }
     },
   });
+  const switchModel = async (refText: string, ctx: ExtensionCommandContext): Promise<void> => {
+    const ref = parseModelRef(refText);
+    const model = ctx.modelRegistry.find(ref.provider, ref.id);
+    if (!model) throw new Error(`Model not found: ${ref.provider}/${ref.id}`);
+    const changed = await pi.setModel(model);
+    if (!changed) throw new Error("这个模型还没有可用的凭据：在 /model 里选「添加或配置模型服务」填写 API Key");
+    ctx.ui.notify(`已切换到 ${ref.provider}/${ref.id}`, "info");
+  };
 
   // Read-only multi-agent research is a user-facing capability.  Keep the
   // destructive/developer commands gated, but do not hide the bounded agent
   // runner behind PSYCLAW_DEVELOPER_COMMANDS in published builds.
-  if (!legacyTestApi) pi.registerCommand("agents", {
-    description: "浏览 Subagent，或附带任务文本运行",
-    handler: async (args, ctx) => {
-      const objective = args.trim();
-      if (!objective) {
-        try { await showAgentManager(ctx, false); }
-        catch (error) { await notifyError(ctx, error); }
-        return;
-      }
-      if (objective.length > 4_000) {
-        ctx.ui.notify("Agent task is too long; split it into smaller bounded tasks", "error");
-        return;
-      }
-      try {
-        await readProject(ctx.cwd);
-      } catch {
-        ctx.ui.notify("这里还没有研究工作区：切到研究模式（Shift+Tab）时会提示建立，然后再运行 /agents。", "warning");
-        return;
-      }
-      if (activeAgentRuns.has(ctx.cwd)) {
-        ctx.ui.notify("A psyclaw agent run is already active for this project", "warning");
-        return;
-      }
-      activeAgentRuns.add(ctx.cwd);
-      try {
-        const runId = `pi_agent_${Date.now()}`;
-        const plan: Plan = researchTaskPlan(runId, objective);
-        await mkdir(join(ctx.cwd, ".psyclaw", "plans"), { recursive: true });
-        await atomicWriteFile(join(ctx.cwd, ".psyclaw", "plans", `${runId}.json`), `${JSON.stringify(plan, null, 2)}\n`);
-        const eventLog = new RunEventLog(ctx.cwd, runId);
-        const result = await runPlanWithPi(plan, {
-          cwd: ctx.cwd,
-          agentDir: join(ctx.cwd, ".psyclaw", "pi-agent"),
-          ...(ctx.model?.provider === undefined ? {} : { provider: ctx.model.provider }),
-          ...(ctx.model?.id === undefined ? {} : { model: ctx.model.id }),
-          env: providerEnvironment(ctx.model?.provider),
-          root: ctx.cwd,
-          pauseRequested: async () => {
-            try { await import("node:fs/promises").then(({ access }) => access(join(ctx.cwd, ".psyclaw", "runs", `${runId}.pause`))); return true; }
-            catch { return false; }
-          },
-          onEvent: async (event) => { await eventLog.append(event); },
-        });
-        pi.appendEntry("psyclaw:agent-run", {
-          runId,
-          status: result.status,
-          diagnostics: result.diagnostics,
-          recordedAt: new Date().toISOString(),
-        });
-        ctx.ui.notify(`Agent run ${result.status}: ${result.diagnostics.join("; ") || "verified"}`, result.status === "completed" ? "info" : "warning");
-      } catch (error) {
-        await notifyError(ctx, error);
-      } finally {
-        activeAgentRuns.delete(ctx.cwd);
-      }
-    },
-  });
 }

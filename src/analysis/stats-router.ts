@@ -44,7 +44,7 @@ export function formatAnalysisPlanTakeover(userText: string, methodBlock?: strin
     "Intent first: ask the researcher openly (no options) what they want to find out, the outcome that matters most and how they planned to analyse it; restate it with psyclaw_intent action=restate, post the message and wait for their confirmation.",
     "Then the whole plan in one numbered message (psyclaw_plan action=submit with every decision point); the researcher settles it in one reply. Choice cards (psyclaw_ask) only for what that reply leaves unclear.",
     "Running the confirmatory scripts needs the researcher's approval of the whole plan once every choice is settled; a plain yes (「可以」「批准」) is enough (unless /plan auto).",
-    "Do not auto-start /check quick or /check full — ask first.",
+    "Do not auto-start psyclaw_check mode=quick or psyclaw_check mode=full — ask first.",
     "Record the proposal with psyclaw_plan action=submit when it is ready; the researcher approves with a plain yes once no decision is open. The confirmatory run waits for that approval.",
     "When a method-skill block is present, follow that body for the topic. It is already in this turn; do not skip it because a skill file was not opened.",
     ...(methodBlock ? ["", methodBlock] : []),

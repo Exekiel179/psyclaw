@@ -955,7 +955,7 @@ async function recommendedMcps(): Promise<unknown> {
   for (const path of candidates) {
     try {
       const catalog = JSON.parse(await readFile(path, "utf8")) as { items?: Array<Record<string, unknown>> };
-      return { ...catalog, items: (catalog.items ?? []).map((item) => ({ ...item, slashCommand: `/mcp-recommended`, installCommand: `/mcp-recommended` })) };
+      return { ...catalog, items: (catalog.items ?? []).map((item) => ({ ...item, slashCommand: `/plugin mcp`, installCommand: `/mcp-recommended` })) };
     } catch { /* try package layout */ }
   }
   return { schemaVersion: "psyclaw/recommended-mcp/v1", documentVersion: "0.1.0", items: [] };
@@ -1419,7 +1419,7 @@ export function createPanelServer(root: string, options: PanelServerOptions = {}
         }
         const kind = typeof body.kind === "string" ? body.kind as CrosscheckKind : undefined;
         const notes = typeof body.notes === "string" ? body.notes : undefined;
-        // Panel clicks are human approvals (internal human-approve). AI process/substance passes use /check quick and /check full.
+        // Panel clicks are human approvals (internal human-approve). AI process/substance passes use psyclaw_check mode=quick and psyclaw_check mode=full.
         const checklist = await markVerifyItem(root, id, status, notes, kind, { source: "human" });
         response.writeHead(200, { "content-type": "application/json" });
         response.end(JSON.stringify({ schemaVersion: "psyclaw/crosscheck/v1", checklist }));

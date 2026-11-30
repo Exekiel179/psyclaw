@@ -57,9 +57,9 @@ describe("ARS editor helpers", () => {
 describe("verify checklist", () => {
   it("formats AI crosscheck checklist without sha language", () => {
     const text = formatVerifyChecklist(defaultVerifyChecklist("2026-01-01T00:00:00.000Z"));
-    expect(text).toContain("AI /check quick");
+    expect(text).toContain("AI 快查");
     expect(text).toContain("[ ] n/stats");
-    expect(text).toMatch(/\/check quick/);
+    expect(text).not.toMatch(/\/check/);
     expect(text).not.toContain("sha256");
   });
 });

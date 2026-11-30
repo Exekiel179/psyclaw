@@ -18,11 +18,8 @@ describe("Pi extension contract", () => {
       },
     } as any;
     extension(api);
-    // With a legacy Pi API (no registerTool) the extension keeps a minimal
-    // research surface: /check and /model stay reachable for the CLI/simple
-    // hosts, while UI-gated research commands (agents/ars/...) are not
-    // registered at all.
-    expect([...commands.keys()]).toEqual(["exit", "secret", "check", "help", "plan", "handoff", "model"]);
+    // With a legacy Pi API (no registerTool) the extension keeps a minimal surface.
+    expect([...commands.keys()]).toEqual(["exit", "secret", "help", "model"]);
   });
 
   it("registers the full research command surface on a modern Pi API", () => {
@@ -32,11 +29,9 @@ describe("Pi extension contract", () => {
       registerTool() {},
     } as any;
     extension(api);
-    expect(commands).toEqual([
-      "exit", "secret", "check", "help", "plan", "handoff", "create",
-      // /mcp is Pi 1.x's built-in MCP; PsyClaw keeps its catalog and the biosignal pack.
-      "skill", "plugin", "brain", "mcp-recommended", "biosignal", "provider", "prefs", "agents",
-    ]);
+    // 11-30: pages and settings only; analysis, checks, handoff, review and creating rules are asked for in words.
+    // /mcp and /export are Pi 1.x's own; /panel comes from the panel extension.
+    expect(commands).toEqual(["exit", "secret", "help", "skill", "plugin", "brain", "prefs", "model"]);
     expect(commands).not.toContain("run");
     expect(commands).not.toContain("brief");
     // 11-30: /ars and its sub-commands are gone; research mode covers brainstorming and grilling.
@@ -269,8 +264,7 @@ describe("Pi extension contract", () => {
     } as any;
     extension(api);
     expect(commands).toEqual(expect.arrayContaining([
-      expect.objectContaining({ name: "check" }),
-      expect.objectContaining({ name: "provider" }),
+      expect.objectContaining({ name: "model" }),
       expect.objectContaining({ name: "prefs" }),
       expect.objectContaining({ name: "skill" }),
       expect.objectContaining({ name: "plugin" }),
@@ -279,50 +273,24 @@ describe("Pi extension contract", () => {
     expect(commands.every((command) => Boolean(command.description?.trim()))).toBe(true);
   });
 
-  it("exposes /check quick as process AI review and /check full as substance AI review", async () => {
-    const root = await mkdtemp(join(tmpdir(), "psyclaw-extension-verify-"));
-    await bootstrapProject({ root, goal: "verify split", paradigm: "survey-observational" });
-    let crosscheckHandler: ((args: string, ctx: any) => Promise<void>) | undefined;
-    let verifyHandler: ((args: string, ctx: any) => Promise<void>) | undefined;
-    const messages: string[] = [];
-    const api = {
-      registerCommand(name: string, options: { handler: (args: string, ctx: any) => Promise<void> }) {
-        if (name === "check") {
-          crosscheckHandler = (args, ctx) => options.handler(`quick ${args}`, ctx);
-          verifyHandler = (args, ctx) => options.handler(`full ${args}`, ctx);
-        }
-      },
-      registerTool() {},
-      sendUserMessage(text: string) { messages.push(text); },
-    } as any;
-    extension(api);
-
-    const processNotes: string[] = [];
-    await crosscheckHandler?.("tables and DOIs", {
-      cwd: root,
-      isIdle: () => true,
-      ui: { notify: (message: string) => processNotes.push(message) },
-    });
-    expect(messages[0]).toContain("过程性交叉核对");
-    expect(messages[0]).toContain("引文真实性");
-    expect(processNotes[0]).toContain("过程核对 /check quick");
-
-    const substanceNotes: string[] = [];
-    await verifyHandler?.("primary effect claims", {
-      cwd: root,
-      isIdle: () => true,
-      ui: { notify: (message: string) => substanceNotes.push(message) },
-    });
-    expect(messages[1]).toContain("整体性实质验证");
-    expect(messages[1]).toContain("分析结果是否属实");
-    expect(substanceNotes[0]).toContain("整体验证 /check full");
+  it("runs AI checks as a tool the model calls once the researcher agrees (was /check)", async () => {
+    const root = await mkdtemp(join(tmpdir(), "psyclaw-extension-check-"));
+    const tools = new Map<string, any>();
+    extension({ registerCommand() {}, registerTool(tool: any) { tools.set(tool.name, tool); } } as any);
+    const quick = await tools.get("psyclaw_check").execute("c1", { mode: "quick", focus: "tables and DOIs" }, undefined, undefined, { cwd: root });
+    expect(quick.content[0].text).toContain("过程性交叉核对");
+    expect(quick.content[0].text).toContain("引文真实性");
+    expect(quick.content[0].text).toContain("焦点：tables and DOIs");
+    const full = await tools.get("psyclaw_check").execute("c2", { mode: "full" }, undefined, undefined, { cwd: root });
+    expect(full.content[0].text).toContain("整体性实质验证");
+    expect(full.content[0].text).toContain("不得自称已过人审");
   });
 
   it("opens the recommended-MCP catalog as a custom page and preserves status fallback", async () => {
     let mcpHandler: ((args: string, ctx: any) => Promise<void>) | undefined;
     const api = {
       registerCommand(name: string, options: { handler: (args: string, ctx: any) => Promise<void> }) {
-        if (name === "mcp-recommended") mcpHandler = options.handler;
+        if (name === "plugin") mcpHandler = (args, ctx) => options.handler(`mcp ${args}`.trim(), ctx);
       },
       registerTool() {},
     } as any;
@@ -343,36 +311,13 @@ describe("Pi extension contract", () => {
     expect(customCalls).toBe(1);
 
     const notifications: string[] = [];
-    await mcpHandler?.("status", {
+    await mcpHandler?.("", {
       cwd: await mkdtemp(join(tmpdir(), "psyclaw-extension-mcp-status-")),
       hasUI: false,
       ui: { notify: (message: string) => notifications.push(message) },
     });
     expect(notifications[0]).toContain("paper-search-mcp");
     expect(notifications[0]).toContain("[off]");
-  });
-
-  it("fails closed before creating an agent run for an uninitialized project", async () => {
-    const root = await mkdtemp(join(tmpdir(), "psyclaw-extension-agents-"));
-    let agentsHandler: ((args: string, ctx: any) => Promise<void>) | undefined;
-    const api = {
-      registerCommand(name: string, options: { handler: (args: string, ctx: any) => Promise<void> }) {
-        if (name === "agents") agentsHandler = options.handler;
-      },
-      registerTool() {},
-    } as any;
-    extension(api);
-    const notifications: string[] = [];
-    await agentsHandler?.("inspect the local project", {
-      cwd: root,
-      hasUI: true,
-      ui: {
-        confirm: async () => { throw new Error("confirmation should not be requested"); },
-        notify: (message: string) => notifications.push(message),
-      },
-    });
-    expect(notifications[0]).toContain("还没有研究工作区");
-    expect(existsSync(join(root, ".psyclaw"))).toBe(false);
   });
 
   it("does not register /run or /brief", () => {
@@ -384,8 +329,8 @@ describe("Pi extension contract", () => {
     extension(api);
     expect(names).not.toContain("run");
     expect(names).not.toContain("brief");
-    expect(names).not.toContain("init");
-    expect(names).toContain("check");
+    for (const gone of ["init", "check", "plan", "handoff", "create", "agents", "provider", "mcp-recommended", "biosignal", "ars"]) expect(names).not.toContain(gone);
+    expect(names).toContain("model");
   });
 
   describe("interactive LLM telemetry", () => {

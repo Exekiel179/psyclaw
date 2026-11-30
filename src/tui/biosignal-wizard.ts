@@ -108,7 +108,7 @@ export class BiosignalWizardComponent {
     }
     lines.push(
       "",
-      this.theme.fg("dim", truncateToWidth("确认后交给当前模型，按 /mcp-recommended 与 /skill 的安装约定完成配置。", contentWidth)),
+      this.theme.fg("dim", truncateToWidth("确认后交给当前模型，按推荐 MCP 与 skill 的安装约定完成配置。", contentWidth)),
       this.theme.fg("dim", truncateToWidth("Enter 开始安装 · Esc 返回选型", contentWidth)),
     );
     return lines;
