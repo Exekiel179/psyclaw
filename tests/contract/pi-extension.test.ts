@@ -35,10 +35,12 @@ describe("Pi extension contract", () => {
     expect(commands).toEqual([
       "exit", "secret", "check", "help", "plan", "handoff", "create",
       // /mcp is Pi 1.x's built-in MCP; PsyClaw keeps its catalog and the biosignal pack.
-      "skill", "ars", "plugin", "brain", "mcp-recommended", "biosignal", "provider", "prefs", "agents",
+      "skill", "plugin", "brain", "mcp-recommended", "biosignal", "provider", "prefs", "agents",
     ]);
     expect(commands).not.toContain("run");
     expect(commands).not.toContain("brief");
+    // 11-30: /ars and its sub-commands are gone; research mode covers brainstorming and grilling.
+    expect(commands).not.toContain("ars");
   });
 
   it("blocks a direct read of script-only data and redacts grep lines", async () => {
@@ -267,7 +269,6 @@ describe("Pi extension contract", () => {
     } as any;
     extension(api);
     expect(commands).toEqual(expect.arrayContaining([
-      expect.objectContaining({ name: "ars" }),
       expect.objectContaining({ name: "check" }),
       expect.objectContaining({ name: "provider" }),
       expect.objectContaining({ name: "prefs" }),
@@ -276,61 +277,6 @@ describe("Pi extension contract", () => {
     ]));
     expect(commands.some((command) => command.name === "skills")).toBe(false);
     expect(commands.every((command) => Boolean(command.description?.trim()))).toBe(true);
-  });
-
-  it("starts explicit research brainstorming with the requested subject", async () => {
-    let brainstormHandler: ((args: string, ctx: any) => Promise<void>) | undefined;
-    const messages: Array<{ text: string; options?: { deliverAs?: string } }> = [];
-    const api = {
-      registerCommand(name: string, options: { handler: (args: string, ctx: any) => Promise<void> }) {
-        if (name === "ars") brainstormHandler = (args, ctx) => options.handler(`brainstorm ${args}`, ctx);
-      },
-      registerTool() {},
-      sendUserMessage(text: string, options?: { deliverAs?: string }) { messages.push({ text, options }); },
-    } as any;
-    extension(api);
-
-    const notifications: string[] = [];
-    await brainstormHandler?.("生成式 AI 与大学生批判性思维", {
-      isIdle: () => true,
-      ui: { notify: (message: string) => notifications.push(message) },
-    });
-
-    expect(messages).toHaveLength(1);
-    expect(messages[0]?.text).toContain("这是 /ars brainstorm");
-    expect(messages[0]?.text).not.toContain("不是 /ars grill");
-    expect(messages[0]?.text).toContain("不要加载 academic-grill");
-    expect(messages[0]?.text).not.toContain("先调用 psyclaw_skill");
-    expect(messages[0]?.text).toContain("头脑风暴主题：生成式 AI 与大学生批判性思维");
-    expect(messages[0]?.options).toEqual({});
-    expect(notifications[0]).toContain("已启动研究方向头脑风暴");
-    expect(notifications[0]).not.toContain("不经过 /ars grill");
-  });
-
-  it("starts the academic grill with the requested subject", async () => {
-    let grillHandler: ((args: string, ctx: any) => Promise<void>) | undefined;
-    const messages: Array<{ text: string; options?: { deliverAs?: string } }> = [];
-    const api = {
-      registerCommand(name: string, options: { handler: (args: string, ctx: any) => Promise<void> }) {
-        if (name === "ars") grillHandler = (args, ctx) => options.handler(`grill ${args}`, ctx);
-      },
-      registerTool() {},
-      sendUserMessage(text: string, options?: { deliverAs?: string }) { messages.push({ text, options }); },
-    } as any;
-    extension(api);
-
-    const notifications: string[] = [];
-    await grillHandler?.("生成式 AI 使用与大学生批判性思维", {
-      isIdle: () => false,
-      ui: { notify: (message: string) => notifications.push(message) },
-    });
-
-    expect(messages).toHaveLength(1);
-    expect(messages[0]?.text).toContain("psyclaw_skill");
-    expect(messages[0]?.text).toContain("academic-grill");
-    expect(messages[0]?.text).toContain("生成式 AI 使用与大学生批判性思维");
-    expect(messages[0]?.options).toEqual({ deliverAs: "followUp" });
-    expect(notifications[0]).toContain("已启动学术追问");
   });
 
   it("exposes /check quick as process AI review and /check full as substance AI review", async () => {

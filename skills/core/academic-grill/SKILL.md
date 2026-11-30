@@ -1,6 +1,6 @@
 ---
 name: academic-grill
-description: Stress-test an academic research question, proposal, study design, analysis plan, manuscript claim, review protocol, or AI research project through a one-question-at-a-time interview until its consequential decisions, evidence boundaries, and reporting commitments are explicit. Use when the user invokes /ars grill or asks for rigorous academic questioning. For open-ended ideation without pressure-testing, use /ars brainstorm instead.
+description: Stress-test an academic research question, proposal, study design, analysis plan, manuscript claim, review protocol, or AI research project through a one-question-at-a-time interview until its consequential decisions, evidence boundaries, and reporting commitments are explicit. Use when the researcher has no crisp research question yet or asks for rigorous academic questioning of an idea.
 license: MIT
 ---
 

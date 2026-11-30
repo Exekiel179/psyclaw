@@ -74,13 +74,6 @@ export class ArsModeEditor extends CustomEditor {
       this.onCycleMode?.();
       return;
     }
-    if (data === "\t") {
-      const current = this.getText();
-      if (current.trim() === "ars" || current.trim() === "/ars") {
-        this.setText(enterArsModeEditorText());
-        return;
-      }
-    }
     super.handleInput(data);
     this.paintBorder();
   }

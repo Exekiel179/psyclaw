@@ -18,7 +18,7 @@ import { formatDataAccess, loadDataAccess, redactScriptOnlyOutput, scriptOnlyBlo
 import { Type } from "typebox";
 import { isUserSkillFile, skillCommandName, withResearchSkillNote } from "../../session/skill-reference.js";
 import { markScriptOnly, parseSecretMarks, secretNote } from "../../safety/secret-marks.js";
-import { appendApproval, approvalInputDigest, bootstrapProject, ensureProjectBinding, hasCanonicalWorkspace, runInstitutionalFulltext, runLiteratureReview, runExpertReview, runAnalysisDelegation, runWritingReview, runMetaAnalysis, createStageRunner, exportAcademicDocument, recordCitationUse, runParallelPeerReview } from "../../index.js";
+import { appendApproval, approvalInputDigest, bootstrapProject, ensureProjectBinding, hasCanonicalWorkspace, runInstitutionalFulltext, runLiteratureReview, runExpertReview, runAnalysisDelegation, runWritingReview, runMetaAnalysis, createStageRunner, exportAcademicDocument, recordCitationUse } from "../../index.js";
 import { parseInitArgs } from "./init-args.js";
 import { runPlanWithPi } from "../../orchestration/pi-executor.js";
 import { formatEffects, hasElevatedEffects, normalizeEffects, toolsForEffects } from "../../orchestration/effects.js";
@@ -97,8 +97,8 @@ import {
   type TextInputResult,
 } from "../../tui/provider-picker.js";
 import { resolveProviderBaseUrl } from "../../core/provider-endpoint.js";
-import { isArsPiActive, isArsPiTurn, psyclawArsPatch, setArsPiSessionActive } from "../../ars/profile.js";
-import { buildArsDoctorReport, ensurePdfEngineForExport } from "../../ars/doctor.js";
+import { isArsPiActive, isArsPiTurn, psyclawArsPatch } from "../../ars/profile.js";
+import { ensurePdfEngineForExport } from "../../ars/doctor.js";
 import {
   formatAcademicSoftRouteInvocation,
   rankAcademicSoftRoutes,
@@ -129,8 +129,7 @@ import {
 import {
   formatAnalysisPlanTakeover,
 } from "../../analysis/stats-router.js";
-import { arsRoot } from "../../ars/pi-panel-executor.js";
-import { ArsModeEditor, isArsModeEditorText } from "../../ars/mode-editor.js";
+import { ArsModeEditor } from "../../ars/mode-editor.js";
 import {
   MODE_STATUS,
   type PsyClawSessionMode,
@@ -417,36 +416,6 @@ function creationCommandPrompt(kind: CreationKind, request: string): string {
   ].join("\n");
 }
 
-function academicGrillRequest(subject: string, mode: "init" | "review"): string {
-  return [
-    "先调用 psyclaw_skill 工具加载 PsyClaw 内置的 academic-grill Skill，然后严格遵循该 Skill 对我的学术研究进行追问。",
-    subject
-      ? `本次要讨论的研究主题或方案：${subject}`
-      : "从当前对话、当前项目文件和已有研究状态中确定要讨论的研究主题或方案；能从这些材料查到的信息不要反问我。",
-    "先根据研究主题、数据字段和已有材料提出 2-4 个有理论意义、可由现有材料回答的研究问题或假设，简述价值、可行性和边界，并推荐一个；不要把本应由你完成的研究构思全部反问给用户。",
-    "随后从最上游、影响最大的未决问题开始。只有真正影响分析或解释且无法从现有材料判断时才提问；每轮只问一个问题，同时给出你的推荐答案或推荐决策及主要取舍。",
-    "明确区分探索性与确证性研究。用户直接提供数据并要求分析时，默认按探索性、假设生成性工作处理，除非用户明确说明方案在看数据前已经确定。只有明确的确证性研究才询问哪些内容事先确定；不要求提供预注册链接。不把规划内容当作已有证据。直到关键分支已经解决或明确交由研究者决定后，再整理研究规格。",
-    mode === "init"
-      ? "持久化模式：init。追问完成后直接更新 academic-grill Skill 规定的全部项目文档，不再询问是否更新；写入后列出实际更新的文件。能依据研究目标、数据和通行方法明确处理的内容由你提出方案并写入，状态标为 ready-for-run。只有存在两个以上均合理、且会实质改变研究问题、样本处理、估计目标、方法或结果解释的方案时，才把该项写入 notes/decision_request.md 并请求研究者取舍。"
-      : "持久化模式：review。追问完成后先展示拟更新摘要和受影响文件，并询问我是否写回；得到明确确认前不得修改项目文档。",
-  ].join("\n");
-}
-
-/** Lightweight ideation path for research directions. */
-function academicBrainstormRequest(subject: string): string {
-  return [
-    "这是 /ars brainstorm：做选题向头脑风暴。不要加载 academic-grill，不要进入逐题压力测试或研究规格访谈。",
-    subject
-      ? `头脑风暴主题：${subject}`
-      : "根据当前对话与项目材料确定头脑风暴主题；已有信息不要重复询问。",
-    "请完成一次选题向的头脑风暴：",
-    "1. 提出 2-4 个有理论意义、可由现有或可获取材料回答的研究方向 / 研究问题 / 假设。",
-    "2. 简要比较各自的价值、可行性、数据需求与推断边界。",
-    "3. 明确推荐其中一个，并说明推荐理由与主要取舍。",
-    "4. 最多再问 1-2 个真正影响选题的澄清问题（可一次给出）；不要展开完整的设计/测量/估计量审讯。",
-    "不要执行分析、不要写论文、不要伪造文献或结果。",
-  ].join("\n");
-}
 
 /** Initialized project context; replaces the removed `/run` controlled-run gate. */
 interface ActiveProjectContext {
@@ -1954,7 +1923,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       if (block) modeBlock = `${modeBlock}\n\n${block}`;
     }
     if (restored === "research" && ctx && !ctx.hasUI) modeBlock = `${modeBlock}\n\n${unattendedAnalysisPrompt()}`;
-    if (isArsPiTurn(event.systemPrompt) || isArsPiActive(ctx?.sessionManager)) {
+    if (isArsPiTurn(event.systemPrompt)) {
       return {
         systemPrompt: `${registry(event.systemPrompt)}\n\n${modeBlock}\n\n${PSYCLAW_WRITING_RULES}\n\n${psyclawArsPatch({
           skills: event.systemPromptOptions?.skills,
@@ -2920,107 +2889,6 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   });
 
 
-  const ars_grillCommand: { description: string; handler: (args: string, ctx: ExtensionCommandContext) => Promise<void> } = {
-    description: "逐题追问并压力测试学术研究方案",
-    handler: async (args, ctx) => {
-      const subject = args.trim();
-      pi.sendUserMessage(academicGrillRequest(subject, "review"), ctx.isIdle() ? {} : { deliverAs: "followUp" });
-      ctx.ui.notify("已启动学术追问。完成后会先展示文档更新建议，并询问是否写回。", "info");
-    },
-  };
-
-  const ars_brainstormCommand: { description: string; handler: (args: string, ctx: ExtensionCommandContext) => Promise<void> } = {
-    description: "研究方向头脑风暴：提出并比较可选问题",
-    handler: async (args, ctx) => {
-      const subject = args.trim();
-      pi.sendUserMessage(academicBrainstormRequest(subject), ctx.isIdle() ? {} : { deliverAs: "followUp" });
-      ctx.ui.notify("已启动研究方向头脑风暴。", "info");
-    },
-  };
-
-  const ars_reviewCommand: { description: string; handler: (args: string, ctx: ExtensionCommandContext) => Promise<void> } = {
-    description: "并发运行多角色模拟同行评审",
-    handler: async (_args, ctx) => {
-      if (activeAgentRuns.has(ctx.cwd)) {
-        ctx.ui.notify("当前项目已有一个多智能体任务正在运行", "warning");
-        return;
-      }
-      try {
-        if (!(await readActiveProject(ctx.cwd))) await setUpWorkspace(ctx);
-        const project = await readProject(ctx.cwd);
-        if (!(await readActiveProject(ctx.cwd))) {
-          ctx.ui.notify("研究工作区没有建好，未执行同行评审。", "warning");
-          return;
-        }
-        const reviewSkill = _args.trim();
-        activeAgentRuns.add(ctx.cwd);
-        ctx.ui.notify(`正在使用${reviewSkill?.trim() ? ` Skill“${reviewSkill.trim()}”辅助的` : "默认"} 4 角色并发模拟评审；不会自动改稿。`, "info");
-        const result = await runParallelPeerReview({
-          root: ctx.cwd,
-          project,
-          ...(ctx.model?.provider === undefined ? {} : { provider: ctx.model.provider }),
-          ...(ctx.model?.id === undefined ? {} : { model: ctx.model.id }),
-          env: providerEnvironment(ctx.model?.provider),
-          ...(reviewSkill ? { skillGuidance: reviewSkill } : {}),
-          onEvent: async (event) => { await new RunEventLog(ctx.cwd, event.runId).append(event); },
-        });
-        pi.appendEntry("psyclaw:multi-agent-review", {
-          runId: result.runId,
-          status: result.status,
-          outputPath: result.outputPath,
-          adoption: "review-output-only",
-          recordedAt: new Date().toISOString(),
-        });
-        ctx.ui.notify(
-          `模拟审稿${result.status === "completed" ? "已完成" : "未完整完成"}：${result.outputPath}。审稿意见仅供研究者决定是否采纳。`,
-          result.status === "completed" ? "info" : "warning",
-        );
-      } catch (error) {
-        await notifyError(ctx, error);
-      } finally {
-        activeAgentRuns.delete(ctx.cwd);
-      }
-    },
-  };
-
-  const ars_loopCommand: { description: string; handler: (args: string, ctx: ExtensionCommandContext) => Promise<void> } = {
-    description: "按计划循环推进当前研究阶段",
-    handler: async (args, ctx) => {
-      const requested = args.trim();
-      if (requested.toLowerCase() === "stop") {
-        if (ctx.isIdle()) ctx.ui.notify("当前没有正在运行的研究循环", "info");
-        else {
-          ctx.abort();
-          ctx.ui.notify("已请求停止当前研究循环", "warning");
-        }
-        return;
-      }
-      let project: Awaited<ReturnType<typeof readProject>>;
-      try {
-        if (!(await readActiveProject(ctx.cwd))) await setUpWorkspace(ctx);
-        project = await readProject(ctx.cwd);
-      } catch {
-        ctx.ui.notify("研究工作区没有建好，未运行 /ars loop。", "warning");
-        return;
-      }
-      if (!(await readActiveProject(ctx.cwd))) {
-        ctx.ui.notify("研究工作区没有建好，未运行 /ars loop。", "warning");
-        return;
-      }
-      const objective = requested || project.goal;
-      const request = [
-        "运行一个有边界的 PsyClaw 研究循环，采用计划、执行、检查、修正的顺序推进当前研究阶段。",
-        `本轮目标：${objective}`,
-        "开始前读取 .psyclaw/project.json、notes/goal.md 和 notes/plan.md；如果当前对话或项目中存在经研究者确认的 /ars grill 研究规格，以该规格细化初始计划，但不得违反系统规则、AGENTS.md 或研究门禁。",
-        "先识别当前最高优先级且前提已满足的一个任务，再使用可用工具实际推进。不要只描述准备做什么。普通项目文件写入、脚本和可恢复工具调用在已 /init 的项目中连续推进；原始数据覆盖、凭据、外部发布、破坏性操作仍遵守单独的安全边界。",
-        "每完成一个实质步骤就检查产物、证据和计划是否一致。缺失信息若能检索、计算、重跑、改写或明确标注，应先自行修复。只有存在会改变研究问题、样本处理、操作化、估计目标、方法或解释的实质分歧时才请求研究者取舍；权限边界、不可恢复错误或当前阶段完成时停止。不得为了继续循环而虚构输入或结论。",
-        "本次最多推进一个可验收的研究阶段。结束时简要报告已完成、已核验、阻塞、计划变化和下一步；规划内容不得表述为已有研究证据。",
-      ].join("\n");
-      pi.sendUserMessage(request, ctx.isIdle() ? {} : { deliverAs: "followUp" });
-      ctx.ui.notify("已启动有界研究循环；使用 /ars loop stop 可请求中止", "info");
-    },
-  };
-
   if (!legacyTestApi) pi.registerCommand("create", {
     description: "预览并创建项目级 skill、hook、rule 或 subagent：/create <种类> <名称与需求>",
     handler: async (args, ctx) => {
@@ -3073,78 +2941,6 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         );
       } catch (error) { await notifyError(ctx, error); }
   };
-
-  if (!legacyTestApi) pi.registerCommand("ars", {
-    description: "学术流程：/ars 开启，/ars stop 关闭，/ars <任务> 走完整流程；子命令 grill、brainstorm、review、loop",
-    handler: async (args, ctx) => {
-      try {
-        const trailing = args.trim();
-        const [first = "", ...restWords] = trailing.split(/\s+/);
-        const subcommands: Record<string, { handler: (args: string, ctx: ExtensionCommandContext) => Promise<void> }> = {
-          grill: ars_grillCommand,
-          brainstorm: ars_brainstormCommand,
-          review: ars_reviewCommand,
-          loop: ars_loopCommand,
-        };
-        const sub = subcommands[first.toLowerCase()];
-        if (sub) {
-          await sub.handler(restWords.join(" "), ctx);
-          return;
-        }
-        if (!trailing) {
-          if (!ctx.hasUI) {
-            ctx.ui.notify("当前环境无编辑器；请直接用 /ars <任务> 启动学术流程。", "info");
-            return;
-          }
-          arsUiContext = ctx;
-          setArsPiSessionActive(pi.appendEntry.bind(pi), true);
-          ctx.ui.notify("已开启学术流程（ARS）；/ars stop 关闭。", "info");
-          return;
-        }
-        const lower = trailing.toLowerCase();
-        if (lower === "stop") {
-          arsUiContext = ctx;
-          setArsPiSessionActive(pi.appendEntry.bind(pi), false);
-          if (ctx.hasUI && isArsModeEditorText(ctx.ui.getEditorText?.() ?? "")) {
-            ctx.ui.setEditorText("");
-          }
-          ctx.ui.notify("已关闭学术流程（ARS）", "info");
-          return;
-        }
-        if (lower === "doctor") {
-          const activeTools = typeof pi.getActiveTools === "function" ? pi.getActiveTools() : [];
-          const commands = typeof pi.getCommands === "function"
-            ? pi.getCommands().map((command: { name: string }) => command.name)
-            : [];
-          const toolNames = [...new Set([
-            ...activeTools.map((name: string) => String(name)),
-            "psyclaw_ars_multi_agent",
-          ])];
-          const commandNames = [...new Set([...commands.map(String), "agents", "create-subagent"])];
-          const report = await buildArsDoctorReport({
-            repositoryRoot: arsRoot(),
-            activeTools: toolNames,
-            commands: commandNames,
-            projectActive: Boolean(await readActiveProject(ctx.cwd)),
-          });
-          if (typeof pi.sendMessage === "function") {
-            pi.sendMessage({ customType: "psyclaw-ars-doctor", content: report, display: true });
-          } else {
-            ctx.ui.notify(report, "info");
-          }
-          return;
-        }
-        // Any other trailing text is the academic full-pipeline task.
-        if (!ctx.isIdle()) await ctx.waitForIdle();
-        pi.sendUserMessage(`/ars-full ${trailing}`, {
-          ...(!ctx.isIdle() ? { deliverAs: "followUp" as const } : {}),
-          expandPromptTemplates: true,
-        });
-      } catch (error) {
-        await notifyError(ctx, error);
-      }
-    },
-  });
 
   if (!legacyTestApi) pi.registerCommand("plugin", {
     description: "打开 Plugin 推荐与管理页",
@@ -3411,7 +3207,6 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     executionMode: "sequential",
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       try {
-        if (!isArsPiActive(ctx.sessionManager)) throw new Error("ARS mode is not active");
         if (!contextProjectTrusted(ctx)) throw new Error("project is not trusted");
         if (!ctx.hasUI || typeof ctx.ui?.confirm !== "function") throw new Error("ARS external model dispatch requires interactive confirmation");
         const paths = [params.manuscriptPath, params.originalManuscriptPath, params.roadmapPath, params.authorAdjudicationPath, params.revisionEvidenceBundlePath, params.responseLetterPath, params.editorialDecisionPath, params.round1FindingsPath, params.reviewerCardsPath, ...(params.revisionPatchPaths ?? []), ...(params.applyReportPaths ?? [])].filter((value): value is string => typeof value === "string");
@@ -3428,7 +3223,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "psyclaw_ensure_pdf_engine",
     label: "Ensure PDF engine",
-    description: "Install or locate a PDF engine (tectonic/xelatex) only when the user explicitly asked to export PDF. Do not call during /ars doctor or ordinary startup checks.",
+    description: "Install or locate a PDF engine (tectonic/xelatex) only when the user explicitly asked to export PDF. Do not call during ordinary startup checks.",
     parameters: Type.Object({}),
     executionMode: "sequential",
     async execute() {

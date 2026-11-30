@@ -1,4 +1,4 @@
-import { mkdtemp, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -106,6 +106,7 @@ describe("panel projection", () => {
     const outsideFile = join(outside, "events.jsonl");
     await writeFile(outsideFile, JSON.stringify({ schemaVersion: "psyclaw/run-event/v1", runId: "run-symlink", type: "completed", at: "2026-01-01T00:00:00.000Z" }) + "\n", "utf8");
     const eventPath = join(root, ".psyclaw", "runs", "run-symlink.jsonl");
+    await mkdir(join(root, ".psyclaw", "runs"), { recursive: true });
     await symlink(outsideFile, eventPath, "file");
 
     const snapshot = await projectRunSnapshot(root, "run-symlink");

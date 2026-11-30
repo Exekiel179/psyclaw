@@ -218,7 +218,7 @@ export function formatAcademicSoftRouteInvocation(
     modeLine,
     followLine,
     "Pace with human checkpoints: split work into nodes (e.g. lit-review method → what will be shown → then execute). Confirm each node before the next heavy stage.",
-    "If the user request is vague without a crisp research question, remind them to use /ars grill. If they seem short on ideas, remind them to use /ars brainstorm.",
+    "If the request has no crisp research question, propose 2-4 answerable questions in one chat message (numbered, one recommended) and ask openly what they want to find out; or go through their rough idea one point at a time.",
     "Do not auto-start /check quick or /check full; ask first and wait for explicit agreement.",
     "Before downloading any open-access PDF, ask the user; if download fails or OA is unavailable, explain and provide the DOI link.",
     // House rules for manuscripts, references and DOCX: once per conversation, with the first writing request.

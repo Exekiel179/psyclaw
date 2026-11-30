@@ -21,11 +21,9 @@ describe("project bootstrap 0.29", () => {
     expect(project.goal).toBe("未命名研究项目");
     const paths = projectPaths(root);
     expect(paths.raw).toBe(join(root, "data", "raw"));
-    // 11-30: no empty folders up front; each is made when something is first written there.
-    // 11-30 layout: only folders a run fills; data/secret, paper/, literature/, logs/ come when first used.
-    expect(existsSync(join(root, ".psyclaw", "logs"))).toBe(true);
-    for (const dir of ["data", "analysis", "outputs", "notes", "paper", "literature", "logs"]) expect(existsSync(join(root, dir))).toBe(false);
-    expect(existsSync(join(root, ".psyclaw", "skills"))).toBe(true);
+    // 11-30: no empty folders up front, inside .psyclaw/ either; each is made when something is first written there.
+    expect(existsSync(join(root, ".psyclaw", "project.json"))).toBe(true);
+    for (const dir of ["data", "analysis", "outputs", "notes", "paper", "literature", "logs", ".psyclaw/logs", ".psyclaw/skills", ".psyclaw/runs", ".psyclaw/agents"]) expect(existsSync(join(root, dir))).toBe(false);
     expect(await readFile(join(root, "psyclaw.md"), "utf8")).toContain("Shift+Tab");
     expect(existsSync(join(root, "notes", "HANDOFF.md"))).toBe(false);
     expect(existsSync(join(root, "notes", "research-spec.md"))).toBe(false);

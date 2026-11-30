@@ -51,24 +51,9 @@ export async function ensureProjectDirectories(root: string): Promise<void> {
   const paths = projectPaths(root);
   const rootStat = await lstat(paths.root);
   if (rootStat.isSymbolicLink()) throw new Error(`Project root symlink is not allowed: ${paths.root}`);
-  const directoryTargets = [
-    PSYCLAW_DIR,
-    `${PSYCLAW_DIR}/runs`,
-    `${PSYCLAW_DIR}/plans`,
-    `${PSYCLAW_DIR}/memory`,
-    `${PSYCLAW_DIR}/manifests`,
-    `${PSYCLAW_DIR}/rules`,
-    `${PSYCLAW_DIR}/agents`,
-    `${PSYCLAW_DIR}/agents/custom`,
-    `${PSYCLAW_DIR}/skills`,
-    `${PSYCLAW_DIR}/notes`,
-    `${PSYCLAW_DIR}/ars-runs`,
-    `${PSYCLAW_DIR}/data`,
-    `${PSYCLAW_DIR}/data/raw`,
-    `${PSYCLAW_DIR}/logs`,
-    // The researcher's folders (data/, analysis/, outputs/, notes/ …) are made when something is first
-    // written there (user, 11-30: no empty folders up front).
-  ];
+  // Only .psyclaw/ itself (11-30): in a full research run none of the subfolders that used to be made here
+  // got a file. Everything below is made by the step that first writes there.
+  const directoryTargets = [PSYCLAW_DIR];
   for (const target of directoryTargets) {
     const candidate = resolve(paths.root, target);
     try {

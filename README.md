@@ -36,12 +36,11 @@ psyclaw --help
 ## 五分钟开始
 
 ```bash
-mkdir my-study && cd my-study
-psyclaw init "社交支持与研究生心理健康的关系" --paradigm survey-observational
+cd my-study
 psyclaw
 ```
 
-初始化会创建 `.psyclaw/data/raw/`（只读保护区）、`data/clean/`、`literature/pdfs/`、`notes/`、`outputs/`。对话中也可用 `/init <研究目标>`；用 `Shift+Tab` 在 `chat` → `analysis` → `academic` 间切换。未 `/init` 时保持普通对话，不强制研究门禁。
+用 `Shift+Tab` 在基础模式和研究模式之间切换。研究模式第一次做分析或写作时，PsyClaw 会在这个文件夹里建立研究工作区；数据文件不在 `data/` 里时会问一次要不要移到 `data/raw/`（只读保护）。其余文件夹（`analysis/`、`outputs/`、`notes/` 等）都是用到时才建。
 
 ```bash
 psyclaw evidence add notes/source.md --level user
@@ -52,12 +51,10 @@ psyclaw evidence add notes/source.md --level user
 | 需求 | 命令 |
 | --- | --- |
 | 启动 / 续接会话 | `psyclaw` · `psyclaw -c` |
-| 初始化项目 | `psyclaw init <goal> --paradigm <profile>` 或 `/init` |
 | 登记证据 | `psyclaw evidence add <path> --level user\|fulltext` |
 | 更新 | `psyclaw check-updates` · `psyclaw update` |
 | 科研面板 | 对话中 `/panel` |
-| 模式切换 | `Shift+Tab`（chat / analysis / academic） |
-| 学术 ARS | `/ars` · `/ars <任务>` · `/ars doctor` |
+| 模式切换 | `Shift+Tab`（基础 / 研究） |
 | Skill / Plugin / MCP | `/skill` · `/plugin` · `/mcp` |
 | 遥测 | `psyclaw telemetry off\|on\|status`（默认开启，可关） |
 
