@@ -553,7 +553,7 @@ const PSYCLAW_WORDMARK = `export function piWordmark() {
 }`;
 const HEADER_PATCHES = [
   {
-    // 12-01: the logo has three lines; the version follows the first, the key hints the last.
+    // 12-01: the logo has three lines; the key hints follow the last, the version goes on its own line below.
     old: "const [top, bottom] = piLogoLines();",
     next: 'const logoLines = piLogoLines(), top = logoLines[0], bottom = logoLines.slice(1).join("\\n");',
   },
@@ -562,6 +562,11 @@ const HEADER_PATCHES = [
     old: 'theme.fg("dim", `v${this.version}`)',
     next: 'theme.fg("dim", `v${process.env.PSYCLAW_VERSION ?? this.version}`)',
     all: true,
+  },
+  {
+    // 12-01 (after the version patch above): the version on its own line under the wordmark, aligned with the letters.
+    old: 'return `${top} ${theme.fg("dim", `v${process.env.PSYCLAW_VERSION ?? this.version}`)}\\n${bottom} ${hints}`;',
+    next: 'return `${logoLines.join("\\n")} ${hints}\\n        ${theme.fg("dim", `v${process.env.PSYCLAW_VERSION ?? this.version}`)}`;',
   },
   {
     old: "return this.options.verbose === true || this.settingsManager.getQuietStartup() !== true;",
