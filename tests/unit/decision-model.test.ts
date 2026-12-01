@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DecisionModel } from "../../src/router/decision-model.js";
+import { DecisionModel, gateFor } from "../../src/router/decision-model.js";
 import { mentionsLoadedSkill } from "../../src/analysis/method-rules.js";
 import { resolveStatsIntent } from "../../src/analysis/stats-router.js";
 import { bootstrapProject } from "../../src/project/bootstrap.js";
@@ -54,6 +54,33 @@ describe("decision model client", () => {
     expect(DecisionModel.agreed(y(0.1), y(0.2))).toBe(false);
     expect(DecisionModel.agreed(y(0.7), y(0.6))).toBeUndefined(); // agree, but mean confidence 0.3
     expect(DecisionModel.agreed(y(0.9), undefined)).toBeUndefined();
+  });
+
+  it("gates by judgment and answer: a costly answer keeps 0.5, a cheap one passes at 0.4 (12-01)", async () => {
+    expect(gateFor("plan-approval", "approve")).toBe(0.5);
+    expect(gateFor("plan-approval", "revise")).toBe(0.4);
+    expect(gateFor("plan-approval", "other")).toBe(0.4);
+    expect(gateFor("has-question", true)).toBe(0.4);
+    expect(gateFor("has-question", false)).toBe(0.5);
+    expect(gateFor("route", "analysis")).toBe(0.5);
+    const q = { type: "choice" as const, instructions: "?", criteria: { approve: "a", revise: "r", other: "o" } };
+    const both = (choice: string, ca: number, cb: number) => new DecisionModel("http://127.0.0.1:8090", async () => ({
+      answers: { a: { type: "choice", choice, confidence: ca }, b: { type: "choice", choice, confidence: cb } },
+    }));
+    // run psyclaw_77_coop_t50: a reply asking for changes, both wordings "approve" at mean 0.47 -> large model decides
+    expect((await both("approve", 0.644, 0.288).check("plan-approval", {}, q, q)).value).toBeUndefined();
+    expect((await both("revise", 0.5, 0.36).check("plan-approval", {}, q, q)).value).toBe("revise");
+    expect((await both("revise", 0.4, 0.38).check("plan-approval", {}, q, q)).value).toBeUndefined();
+    expect((await both("approve", 0.6, 0.5).check("plan-approval", {}, q, q)).value).toBe("approve");
+    // other judgments keep 0.5 for every answer; an explicit min still overrides
+    expect((await both("analysis", 0.5, 0.36).check("route", {}, q, q)).value).toBeUndefined();
+    expect((await both("approve", 0.5, 0.36).check("plan-approval", {}, q, q, 0.3)).value).toBe("approve");
+    const yn = (pa: number, pb: number) => new DecisionModel("http://127.0.0.1:8090", async () => ({
+      answers: { a: { type: "noul", noul: pa }, b: { type: "noul", noul: pb } },
+    }));
+    const hq = { type: "noul" as const, instructions: "?" };
+    expect((await yn(0.72, 0.73).check("has-question", {}, hq, hq)).value).toBe(true); // mean 0.45 > 0.4
+    expect((await yn(0.28, 0.27).check("has-question", {}, hq, hq)).value).toBeUndefined(); // "no" needs > 0.5
   });
 
   it("applies the confidence gates", () => {

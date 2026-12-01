@@ -43,6 +43,28 @@ const DEFAULT_URL = "http://127.0.0.1:8090";
 const REST_MS = 60_000;
 export const DECIDER_GATE = 0.5;
 
+/**
+ * Gates by judgment and by answer (12-01). An answer whose wrong use costs little (one more question to the
+ * researcher, or the large model deciding instead) passes at a lower mean confidence; an answer whose wrong
+ * use loses something (a plan approved over the researcher's corrections) keeps the 0.5 gate.
+ * From the 12-01 framework-comparison logs (121 PsyClaw runs), measured against the large model's answer:
+ *   plan-approval: 384 of 445 fell through with both wordings agreeing at mean confidence 0.4-0.5; at 0.4,
+ *     338 of 339 matched the large model, the one miss a reply asking for changes read as "approve"
+ *     (run psyclaw_77_coop_t50, mean 0.47). So "approve" stays at 0.5; "revise" and "other" pass at 0.4.
+ *   has-question: "yes" matched 5 of 5 below the gate, "no" 0 of 4 (a wrong "no" sends the researcher
+ *     to academic-grill). So "yes" passes at 0.4; "no" stays at 0.5. Few cases: directional only.
+ *   route, writing-skill: unchanged; their misses were the two wordings disagreeing, not low confidence.
+ */
+export const DECIDER_GATES: Record<string, { byValue: Record<string, number> }> = {
+  "plan-approval": { byValue: { revise: 0.4, other: 0.4 } },
+  "has-question": { byValue: { true: 0.4 } },
+};
+
+/** The gate for one answer of one judgment: its own entry in DECIDER_GATES, else DECIDER_GATE. */
+export function gateFor(purpose: string, value: string | boolean): number {
+  return DECIDER_GATES[purpose]?.byValue[String(value)] ?? DECIDER_GATE;
+}
+
 function loopbackUrl(raw: string | undefined): string | undefined {
   if (raw?.trim().toLowerCase() === "off") return undefined;
   if (!raw?.trim()) raw = DEFAULT_URL;
@@ -103,16 +125,16 @@ export class DecisionModel {
 
   /**
    * Ask one question in two wordings in the same request. The answer counts only when both wordings give
-   * the same answer and their mean confidence is above `min` (for a yes/no question, confidence is the
-   * distance from 0.5, doubled). Otherwise undefined: the caller asks the large model in a side call.
+   * the same answer and their mean confidence is above the gate (`min` if given, else gateFor(purpose, answer);
+   * for a yes/no question, confidence is the distance from 0.5, doubled). Otherwise undefined: the caller asks the large model in a side call.
    * In the 11-30 check on 58 labelled cases, above 0.5 let 41 answers through, all right; 17 went to the side call.
    */
-  async decide(purpose: string, state: unknown, a: DeciderQuestion, b: DeciderQuestion, min = 0.5): Promise<string | boolean | undefined> {
+  async decide(purpose: string, state: unknown, a: DeciderQuestion, b: DeciderQuestion, min?: number): Promise<string | boolean | undefined> {
     return (await this.check(purpose, state, a, b, min)).value;
   }
 
   /** decide(), plus what each wording answered (for the judge log): status "off" | "resting" | "failed" | "answered". */
-  async check(purpose: string, state: unknown, a: DeciderQuestion, b: DeciderQuestion, min = 0.5): Promise<DeciderCheck> {
+  async check(purpose: string, state: unknown, a: DeciderQuestion, b: DeciderQuestion, min?: number): Promise<DeciderCheck> {
     if (!this.endpoint) return { value: undefined, status: "off", ms: 0 };
     if (Date.now() < this.restUntil) return { value: undefined, status: "resting", ms: 0 };
     const started = Date.now();
@@ -122,7 +144,8 @@ export class DecisionModel {
     const read = (x: DeciderAnswer | undefined) => !x ? null
       : x.type === "choice" ? { value: x.choice, confidence: round(x.confidence) }
         : { value: x.noul > 0.5, p_yes: round(x.noul), confidence: round(Math.abs(x.noul - 0.5) * 2) };
-    return { value: DecisionModel.agreed(answers.a, answers.b, min), status: "answered", ms, a: read(answers.a), b: read(answers.b) };
+    const gate = min ?? ((v: string | boolean) => gateFor(purpose, v));
+    return { value: DecisionModel.agreed(answers.a, answers.b, gate), status: "answered", ms, a: read(answers.a), b: read(answers.b) };
   }
 
   /**
@@ -135,12 +158,15 @@ export class DecisionModel {
     return { ok: answers !== null, ms: Date.now() - started };
   }
 
-  static agreed(a: DeciderAnswer | undefined, b: DeciderAnswer | undefined, min = 0.5): string | boolean | undefined {
+  /** Both wordings' answer when they agree and their mean confidence is above the gate (a number, or one per answer). */
+  static agreed(a: DeciderAnswer | undefined, b: DeciderAnswer | undefined, min: number | ((value: string | boolean) => number) = 0.5): string | boolean | undefined {
     const read = (x: DeciderAnswer | undefined) => !x ? undefined
       : x.type === "choice" ? { v: x.choice as string | boolean, c: x.confidence }
         : { v: x.noul > 0.5, c: Math.abs(x.noul - 0.5) * 2 };
     const ra = read(a), rb = read(b);
-    if (!ra || !rb || ra.v !== rb.v || (ra.c + rb.c) / 2 <= min) return undefined;
+    if (!ra || !rb || ra.v !== rb.v) return undefined;
+    const gate = typeof min === "function" ? min(ra.v) : min;
+    if ((ra.c + rb.c) / 2 <= gate) return undefined;
     return ra.v;
   }
 
@@ -166,16 +192,19 @@ export class DecisionModel {
 }
 
 // --- The questions PsyClaw asks -----------------------------------------------------------
+// Route wordings (12-01): in the 12-01 logs wording A read "Use what you recommend." as named_skill (36 of 134
+// fall-throughs) and both wordings read plan corrections ("D2 departs from my plan…") as writing (17); the
+// criteria now say where those replies belong. Not yet re-checked against labelled cases.
 
 export const ROUTE_QUESTION: DeciderQuestion = {
   type: "choice",
   instructions: "What does this message from a researcher ask the assistant to do?",
   criteria: {
-    analysis: "analyse data: run statistics, models, tests or a data pipeline on the researcher's data, including a task brief that asks for an analysis",
-    writing: "academic writing work: literature search or review, drafting or revising a manuscript, peer review, citations, figures for a paper, polishing prose",
+    analysis: "analyse data: run statistics, models, tests or a data pipeline on the researcher's data, including a task brief that asks for an analysis and a reply that approves, corrects or comments on an analysis plan or its decisions",
+    writing: "academic writing work: literature search or review, drafting or revising a manuscript, peer review, citations, figures for a paper, polishing prose (not comments on an analysis plan)",
     concept: "a question about a concept or method, with no request to analyse their data",
-    named_skill: "the message explicitly asks to use a specific named skill or slash command",
-    other: "anything else: greetings, setup, file housekeeping, translation, general chat",
+    named_skill: "the message names a specific skill or slash command and asks for it to be used (deferring to the assistant's recommendation is not naming a skill)",
+    other: "anything else: greetings, setup, file housekeeping, translation, general chat, or a short reply that leaves the choice to the assistant (\"use what you recommend\")",
   },
 };
 
@@ -222,11 +251,11 @@ export const ROUTE_QUESTION_B: DeciderQuestion = {
   type: "choice",
   instructions: "A researcher sent this message to their research assistant. Which kind of help are they asking for?",
   criteria: {
-    analysis: "work on their own data: statistical tests, models, data cleaning or an analysis pipeline, or a task brief that asks for such work",
-    writing: "work on a paper or the literature: finding or reviewing studies, writing or editing a manuscript, reviewing a paper, references, paper figures, language polishing",
+    analysis: "work on their own data: statistical tests, models, data cleaning or an analysis pipeline, a task brief that asks for such work, or feedback on an analysis plan (approving it, changing a decision in it)",
+    writing: "work on a paper or the literature: finding or reviewing studies, writing or editing a manuscript, reviewing a paper, references, paper figures, language polishing; feedback on an analysis plan is not writing",
     concept: "an explanation of a statistical or research concept, without asking for their data to be analysed",
-    named_skill: "they name a particular skill or slash command to be used",
-    other: "something else, such as a greeting, configuration, managing files, translating text or casual talk",
+    named_skill: "they name a particular skill or slash command to be used; leaving the choice to the assistant does not count",
+    other: "something else, such as a greeting, configuration, managing files, translating text, casual talk, or a short reply that lets the assistant decide",
   },
 };
 
