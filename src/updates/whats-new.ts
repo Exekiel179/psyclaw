@@ -15,7 +15,7 @@ export const WHATS_NEW: Record<string, readonly string[]> = {
     "界面更安静：工具过程折叠成一行（ctrl+o 展开），工作行显示正在做什么和已用时间",
     "先问清你想做什么，一次只要一种回答；开工前打开审阅面板，每条决定都能看依据、同意或改选，不强制；● 你定的 ○ PsyClaw 提的 ◐ 惯例，随时 /review",
     "不再需要 /init：文件夹用到才建，日志和记录收进 .psyclaw/，散落的数据可一键移进 data/raw/",
-    "命令只剩 9 个（/model /skill /plugin /prefs 等）；skill 直接输入 /名字 调用",
+    "命令只剩 10 个（/model /skill /plugin /prefs /review 等）；skill 直接输入 /名字 调用",
     "新配色靛紫，/prefs 里可换暖金或冰蓝；MCP 服务器自带的 skill（如 MNE-MCP 0.5.0）直接从服务器读",
     "回退对话时文件也能回退：/fork 或 /tree 回到之前某一步，会问要不要把文件一起恢复（快照存在 .psyclaw/，不碰你自己的 git）",
   ],

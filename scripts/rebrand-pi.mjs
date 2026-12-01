@@ -65,9 +65,10 @@ const RESET = "\\x1b[0m";
 const PUP_SCHOLAR_TOP = `${WHITE}( ᐡ ${RESET}${GLASSES}⌐■-■${RESET}${WHITE} ᐡ )${RESET} ${GOLD}✨${RESET}`;
 const PUP_SCHOLAR_BOT = `${WHITE}c( づ 📜 づ )${RESET}`;
 
-// 1. 紧凑型对称衬线 I 方块字 (2-Row Compact)
-const FONT_2ROW_ROW0 = "█▀█ █▀▀ █ █ █▀▀ █    █▀█ █ █";
-const FONT_2ROW_ROW1 = "█▀▀ ▄██  █  █▄▄ █▄▄ ▄█▀ █▀█";
+// 1. 紧凑型对称衬线 I 方块字 (2-Row Compact). 12-01: both rows are the same width letter by letter (P S Y C L A W,
+// 3 columns each, W 5), so A and W no longer shift by one column between the rows.
+const FONT_2ROW_ROW0 = "█▀█ █▀▀ █▄█ █▀▀ █   ▄▀▄ █ ▄ █";
+const FONT_2ROW_ROW1 = "█▀▀ ▄▄█  █  █▄▄ █▄▄ █▀█ ▀▄▀▄▀";
 const GRAD_2ROW_0 = gradientText(FONT_2ROW_ROW0, AURORA_STOPS, FONT_2ROW_ROW0.length);
 const GRAD_2ROW_1 = gradientText(FONT_2ROW_ROW1, AURORA_STOPS, FONT_2ROW_ROW1.length);
 
@@ -520,7 +521,7 @@ const SETTINGS_DEFAULTS_PATCHES = [
 // The PsyClaw mark and wordmark (11-30). Mark: a pixel ψ drawn as forking paths — the stem in the accent
 // (what you decide), the side branches in the second tone (what PsyClaw proposes). Wordmark: the 0.33
 // two-row block letters, accent → second tone. Colors come from the active theme, so /prefs palettes apply.
-// Line 1 is followed by the version, line 2 by the key hints (Pi's header layout).
+// Line 1 is followed by the version, the last line by the key hints (Pi's header layout, patched for three lines).
 const PSYCLAW_LOGO_LINES = `export function piLogoLines() {
     const mode = theme.getColorMode();
     const rgbOf = (key, fallback) => {
@@ -536,16 +537,26 @@ const PSYCLAW_LOGO_LINES = `export function piLogoLines() {
         return cells.map((cell, i) => cell === " " ? cell
             : \`\${fg(you.map((v, j) => Math.round(v + (psy[j] - v) * (i / last))))}\${cell}\`).join("");
     };
-    const mark = [\`\${fg(psy)}█ \${fg(you)}█ \${fg(psy)}█\`, \` \${fg(psy)}▀\${fg(you)}█\${fg(psy)}▀ \`];
-    return [
-        \`\\x1b[1m\${mark[0]}  \${paint("█▀█ █▀▀ █ █ █▀▀ █    █▀█ █ █")}\${RESET}\`,
-        \`\\x1b[1m\${mark[1]}  \${paint("█▀▀ ▄██  █  █▄▄ █▄▄ ▄█▀ █▀█")}\${RESET}\`,
+    // 12-01: three rows (6 pixels) instead of two, letters 5 columns wide, so the name reads at a glance.
+    // The ψ stem (middle column) is the accent, the branches the second tone.
+    const markRows = ["█ █ █", "▀▄█▄▀", "  █  "];
+    const mark = markRows.map((row) => Array.from(row).map((cell, i) => cell === " " ? cell : \`\${fg(i === 2 ? you : psy)}\${cell}\`).join(""));
+    const letters = [
+        "█▀▀▀▄ ▄▀▀▀▀ ▀▄ ▄▀ ▄▀▀▀▀ █     ▄▀▀▀▄ █   █",
+        "█▀▀▀   ▀▀▀▄   █   █     █     █▀▀▀█ █ ▄ █",
+        "█     ▄▄▄▄▀   █   ▀▄▄▄▄ █▄▄▄▄ █   █ █▀ ▀█",
     ];
+    return letters.map((row, i) => \`\\x1b[1m\${mark[i]}   \${paint(row)}\${RESET}\`);
 }`;
 const PSYCLAW_WORDMARK = `export function piWordmark() {
     return \`\${theme.getFgAnsi("accent")}ψ PsyClaw\${RESET}\`;
 }`;
 const HEADER_PATCHES = [
+  {
+    // 12-01: the logo has three lines; the version follows the first, the key hints the last.
+    old: "const [top, bottom] = piLogoLines();",
+    next: 'const logoLines = piLogoLines(), top = logoLines[0], bottom = logoLines.slice(1).join("\\n");',
+  },
   {
     // The header shows PsyClaw's version (psyclaw.mjs sets PSYCLAW_VERSION), not the bundled Pi's.
     old: 'theme.fg("dim", `v${this.version}`)',
