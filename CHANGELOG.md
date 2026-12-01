@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.34.0-preview.11 - 2026-12-01（预览版，npm install -g psyclaw@preview）
+
+- 启动界面：版本号移到大字下方，附 CCPL 课题组和项目、课题组链接
+- --help 列出 /review
+- GitHub 首页 README 重写
+
 ## 0.34.0-preview.10 - 2026-12-01（预览版，npm install -g psyclaw@preview）
 
 - 启动横幅改成三行大字，修正 A、W 错位
