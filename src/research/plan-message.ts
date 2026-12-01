@@ -1,4 +1,4 @@
-import { decisionMark, MARK_LEGEND, MARK_PSYCLAW } from "./marks.js";
+import { decisionMark, MARK_CONVENTION, MARK_LEGEND, MARK_PSYCLAW, MARK_YOU } from "./marks.js";
 /**
  * The whole plan in one numbered message (research mode, 11-29).
  *
@@ -130,7 +130,8 @@ export interface AgentAddition {
  * 1. key decisions (at most MAX_KEY, in full, each with what changes);
  * 2. the other open decisions, one line each with the recommendation;
  * 3. analyses the analyst adds beyond the request, with the reason;
- * 4. what the materials or conventions settle, one line each, open to change.
+ * 4. what the materials or conventions settle: counts and numbers only; each point is shown in the review
+ *    panel (src/tui/plan-review.ts) with its basis and alternatives (12-01).
  */
 export function renderPlanMessage(plan: PlanSummary, points: NumberedPoint[], additions: AgentAddition[] = []): string {
   const open = points.filter((p) => p.open);
@@ -172,12 +173,16 @@ export function renderPlanMessage(plan: PlanSummary, points: NumberedPoint[], ad
     for (const a of additions) lines.push(`- ${MARK_PSYCLAW} ${a.analysis}：${a.reason}`);
   }
   if (settled.length) {
-    heading("按你说过的、材料或惯例定下的（不同意可以改）");
-    for (const p of settled) {
-      const basis = p.by === "researcher" ? `你说过：「${p.quote!.trim()}」` : p.by === "brief" ? `材料：「${p.quote!.trim()}」` : `惯例：${p.reason!.trim()}`;
-      const choice = p.options?.[p.recommended! - 1];
-      lines.push(`- ${decisionMark(p.by)} **D${p.n}**${tag(p)} ${p.question}${choice ? `：${choice}` : ""}（${basis}）`);
-    }
+    // 12-01: the settled points are not listed here any more. A long list was retold by the model as one line
+    // ("◐ D7–D27：…，不再问你") and approved unread; the review panel shows each point with its basis and
+    // alternatives, read from the decision record, before the analysis starts (and on /review at any time).
+    heading("已定下的（开始前会打开审阅面板，每条都能看依据、同意或改选）");
+    const yours = settled.filter((p) => decisionMark(p.by) === MARK_YOU);
+    const conv = settled.filter((p) => decisionMark(p.by) === MARK_CONVENTION);
+    const span = (ps: NumberedPoint[]) => ps.map((p) => `D${p.n}`).join("、");
+    if (yours.length) lines.push(`- ${MARK_YOU} 按你说过的或材料定下的 ${yours.length} 条：${span(yours)}`);
+    if (conv.length) lines.push(`- ${MARK_CONVENTION} 按惯例定下的 ${conv.length} 条：${span(conv)}`);
+    lines.push("- 随时输入 /review 打开审阅面板。");
   }
   lines.push(
     "",

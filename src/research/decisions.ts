@@ -56,6 +56,8 @@ export interface DecisionEvent {
   via?: "terminal" | "panel" | "text" | "legacy";
   planId?: string;
   context?: string;
+  /** Research-question label of a plan point (RQ2, H1 …), for grouping in the review panel. */
+  rq?: string;
   /** A change of a researcher or brief decision: what it replaces. */
   deviatesFrom?: { choice: string; by: DecisionSource };
 }
@@ -86,6 +88,8 @@ export interface Decision {
   history: Array<{ at: string; by: DecisionSource; choice: string }>;
   planId?: string;
   context?: string;
+  /** Research-question label of a plan point (RQ2, H1 …), for grouping in the review panel. */
+  rq?: string;
   deviation?: Deviation;
 }
 
@@ -110,6 +114,8 @@ export async function recordAsked(root: string, input: {
   recommendation?: string;
   planId?: string;
   context?: string;
+  /** Research-question label of a plan point (RQ2, H1 …), for grouping in the review panel. */
+  rq?: string;
 }): Promise<DecisionEvent> {
   const question = clean(input.question);
   if (!question) throw new Error("a decision needs a question");
@@ -124,6 +130,7 @@ export async function recordAsked(root: string, input: {
     by: "open",
     ...(clean(input.planId) ? { planId: clean(input.planId)! } : {}),
     ...(clean(input.context) ? { context: clean(input.context)! } : {}),
+    ...(clean(input.rq) ? { rq: clean(input.rq)! } : {}),
   };
   await appendJsonl(await recordPath(root), event);
   await writeDecisionsMarkdown(root).catch(() => undefined);
@@ -147,6 +154,8 @@ export async function recordSettled(root: string, input: {
   options?: DecisionOption[];
   planId?: string;
   context?: string;
+  /** Research-question label of a plan point (RQ2, H1 …), for grouping in the review panel. */
+  rq?: string;
   deviatesFrom?: { choice: string; by: DecisionSource };
 }): Promise<DecisionEvent> {
   if (!DECISION_SOURCES.includes(input.by) || input.by === "open") {
@@ -177,6 +186,7 @@ export async function recordSettled(root: string, input: {
     ...(input.options?.length ? { options: input.options.map((o) => ({ ...o })) } : {}),
     ...(clean(input.planId) ? { planId: clean(input.planId)! } : {}),
     ...(clean(input.context) ? { context: clean(input.context)! } : {}),
+    ...(clean(input.rq) ? { rq: clean(input.rq)! } : {}),
     ...(input.deviatesFrom ? { deviatesFrom: { ...input.deviatesFrom } } : {}),
   };
   await appendJsonl(await recordPath(root), event);
@@ -263,6 +273,7 @@ export function foldDecisions(events: DecisionEvent[]): Decision[] {
     if (event.recommendation) base.recommendation = event.recommendation;
     if (event.planId) base.planId = event.planId;
     if (event.context) base.context = event.context;
+    if (event.rq) base.rq = event.rq;
     if (event.event === "asked") {
       base.question = event.question;
       base.askedAt ??= event.at;

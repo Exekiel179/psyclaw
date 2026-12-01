@@ -204,7 +204,7 @@ describe("decision tools", () => {
     const text = submitted.content[0].text;
     expect(text).toContain("Post the message below");
     expect(text).toContain("**D1** Outliers");
-    expect(text).toContain("**D3** Alpha");
+    expect(text).toContain("按惯例定下的 1 条：D3");
     const plan = await readActiveAnalysisPlan(root);
     expect((await readDecisions(root)).filter((d) => d.status === "open").map((d) => d.id)).toEqual([`${plan!.id}:D1`, `${plan!.id}:D2`]);
 

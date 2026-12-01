@@ -16,7 +16,9 @@ describe("plan message", () => {
     const msg = renderPlanMessage({ primaryAnalysis: "logit" }, n);
     expect(msg).toContain("2 项待你定");
     expect(msg).toContain("**D1**（RQ1） Outcome coding：推荐 2) ordinal；也可以 1) binary");
-    expect(msg).toContain("**D3**（RQ2） Alpha（惯例：0.05 two-sided convention）");
+    expect(msg).toContain("◐ 按惯例定下的 1 条：D3");
+    expect(msg).toContain("/review");
+    expect(msg).not.toContain("Alpha"); // the point itself is shown in the review panel (12-01)
     expect(msg).toContain("漏掉的分析");
   });
 
@@ -65,14 +67,13 @@ describe("plan message", () => {
     expect(msg).toMatch(/### 二、其余待你定的[\s\S]*- ○ \*\*D2\*\*（RQ1） Covariates：推荐 2\) age, sex；也可以 1\) none/);
     expect(msg).toMatch(/### 三、我打算补的分析[\s\S]*- ○ Per-country estimates：countries may differ/);
     expect(msg).toContain("● 你定的");
-    expect(msg).toMatch(/◐ \*\*D3\*\* Decimals|● \*\*D3\*\* Decimals/);
-    expect(msg).toMatch(/### 四、按你说过的、材料或惯例定下的[\s\S]*\*\*D3\*\* Decimals/);
+    expect(msg).toMatch(/### 四、已定下的（开始前会打开审阅面板[\s\S]*◐ 按惯例定下的 1 条：D3/);
   });
 
   it("settles a point the researcher already said, with their words", () => {
     const r = numberPoints("ap_1", [{ question: "Countries", by: "researcher", quote: "分国家模型", options: ["per country", "pooled"] }]);
     expect(r.points[0]!.open).toBe(false);
-    expect(renderPlanMessage({}, r.points)).toContain("Countries：per country（你说过：「分国家模型」）");
+    expect(renderPlanMessage({}, r.points)).toContain("● 按你说过的或材料定下的 1 条：D1");
   });
 
   it("asks a key point for why and an open point for at most three options", () => {

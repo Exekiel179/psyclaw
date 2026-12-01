@@ -45,6 +45,7 @@ import {
   resolveBiosignalInstallPlan,
   type BiosignalInstallPlan,
 } from "../../skills/biosignal-pack.js";
+import { PlanReviewComponent, type PlanReviewItem, type PlanReviewResult } from "../../tui/plan-review.js";
 import { WakeOptionsComponent } from "../../tui/wake-options.js";
 import {
   applyWakeVerifySync,
@@ -2361,11 +2362,12 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           };
         }
 
-        const unread = await planReadCheck(ctx, plan.id);
-        if (unread?.length) {
-          ctx.ui.notify(`还有 ${unread.length} 条没确认读过（${unread.join("、")}），方案没有开始执行。有要改的直接说；都没问题就再说一次"可以"。`, "warning");
+        const review = reviewNote(await planReview(ctx, plan.id, "start"));
+        if (review.block) {
+          ctx.ui.notify("方案没有开始执行。有要改的直接说；都没问题就再说一次\"可以\"。", "warning");
           return { action: "handled" };
         }
+        if (review.apply) ctx.ui.notify(review.apply.split("。")[0] + "。", "info");
         let next = plan.status === "awaiting-confirm"
           ? advanceAnalysisPlan(plan, { type: "confirm", method, backend: "local-script" })
           : plan;
@@ -2386,6 +2388,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
             `User approved the plan ("${trimmed}"). Execute plan ${next.id} now.`,
             `Confirmed method: ${next.confirmedMethod ?? method}`,
             next.approvalMode === "auto" ? "approvalMode=auto: label outputs as 未经人审批." : "Human plan approval recorded.",
+            ...(review.apply ? [review.apply] : []),
             "Do NOT auto-start psyclaw_check mode=quick or psyclaw_check mode=full. After scripts finish, ask whether to open those blocks; only proceed if the user agrees.",
           ].join("\n"), skillLoaded(branchOf(ctx), "analysis-plan")),
         };
@@ -2527,26 +2530,57 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   // (explore/eda/profile/check/inspect/codebook in the name) still run; unattended runs are not gated.
   /** Approve the active plan from an approval card: same steps as a typed yes. Returns the new status. */
   /**
-   * Plan read-check (user, 11-30): a plan full of defaults is approved without being read. Before it runs,
-   * the researcher ticks every decided point as read; nothing starts ticked and Enter needs all of them.
-   * Returns the points left unticked (empty = read), or undefined when there is no terminal to ask in.
+   * Plan review panel (12-01, replaces the 11-30 read-check that needed every point ticked): every decided
+   * point of the plan, conventions included, read from the decision record and shown by code with its basis
+   * and alternatives. Optional: the researcher can agree (Space), switch a point to another option (a number)
+   * or press Enter without touching anything. Agreeing with or changing a point the researcher did not settle
+   * is recorded as theirs (via panel). Esc returns to the chat; at plan start that keeps the plan from running.
+   * Returns undefined when there is no terminal to show it in.
    */
-  async function planReadCheck(ctx: ExtensionContext, planId: string): Promise<string[] | undefined> {
+  async function planReview(ctx: { cwd: string; hasUI?: boolean; ui: ExtensionContext["ui"] }, planId: string, mode: "start" | "review"): Promise<{ cancelled: boolean; changes: string[]; agreed: number } | undefined> {
     if (!ctx.hasUI || typeof ctx.ui.custom !== "function") return undefined;
-    const points = (await readDecisions(ctx.cwd)).filter((d) => d.planId === planId && isPlanPointId(d.id) && d.status === "settled");
-    if (!points.length) return [];
-    const items = points.map((d) => ({
-      id: d.id,
-      label: `${decisionMark(d.by)} ${pointLabel(d.id)}  ${d.question}`,
-      description: `定为：${d.choice ?? "（未写）"}${d.by === "researcher" ? "" : d.by === "brief" ? "（材料里写的）" : d.by === "added" ? "（PsyClaw 补的）" : "（惯例）"}`,
-    }));
-    const result = await ctx.ui.custom((tui, theme, keybindings, done) => new WakeOptionsComponent(
-      `开始分析前，逐条确认已读（${items.length} 条）`,
-      `${MARK_LEGEND}\n↑/↓ 看每一条，空格打勾表示看过；全部打勾后按 Enter 开始。有要改的，按 Esc 回去直接说。`,
-      "checklist", items, true, items.length, tui, theme, keybindings, done,
+    const order = (id: string) => { const m = /:([DXA])(\d+)$/.exec(id); return m ? "DXA".indexOf(m[1]!) * 1000 + Number(m[2]) : 1e9; };
+    const points = (await readDecisions(ctx.cwd))
+      .filter((d) => d.planId === planId && /:[DXA]\d+$/.test(d.id) && d.status === "settled" && d.choice && d.choice !== "（不再需要）")
+      .sort((a, b) => order(a.id) - order(b.id));
+    if (!points.length) return { cancelled: false, changes: [], agreed: 0 };
+    const label = (id: string) => id.replace(/^.*:([DXA]\d+)$/, "$1");
+    const items: PlanReviewItem[] = points.map((d) => {
+      const question = d.rq && d.question.startsWith(`${d.rq} `) ? d.question.slice(d.rq.length + 1) : d.question;
+      const basis = d.by === "researcher" ? (d.quote ? `你说过：「${d.quote}」` : undefined)
+        : d.by === "brief" ? (d.quote ? `材料：「${d.quote}」` : undefined)
+          : d.by === "analyst" ? (d.reason ? `惯例：${d.reason}` : undefined)
+            : d.reason ? `PsyClaw 补的：${d.reason}` : undefined;
+      return { id: d.id, label: label(d.id), ...(d.rq ? { rq: d.rq } : {}), by: d.by, question, choice: d.choice!, ...(basis ? { basis } : {}), options: d.options.map((o) => o.label) };
+    });
+    const title = mode === "start" ? `开始分析前看一下方案（${items.length} 条）` : `方案审阅（${items.length} 条）`;
+    const result = await ctx.ui.custom<PlanReviewResult>((tui, theme, keybindings, done) => new PlanReviewComponent(
+      title, items, mode === "start" ? "确定并开始" : "保存", tui, theme, keybindings, done,
     ));
-    const ticked = new Set(result && (result as { type?: string }).type === "submit" ? (result as { selectedIds: string[] }).selectedIds : []);
-    return points.filter((d) => !ticked.has(d.id)).map((d) => pointLabel(d.id));
+    if (!result || result.type !== "submit") return { cancelled: true, changes: [], agreed: 0 };
+    const byId = new Map(points.map((d) => [d.id, d]));
+    let agreed = 0;
+    for (const id of result.agreed) {
+      const d = byId.get(id)!;
+      if (d.by === "researcher" || d.by === "brief") continue;
+      await recordSettled(ctx.cwd, { id, by: "researcher", choice: d.choice!, quote: "（审阅面板里同意）", via: "panel", planId, ...(d.rq ? { rq: d.rq } : {}) });
+      agreed += 1;
+    }
+    const changes: string[] = [];
+    for (const c of result.changed) {
+      const d = byId.get(c.id)!;
+      await recordSettled(ctx.cwd, { id: c.id, by: "researcher", choice: c.label, quote: `（审阅面板里改为：${c.option}) ${c.label}）`, via: "panel", options: d.options, planId, ...(d.rq ? { rq: d.rq } : {}) });
+      changes.push(`${label(c.id)}（${d.question}）：${d.choice} → ${c.label}`);
+    }
+    return { cancelled: false, changes, agreed };
+  }
+
+  /** What the model is told after the review panel at plan start; undefined when the plan may run as decided. */
+  function reviewNote(review: { cancelled: boolean; changes: string[] } | undefined): { block?: string; apply?: string } {
+    if (!review) return {};
+    if (review.cancelled) return { block: "研究者在审阅面板按了 Esc，回到对话，方案没有开始执行。Do not run the analysis. Ask in one short message what they want to change, then wait." };
+    if (review.changes.length) return { apply: `研究者在审阅面板里改了 ${review.changes.length} 项，已记为研究者的决定：${review.changes.join("；")}。Apply these changes in the scripts before running; do not ask again.` };
+    return {};
   }
 
   async function approvePlanFromCard(cwd: string): Promise<string | undefined> {
@@ -3216,6 +3250,22 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   };
 
   // One settings page (11-30): pick a line to switch it. Typed /prefs pet|telemetry on|off still work.
+  // /review (12-01): the plan review panel at any time — every decided point, conventions included.
+  if (!legacyTestApi) pi.registerCommand("review", {
+    description: "审阅分析方案：每条决定的依据和其他做法，可以同意或改选",
+    handler: async (_args, ctx: ExtensionCommandContext) => {
+      const plan = await readActiveAnalysisPlan(ctx.cwd).catch(() => null);
+      if (!plan) { ctx.ui.notify("还没有分析方案。", "info"); return; }
+      const review = await planReview(ctx, plan.id, "review");
+      if (!review) { ctx.ui.notify("这里没有可以显示面板的终端。", "warning"); return; }
+      if (review.cancelled || (!review.changes.length && !review.agreed)) return;
+      ctx.ui.notify(`已记下：同意 ${review.agreed} 条，改了 ${review.changes.length} 条。`, "info");
+      if (review.changes.length) {
+        const running = plan.status === "running" || plan.status === "completed";
+        nudgeModel(`[psyclaw] The researcher changed ${review.changes.length} plan point(s) in the review panel (recorded as theirs): ${review.changes.join("; ")}. ${running ? "The analysis already ran: redo the affected steps with the new choice and update the results and the decision record." : "Use the new choice when you run the analysis."}`);
+      }
+    },
+  });
   if (!legacyTestApi) pi.registerCommand("prefs", {
     description: "设置页：配色、启动横幅宠物、匿名遥测、分析方案是否要你批准",
     handler: async (args, ctx: ExtensionCommandContext) => {
@@ -3817,9 +3867,9 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       decisions: Type.Optional(Type.Array(Type.Object({
         rq: Type.Optional(Type.String({ description: "Research-question label, e.g. RQ2" })),
         question: Type.String(),
-        options: Type.Optional(Type.Array(Type.String())),
-        recommended: Type.Optional(Type.Number({ description: "1-based index of your recommended option" })),
-        by: Type.Optional(Type.Union([Type.Literal("open"), Type.Literal("brief"), Type.Literal("researcher"), Type.Literal("analyst")], { description: "open (default): the researcher decides; brief: the materials settle it (quote them); researcher: the researcher already said it (quote their words); analyst: a convention settles it (reason)" })),
+        options: Type.Optional(Type.Array(Type.String({ description: "open points: 2-3 options; by analyst: the option followed plus 1-2 alternatives used in the field, so the researcher can switch in the review panel" }))),
+        recommended: Type.Optional(Type.Number({ description: "1-based index of your recommended option (by analyst: the one followed)" })),
+        by: Type.Optional(Type.Union([Type.Literal("open"), Type.Literal("brief"), Type.Literal("researcher"), Type.Literal("analyst")], { description: "open (default): the researcher decides; brief: the materials settle it (quote them); researcher: the researcher already said it (quote their words); analyst: a convention settles it (reason: the convention and its source; options: the one followed and its alternatives)" })),
         quote: Type.Optional(Type.String()),
         reason: Type.Optional(Type.String()),
         impact: Type.Optional(Type.Union([Type.Literal("key"), Type.Literal("intent"), Type.Literal("convention")], { description: "key: the choice changes the answer to a research question or the conclusion (at most 4 shown in full); intent: depends on what the researcher wants; convention: the field settles it" })),
@@ -3918,11 +3968,12 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
             return { content: [{ type: "text", text: lines.join("\n") }], details: { planId: plan.id, open: stillOpen.map((d) => d.id) } };
           }
           if (params.approved) {
-            const unread = await planReadCheck(ctx, plan.id);
-            if (unread?.length) {
-              lines.push(`研究者还没逐条确认读过方案（未勾：${unread.join("、")}），方案没有开始执行。Do not run the analysis. Ask in one short message whether they want to change anything in those points, then wait.`);
-              return { content: [{ type: "text", text: lines.join("\n") }], details: { planId: plan.id, status: plan.status, unread } };
+            const review = reviewNote(await planReview(ctx, plan.id, "start"));
+            if (review.block) {
+              lines.push(review.block);
+              return { content: [{ type: "text", text: lines.join("\n") }], details: { planId: plan.id, status: plan.status, reviewCancelled: true } };
             }
+            if (review.apply) lines.push(review.apply);
             const status = await approvePlanFromCard(ctx.cwd);
             if (status === "running") {
               lines.push(`方案 ${plan.id} 已批准，开始执行。Run the analysis as decided now; do not ask the researcher again before the deliverables are done.`);
@@ -4037,9 +4088,9 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
             const question = `${p.rq ? `${p.rq} ` : ""}${p.question}`;
             if (settledBefore.get(p.id)?.question === question) continue;
             if (!p.open) {
-              await recordSettled(ctx.cwd, { id: p.id, question, by: p.by as "brief" | "analyst" | "researcher", choice: p.options![p.recommended! - 1] ?? p.quote ?? p.reason!, ...(p.quote ? { quote: p.quote } : {}), ...(p.reason ? { reason: p.reason } : {}), ...(p.by === "researcher" ? { via: "text" as const } : {}), options, planId: plan.id });
+              await recordSettled(ctx.cwd, { id: p.id, question, by: p.by as "brief" | "analyst" | "researcher", choice: p.options![p.recommended! - 1] ?? p.quote ?? p.reason!, ...(p.quote ? { quote: p.quote } : {}), ...(p.reason ? { reason: p.reason } : {}), ...(p.by === "researcher" ? { via: "text" as const } : {}), options, planId: plan.id, ...(p.rq ? { rq: p.rq } : {}) });
             } else {
-              await recordAsked(ctx.cwd, { id: p.id, question, options, recommendation: p.options![p.recommended! - 1]!, planId: plan.id, context: "plan-message" });
+              await recordAsked(ctx.cwd, { id: p.id, question, options, recommendation: p.options![p.recommended! - 1]!, planId: plan.id, context: "plan-message", ...(p.rq ? { rq: p.rq } : {}) });
             }
           }
           const kept = new Set(numbered.points.map((p) => p.id));
@@ -4356,10 +4407,10 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         });
         let planNote = "";
         if (approveOption && result.selectedIds.includes(approveOption.id)) {
-          const unread = planId ? await planReadCheck(ctx, planId) : undefined;
-          const status = unread?.length ? undefined : await approvePlanFromCard(ctx.cwd);
-          if (unread?.length) planNote = "\n" + `研究者还没逐条确认读过方案（未勾：${unread.join("、")}），方案没有开始执行。Do not run the analysis. Ask in one short message whether they want to change anything in those points, then wait.`;
-          if (status === "running") planNote = "\n方案已批准，状态改为 running：现在执行正式分析。";
+          const review = reviewNote(planId ? await planReview(ctx, planId, "start") : undefined);
+          const status = review.block ? undefined : await approvePlanFromCard(ctx.cwd);
+          if (review.block) planNote = "\n" + review.block;
+          if (status === "running") planNote = "\n方案已批准，状态改为 running：现在执行正式分析。" + (review.apply ? "\n" + review.apply : "");
           else if (status === undefined && planId) planNote = "\n还有待定的决定，方案暂未改为 running：先逐项定完。";
         }
         return {
