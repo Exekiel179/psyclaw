@@ -73,6 +73,7 @@ export function formatCliUsage(): string {
     cmd("/plugin", "", c.white("插件：推荐与管理")),
     cmd("/secret", "", c.white("数据文件只许脚本读；消息里写 @文件:s 也可以")),
     cmd("/brain", "", c.white("PsyClaw 记住了什么")),
+    cmd("/review", "", c.white("审阅分析方案：每条决定的依据和其他做法，可以同意或改选")),
     cmd("/prefs", "", c.white("设置页：宠物、匿名遥测、方案是否要你批准")),
     cmd("/panel", "", c.white("打开科研工作台")),
     cmd("/help", "", c.white("打开使用速览")),

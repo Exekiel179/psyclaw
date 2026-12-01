@@ -564,9 +564,10 @@ const HEADER_PATCHES = [
     all: true,
   },
   {
-    // 12-01 (after the version patch above): the version on its own line under the wordmark, aligned with the letters.
+    // 12-01 (after the version patch above): under the wordmark, aligned with the letters: the version and the lab
+    // (CCPL, Institute of Psychology, CAS), then the project and lab links (OSC 8, clickable where the terminal supports it).
     old: 'return `${top} ${theme.fg("dim", `v${process.env.PSYCLAW_VERSION ?? this.version}`)}\\n${bottom} ${hints}`;',
-    next: 'return `${logoLines.join("\\n")} ${hints}\\n        ${theme.fg("dim", `v${process.env.PSYCLAW_VERSION ?? this.version}`)}`;',
+    next: 'return `${logoLines.join("\\n")} ${hints}\\n        ${theme.fg("dim", `v${process.env.PSYCLAW_VERSION ?? this.version} · 中国科学院心理研究所计算网络心理实验室（CCPL）`)}\\n        ${theme.fg("accent", "\\x1b]8;;https://github.com/Exekiel179/psyclaw\\x1b\\\\github.com/Exekiel179/psyclaw\\x1b]8;;\\x1b\\\\")}${theme.fg("dim", " · ")}${theme.fg("accent", "\\x1b]8;;https://ccpl.psych.ac.cn/\\x1b\\\\ccpl.psych.ac.cn\\x1b]8;;\\x1b\\\\")}`;',
   },
   {
     old: "return this.options.verbose === true || this.settingsManager.getQuietStartup() !== true;",
