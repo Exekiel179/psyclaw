@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.34.0-preview.10 - 2026-12-01（预览版，npm install -g psyclaw@preview）
+
+- 启动横幅改成三行大字，修正 A、W 错位
+- 版本说明更新：命令 10 个，含 /review
+
 ## 0.34.0-preview.9 - 2026-12-01（预览版，npm install -g psyclaw@preview）
 
 - 开工前的审阅面板：每条决定（含惯例）都能看依据、同意或改选，不强制；按来源着色；随时 /review
