@@ -82,18 +82,68 @@ function firstLine(result: any): string {
 }
 
 /**
- * Tool renderer resolver: folded (default) → one dim line per call and nothing for a successful result;
- * an error keeps its first line. Expanded (ctrl+o) → Pi's own renderers, unchanged.
+ * Look-only calls in a row share one line (12-02, user): "读了 3 个文件：a、b、c". Reads, searches and listings
+ * do not change anything, so the researcher needs only what was looked at; writes, edits and runs keep a line
+ * each, and an error always gets its own line. The group is the run of look-only calls since the last other
+ * call or the researcher's last message (breakToolGroup).
+ */
+const LOOK_ONLY = new Set(["read", "grep", "find", "ls"]);
+interface LookGroup { ids: string[]; labels: Map<string, string>; reads: boolean; text: Text; invalidate?: () => void }
+let openGroup: LookGroup | undefined;
+const roles = new Map<string, { group: LookGroup; host: boolean }>();
+
+/** Ends the current run of look-only calls (a new message from the researcher, or another kind of call). */
+export function breakToolGroup(): void {
+  openGroup = undefined;
+}
+
+function groupLine(group: LookGroup, theme: Theme): string {
+  const labels = [...new Set(group.ids.map((id) => group.labels.get(id)).filter((x): x is string => !!x))];
+  const shown = labels.slice(0, 6).join("、") + (labels.length > 6 ? ` 等 ${labels.length} 个` : "");
+  const text = group.reads
+    ? labels.length <= 1 ? `读 ${labels[0] ?? "文件"}` : `读了 ${labels.length} 个文件：${shown}`
+    : group.ids.length <= 1 ? "找文件" : `找了 ${group.ids.length} 次文件`;
+  return `${theme.fg("dim", "·")} ${theme.fg("dim", text)}`;
+}
+
+/**
+ * Tool renderer resolver: folded (default) → one dim line per call, look-only calls in a row merged into one
+ * line, nothing for a successful result, an error's first line kept. The row has no box, background or blank
+ * line around it (renderShell "self"; scripts/rebrand-pi.mjs drops Pi's blank line before self-drawn rows).
+ * Expanded (ctrl+o) → Pi's own renderers.
  */
 export function quietToolRenderer(toolName: string, next: () => Renderers | undefined): Renderers | undefined {
   const base = next();
   if (KEEP_FULL.test(toolName)) return base;
   return {
-    ...(base?.renderShell === undefined ? {} : { renderShell: base.renderShell }),
+    renderShell: "self",
     renderCall(args: any, theme: Theme, context: any) {
       if (context?.expanded && base?.renderCall) return base.renderCall(args, theme, context);
       if (context?.expanded) return new Text(theme.fg("toolTitle", toolName), 0, 0);
-      const took = typeof context?.durationMs === "number" ? `  ${formatDuration(context.durationMs)}` : "";
+      const id = String(context?.toolCallId ?? "");
+      if (LOOK_ONLY.has(toolName) && !context?.isError) {
+        let role = id ? roles.get(id) : undefined;
+        if (!role) {
+          const reads = toolName === "read";
+          if (!openGroup || openGroup.reads !== reads) {
+            openGroup = { ids: [], labels: new Map(), reads, text: new Text("", 0, 0) };
+            role = { group: openGroup, host: true };
+          } else role = { group: openGroup, host: false };
+          role.group.ids.push(id);
+          if (id) roles.set(id, role);
+        }
+        const label = fileOf(args);
+        if (label) role.group.labels.set(id, label);
+        role.group.text.setText(groupLine(role.group, theme));
+        if (role.host) {
+          role.group.invalidate = context?.invalidate;
+          return role.group.text;
+        }
+        role.group.invalidate?.();
+        return new Container();
+      }
+      if (!LOOK_ONLY.has(toolName)) breakToolGroup();
+      const took = typeof context?.durationMs === "number" && context.durationMs >= 1000 ? `  ${formatDuration(context.durationMs)}` : "";
       const mark = context?.isError ? theme.fg("error", "✗") : theme.fg("dim", "·");
       return new Text(`${mark} ${theme.fg("dim", `${toolActivity(toolName, args)}${took}`)}`, 0, 0);
     },

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import extension from "../../src/adapters/pi/extension.js";
-import { commandActivity, formatDuration, quietToolRenderer, toolActivity, WorkTimer } from "../../src/tui/quiet-work.js";
+import { breakToolGroup, commandActivity, formatDuration, quietToolRenderer, toolActivity, WorkTimer } from "../../src/tui/quiet-work.js";
 
 const theme = { fg: (_c: string, t: string) => t } as any;
 const render = (component: any) => component.render(120).join("\n").trim();
@@ -30,6 +30,28 @@ describe("quiet work display", () => {
     expect(render(r.renderResult!({ content: [] } as any, { expanded: true, isPartial: false }, theme, open as any))).toBe("FULL DIFF");
     // The researcher's own answers are never folded.
     expect(quietToolRenderer("psyclaw_ask", () => base)).toBe(base);
+  });
+
+  it("merges look-only calls in a row into one line, keeps writes and errors apart, hides sub-second times (12-02)", () => {
+    breakToolGroup();
+    let redraws = 0;
+    const ctx = (id: string, extra: object = {}) => ({ expanded: false, isError: false, toolCallId: id, invalidate: () => { redraws += 1; }, ...extra }) as any;
+    const read = quietToolRenderer("read", () => undefined)!;
+    expect(read.renderShell).toBe("self");
+    const host = read.renderCall!({ path: "notes/HANDOFF.md" }, theme, ctx("r1"));
+    expect(render(host)).toBe("· 读 HANDOFF.md");
+    expect(render(read.renderCall!({ path: "x/practice_comparison.md" }, theme, ctx("r2")))).toBe(""); // joins the line above
+    read.renderCall!({ path: "x/practice_comparison.md" }, theme, ctx("r3")); // the same file again counts once
+    read.renderCall!({ path: "outputs/task2_report.md" }, theme, ctx("r4"));
+    expect(render(host)).toBe("· 读了 3 个文件：HANDOFF.md、practice_comparison.md、task2_report.md");
+    expect(redraws).toBeGreaterThan(0);
+    // A write breaks the run and keeps its own line; under a second, no time is shown.
+    const write = quietToolRenderer("write", () => undefined)!;
+    expect(render(write.renderCall!({ path: "analysis/scripts/02_model.py" }, theme, ctx("w1", { durationMs: 300 })))).toBe("· 写 02_model.py");
+    expect(render(read.renderCall!({ path: "a/data.csv" }, theme, ctx("r5")))).toBe("· 读 data.csv"); // a new run
+    // An error is shown on its own line.
+    expect(render(read.renderCall!({ path: "a/missing.md" }, theme, ctx("r6", { isError: true })))).toBe("✗ 读 missing.md");
+    breakToolGroup();
   });
 
   it("ticks the working row with the activity and elapsed time, and keeps the last turn's time", () => {
