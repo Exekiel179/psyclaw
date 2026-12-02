@@ -130,7 +130,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
   },
   {
     id: "custom",
-    name: "自定义 OpenAI 兼容接口",
+    name: "添加自定义 OpenAI 兼容接口…",
     baseUrl: "",
     api: "openai-completions",
     apiKeyEnv: "PSYCLAW_CUSTOM_API_KEY",
@@ -344,6 +344,22 @@ function providerConfig(input: ProviderConfigInput): Record<string, unknown> {
 }
 
 /** Persist provider metadata and, when supplied, the key in Pi's auth store. */
+/**
+ * Saves only an API key, in Pi's credential store, for a provider Pi already knows (12-02: Mistral, Groq, xAI,
+ * OpenRouter… have no PsyClaw preset; /model asked for no key and then failed for want of one). Nothing is
+ * written to models.json, so Pi's own provider definition (base URL, models) stays as it is.
+ */
+export async function saveProviderKey(providerId: string, apiKey: string, options: { agentDir?: string } = {}): Promise<void> {
+  const key = apiKey.trim();
+  if (!key) return;
+  const agentDir = options.agentDir ?? getAgentDir();
+  await mkdir(agentDir, { recursive: true });
+  const entry = fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent"));
+  const { AuthStorage } = await import(pathToFileURL(join(dirname(entry), "core", "auth-storage.js")).href);
+  const auth = AuthStorage.create(join(agentDir, "auth.json"));
+  await auth.modify(providerId, async () => ({ type: "api_key", key }));
+}
+
 export async function saveProviderConfig(input: ProviderConfigInput, options: { agentDir?: string } = {}): Promise<SetupResult> {
   const agentDir = options.agentDir ?? getAgentDir();
   const modelsPath = join(agentDir, "models.json");

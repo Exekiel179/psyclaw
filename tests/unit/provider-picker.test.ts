@@ -47,7 +47,7 @@ describe("custom provider preset", () => {
     const custom = PROVIDER_PRESETS.find((preset) => preset.id === "custom");
     expect(custom).toEqual(expect.objectContaining({
       id: "custom",
-      name: "自定义 OpenAI 兼容接口",
+      name: "添加自定义 OpenAI 兼容接口…",
       api: "openai-completions",
       apiKeyEnv: "PSYCLAW_CUSTOM_API_KEY",
       models: [],

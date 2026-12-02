@@ -1,6 +1,6 @@
 import { createEditToolDefinition, DefaultPackageManager, getAgentDir, SettingsManager, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext, type InputEvent, type InputEventResult } from "@earendil-works/pi-coding-agent";
 import { withArgRepair } from "./arg-repair.js";
-import { applyAnswers, applyReply, ATTR_ZH, cardItems, cardText, planMessage as estimandPlanMessage, toConfirm as estimandsToConfirm, gaps as estimandGaps, loadSpec, MAX_CONFIRMS, materialsText, recordResult, researchQuestionLabels, saveSpec, settleByRecommendation, SPEC_JSON, SPEC_MD, stale as estimandStale, writeSpec, type Answer } from "../../analysis/estimand.js";
+import { materialsText, researchQuestionLabels } from "../../research/materials.js";
 import {
   APPROVAL_QUESTION, APPROVAL_QUESTION_B, DecisionModel, type DeciderQuestion, type DeciderCheck,
   HAS_QUESTION_QUESTION, HAS_QUESTION_QUESTION_B, ROUTE_QUESTION, ROUTE_QUESTION_B, WRITING_SKILL_QUESTION, WRITING_SKILL_QUESTION_B,
@@ -32,7 +32,7 @@ import { readProject } from "../../research/ledger.js";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { spawn } from "node:child_process";
 import { lstat, mkdir, readFile, rename, rmdir } from "node:fs/promises";
-import { PROVIDER_PRESETS, providerCredentialSource, saveProviderConfig } from "../../setup.js";
+import { saveProviderKey, PROVIDER_PRESETS, providerCredentialSource, saveProviderConfig } from "../../setup.js";
 import { dirname } from "node:path";
 import type { ResearchParadigm } from "../../core/contracts.js";
 import { fileURLToPath } from "node:url";
@@ -345,20 +345,32 @@ async function promptProviderText(
 }
 
 /** Interactive setup for the built-in `custom` OpenAI-compatible provider. */
+/**
+ * A custom OpenAI-compatible interface (12-02: several can be kept side by side). Each gets its own provider id
+ * (custom-<name>), its own key and its own models; saving one with an existing name updates that one only.
+ */
+export function customProviderId(name: string): { id: string; apiKeyEnv: string } | undefined {
+  const slug = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+  if (!slug) return undefined;
+  return { id: `custom-${slug}`, apiKeyEnv: `PSYCLAW_CUSTOM_${slug.toUpperCase().replace(/-/g, "_")}_API_KEY` };
+}
+
 async function configureCustomProvider(ctx: ExtensionCommandContext): Promise<{
+  id: string;
+  apiKeyEnv: string;
   baseUrl: string;
-  modelId: string;
+  modelIds: string[];
   apiKey?: string;
 } | undefined> {
   const preset = PROVIDER_PRESETS.find((item) => item.id === "custom");
   if (!preset) throw new Error("内置 custom Provider 预设缺失");
   if (!ctx.hasUI || typeof ctx.ui.custom !== "function") {
-    throw new Error("请在交互式终端运行 /model，选「添加或配置模型服务」再选「自定义 OpenAI 兼容接口」，并填写 Base URL 与模型 ID");
+    throw new Error("请在交互式终端运行 /model，选「添加或配置模型服务」再选「添加自定义 OpenAI 兼容接口」，并填写名称、Base URL 与模型 ID");
   }
   const baseUrlRaw = await promptProviderText(
     ctx,
-    "自定义 Provider · Base URL",
-    "例如 https://api.example.com/v1（须为 http/https，不含凭据）",
+    "自定义接口 · Base URL",
+    "例如 https://api.mistral.ai/v1（须为 http/https，不含凭据）",
   );
   if (baseUrlRaw === undefined) return undefined;
   let baseUrl = "";
@@ -367,23 +379,35 @@ async function configureCustomProvider(ctx: ExtensionCommandContext): Promise<{
   } catch (error) {
     throw new Error(error instanceof Error ? error.message : "Base URL 无效");
   }
-  if (!baseUrl) throw new Error("自定义 Provider 必须填写 Base URL");
-  const modelId = await promptProviderText(
+  if (!baseUrl) throw new Error("自定义接口必须填写 Base URL");
+  let host = "";
+  try { host = new URL(baseUrl).hostname.replace(/^(api|www)\./, "").split(".")[0] ?? ""; } catch { /* named below */ }
+  const nameRaw = await promptProviderText(
     ctx,
-    "自定义 Provider · 模型 ID",
-    "填写网关要求的模型名，例如 gpt-4o-mini 或 deepseek-chat",
+    "自定义接口 · 名称",
+    "用来区分不同的接口，例如 mistral、lab-gateway；同名会更新原来那个",
+    host,
   );
-  if (modelId === undefined) return undefined;
-  if (!modelId || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/.test(modelId)) {
-    throw new Error("模型 ID 无效；请使用字母数字及 . _ : / -");
+  if (nameRaw === undefined) return undefined;
+  const ids = customProviderId(nameRaw);
+  if (!ids) throw new Error("名称无效；请用字母、数字或短横线");
+  const modelRaw = await promptProviderText(
+    ctx,
+    "自定义接口 · 模型 ID",
+    "填写接口要求的模型名，可以填多个、用逗号分隔，例如 mistral-large-latest, mistral-small-latest",
+  );
+  if (modelRaw === undefined) return undefined;
+  const modelIds = [...new Set(modelRaw.split(/[,，\s]+/).map((m) => m.trim()).filter(Boolean))];
+  if (!modelIds.length || modelIds.some((m) => !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/.test(m))) {
+    throw new Error("模型 ID 无效；请使用字母数字及 . _ : / -，多个用逗号分隔");
   }
-  const key = await promptProviderKey(ctx, preset.name, preset.apiKeyEnv);
+  const key = await promptProviderKey(ctx, `自定义接口 ${ids.id}`, ids.apiKeyEnv);
   if (key === undefined) return undefined;
-  const credential = await providerCredentialSource(preset);
+  const credential = await providerCredentialSource({ ...preset, id: ids.id, apiKeyEnv: ids.apiKeyEnv });
   if (!key && credential === "missing") {
-    throw new Error(`未找到 ${preset.apiKeyEnv}；请输入 API Key 后再继续`);
+    throw new Error(`${ids.id} 还没有 API Key；请输入密钥后再继续`);
   }
-  return { baseUrl, modelId, ...(key ? { apiKey: key } : {}) };
+  return { ...ids, baseUrl, modelIds, ...(key ? { apiKey: key } : {}) };
 }
 
 function parseModelRef(args: string): { provider: string; id: string } {
@@ -1555,7 +1579,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     }
     return { verdicts: items.map((x) => askResearcherCache.get(key(x))), missing };
   };
-  // --- analysis (estimand) mode ------------------------------------------------------------
+  // The researcher's own messages in this session, joined (materials for RQ labels and quotes).
   const userTexts = (ctx: { sessionManager?: unknown }): string => {
     try {
       const branch = (ctx.sessionManager as { getBranch?: () => unknown[] } | undefined)?.getBranch?.() ?? [];
@@ -1567,16 +1591,12 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       }).join("\n");
     } catch { return ""; }
   };
-  const estimandRqs = (cwd: string, ctx: { sessionManager?: unknown }) => researchQuestionLabels(`${materialsText(cwd)}\n${userTexts(ctx)}`);
-  const estimandReport = (cwd: string) => ["results/report.md", "analysis/report.md"].find((f) => existsSync(join(cwd, f))) ?? "outputs/report.md";
-  let estimandNudges = 0;
   let planSubmitTries = 0;
   let missingTries = 0;
   let intentGateTries = 0;
   let practiceNudges = 0;
   let askGateTries = 0;
   let restateGateTries = 0;
-  let estimandWorkStarted = false;
   // Skills seen in the last system prompt; psyclaw_skill finds and loads from it.
   let skillRegistry: RegisteredSkill[] = [];
   // Research stage (analyst / writer) chosen by routing; it picks the research prompt section.
@@ -1711,13 +1731,12 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   // Tools only the research workflow uses; basic mode hides them (Pi's own tools, skills,
   // MCP and the choice box stay). Other active tools, such as ones added on the command line, are kept.
   // Tools each mode leaves out. basic: only Pi's tools, skills, MCP and the choice box. research: the
-  // research workflow, no estimand tool. analysis (estimand): data tools and psyclaw_spec, no research
-  // workflow tools. Other active tools, such as ones added on the command line, are kept.
-  const MANAGED_TOOLS = ["psyclaw_workbench", "psyclaw_data_profile", "psyclaw_read_results", "psyclaw_recall_output", "psyclaw_plan", "psyclaw_cite", "psyclaw_ars_multi_agent", "psyclaw_ensure_pdf_engine", "psyclaw_spec", "psyclaw_intent", "psyclaw_brain", "psyclaw_check"];
+  // research workflow. (The analysis/estimand mode and its psyclaw_spec tool were removed on 12-02.)
+  // Other active tools, such as ones added on the command line, are kept.
+  const MANAGED_TOOLS = ["psyclaw_workbench", "psyclaw_data_profile", "psyclaw_read_results", "psyclaw_recall_output", "psyclaw_plan", "psyclaw_cite", "psyclaw_ars_multi_agent", "psyclaw_ensure_pdf_engine", "psyclaw_intent", "psyclaw_brain", "psyclaw_check"];
   const MODE_TOOLS: Record<PsyClawSessionMode, string[]> = {
     basic: [],
-    research: MANAGED_TOOLS.filter((name) => name !== "psyclaw_spec"),
-    estimand: ["psyclaw_data_profile", "psyclaw_read_results", "psyclaw_recall_output", "psyclaw_spec", "psyclaw_brain"],
+    research: MANAGED_TOOLS,
   };
   let managedAvailable: string[] | undefined;
   const syncModeTools = (mode: PsyClawSessionMode) => {
@@ -1975,16 +1994,6 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     }
   });
   if (!legacyTestApi && typeof pi.on === "function") pi.on("agent_end", async (event, ctx) => {
-    // Analysis mode end gate: once a specification exists, list what is missing (at most 6 times).
-    try {
-      if (restoreSessionMode(ctx?.sessionManager) === "estimand" && ctx?.cwd && (estimandWorkStarted || existsSync(join(ctx.cwd, SPEC_JSON))) && estimandNudges < 6) {
-        const left = estimandGaps(ctx.cwd, loadSpec(ctx.cwd), estimandRqs(ctx.cwd, ctx), estimandReport(ctx.cwd));
-        if (left.length) {
-          estimandNudges += 1;
-          nudgeModel(`[psyclaw] The analysis is not finished yet:\n- ${left.join("\n- ")}`);
-        }
-      }
-    } catch { /* the gate never blocks the turn's bookkeeping */ }
     // Research mode: a report without 做法对照 (or with one older than the decision record) gets a nudge, twice at most.
     try {
       if (restoreSessionMode(ctx?.sessionManager) === "research" && ctx?.cwd && practiceNudges < 2) {
@@ -2031,7 +2040,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     syncModeTools(restored);
     let modeBlock = sessionModePrompt(restored, restored === "research" ? restoreStage(ctx?.sessionManager) : undefined);
     if (ctx?.cwd && restored !== "basic") {
-      const block = await brainPromptBlock(ctx.cwd, restored === "estimand" ? "analysis" : restoreStage(ctx?.sessionManager)).catch(() => "");
+      const block = await brainPromptBlock(ctx.cwd, restoreStage(ctx?.sessionManager)).catch(() => "");
       if (block) modeBlock = `${modeBlock}\n\n${block}`;
     }
     if (restored === "research" && ctx && !ctx.hasUI) modeBlock = `${modeBlock}\n\n${unattendedAnalysisPrompt()}`;
@@ -2738,12 +2747,6 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     }
     const placeholder = maskedPlaceholderReason(event.toolName, event.input);
     if (placeholder) return { block: true, reason: placeholder };
-    // analysis/spec.json and spec.md are written by code only (psyclaw_spec).
-    const specPath = /analysis\/spec\.(json|md)/;
-    const writesSpec = (event.toolName === "write" || event.toolName === "edit")
-      ? specPath.test(String((event.input as { path?: unknown })?.path ?? ""))
-      : event.toolName === "bash" && specPath.test(commandText ?? "") && /(>|\btee\b|\bsed\s+-i|\bmv\b|\bcp\b|\brm\b|open\([^)]*["']w)/.test(commandText ?? "");
-    if (writesSpec) return { block: true, reason: `${SPEC_JSON} and ${SPEC_MD} are written by code; use psyclaw_spec.` };
     // Workspace layout (project/layout.ts): a new file goes where it belongs. Interactive sessions only;
     // unattended runs follow the paths their task names.
     if (event.toolName === "write" && ctx.hasUI && existsSync(join(ctx.cwd, ".psyclaw", "project.json"))) {
@@ -2754,19 +2757,9 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     moveTimeoutPrefix(event.toolName, event.input);
     applyShellTimeout(event.toolName, event.input);
     const script = event.toolName === "bash" && commandText ? scriptInCommand(commandText) : undefined;
-    const currentMode = restoreSessionMode(ctx.sessionManager);
-    if (currentMode === "estimand" && ["bash", "write", "edit"].includes(event.toolName)) estimandWorkStarted = true;
     if (script) {
       const refusal = await confirmatoryRunGate(ctx, script);
       if (refusal) return { block: true, reason: refusal };
-      // Analysis mode: analysis scripts wait until at least one estimand is confirmed (exploration still runs).
-      if (currentMode === "estimand" && !/explor|eda|profile|check|inspect|codebook/i.test(script)) {
-        const spec = loadSpec(ctx.cwd);
-        const confirmed = spec ? Object.values(spec.estimands).some((e) => e.confirmed_at) : false;
-        if (!confirmed) {
-          return { block: true, reason: `[psyclaw] Analysis mode: write the estimands with psyclaw_spec action=write and confirm them with action=confirm before running analysis scripts such as ${script}. Exploration scripts (explore, eda, profile, check in the name) can run now.` };
-        }
-      }
       scriptRuns.add(event.toolCallId);
     }
     shellClock.start(event.toolName, event.toolCallId, commandText);
@@ -3141,7 +3134,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
             id,
             label: preset.name,
             description: id === "custom"
-              ? "自建/第三方 OpenAI 兼容网关：填写 Base URL、模型 ID 与 API Key"
+              ? "再加一个 OpenAI 兼容接口：填写 Base URL、名称、模型 ID 与 API Key；已有的不会被覆盖"
               : `${id} · ${providers.get(id)?.length ?? preset.models.length} 个模型`,
             current: id === current,
           })));
@@ -3156,8 +3149,11 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           const preset = PROVIDER_PRESETS.find((item) => item.id === "custom")!;
           await saveProviderConfig({
             ...preset,
+            id: custom.id,
+            name: custom.id,
+            apiKeyEnv: custom.apiKeyEnv,
             baseUrl: custom.baseUrl,
-            models: [{ id: custom.modelId, name: custom.modelId }],
+            models: custom.modelIds.map((id) => ({ id, name: id })),
             ...(custom.apiKey ? { apiKey: custom.apiKey } : {}),
           });
           const refreshed = await Promise.race([
@@ -3169,12 +3165,12 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
             return;
           }
           const selected = ctx.modelRegistry.getAll().find((model) =>
-            model.provider === "custom" && model.id === custom.modelId);
-          if (!selected) throw new Error(`自定义模型未出现在目录中：custom/${custom.modelId}；请检查 Base URL 后重试`);
+            model.provider === custom.id && model.id === custom.modelIds[0]);
+          if (!selected) throw new Error(`自定义模型未出现在目录中：${custom.id}/${custom.modelIds[0]}；请检查 Base URL 后重试`);
           const changed = await pi.setModel(selected);
-          if (!changed) throw new Error("未找到 custom 的可用凭据；请在 /model 里重新配置自定义服务并输入 API Key");
-          await saveDefaultModel("custom", selected.id);
-          ctx.ui.notify(`已切换并设为默认模型：custom/${selected.id}（${custom.baseUrl}）`, "info");
+          if (!changed) throw new Error(`未找到 ${custom.id} 的可用凭据；请在 /model 里重新选这个接口并输入 API Key`);
+          await saveDefaultModel(custom.id, selected.id);
+          ctx.ui.notify(`已保存自定义接口 ${custom.id}（${custom.modelIds.length} 个模型），并切换到 ${custom.id}/${selected.id}。其他自定义接口都保留着。`, "info");
           return;
         }
 
@@ -3215,6 +3211,21 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
             return;
           }
           models = ctx.modelRegistry.getAll().filter((model) => model.provider === requested);
+        }
+        // A provider Pi knows but PsyClaw has no preset for (Mistral, Groq, xAI, OpenRouter…): ask for its key when
+        // it has none, and keep the key in Pi's credential store; Pi's own provider definition is used (12-02).
+        if (!preset && models.length > 0 && ctx.hasUI && typeof ctx.ui.custom === "function") {
+          const hasKey = ctx.modelRegistry.getAvailable().some((model) => model.provider === requested);
+          const envName = `${requested.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_API_KEY`;
+          const name = ctx.modelRegistry.getProviderDisplayName(requested);
+          const key = await promptProviderKey(ctx, hasKey ? `${name}（已有密钥，留空则继续用）` : name, envName);
+          if (key === undefined) return;
+          if (!key && !hasKey) throw new Error(`${name} 还没有 API Key：请输入密钥后再继续（也可以设环境变量 ${envName}）`);
+          if (key) {
+            await saveProviderKey(requested, key);
+            await Promise.race([ctx.modelRegistry.refresh(), new Promise((resolve) => setTimeout(resolve, 5_000))]);
+            models = ctx.modelRegistry.getAll().filter((model) => model.provider === requested);
+          }
         }
         const selected = models.find((model) => model.id === selectedId);
         if (!selected) throw new Error(`No model selected for provider: ${requested}`);
@@ -3706,142 +3717,6 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   });
 
 
-  pi.registerTool({
-    name: "psyclaw_spec",
-    label: "估计量说明书",
-    description: "The analysis specification (analysis mode): analysis/spec.json, one estimand per quantity the study reports. action=write: estimands {E1: {rq, quantity, shell, attrs: {population, outcome, contrast, summary, model, adjustment, missing, interval}}}, each attribute {value, by: brief|researcher, quote} or {by: analyst|open, options: [...], recommended: <number>, reason}; estimands not given are kept, null removes one without a result. action=confirm (no id): code returns one numbered message with every open choice of every estimand still to confirm; post it as your whole reply and stop. action=answers: the researcher's one reply (quote, answers [{item: E1.2, option or text}], rest, additions). action=confirm id=E1: choice boxes for an estimand the reply left unclear. action=record id, values, evidence_file: the numbers of a confirmed estimand and the output file that holds them. action=waive id, reason. action=status: what is still missing.",
-    parameters: Type.Object({
-      action: Type.Union([Type.Literal("write"), Type.Literal("confirm"), Type.Literal("answers"), Type.Literal("record"), Type.Literal("waive"), Type.Literal("status")]),
-      answers: Type.Optional(Type.Array(Type.Object({ item: Type.String({ description: "E1.2" }), option: Type.Optional(Type.Number({ description: "1-based option number" })), text: Type.Optional(Type.String({ description: "The researcher's own approach, in their words" })) }))),
-      rest: Type.Optional(Type.Union([Type.Literal("recommended"), Type.Literal("open")])),
-      quote: Type.Optional(Type.String({ description: "answers: the researcher's reply, unchanged" })),
-      additions: Type.Optional(Type.Array(Type.String())),
-      estimands: Type.Optional(Type.Object({}, { additionalProperties: true })),
-      id: Type.Optional(Type.String()),
-      values: Type.Optional(Type.Object({}, { additionalProperties: true })),
-      evidence_file: Type.Optional(Type.String()),
-      reason: Type.Optional(Type.String()),
-    }),
-    executionMode: "sequential",
-    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-      const out = (text: string, isError = false) => ({ content: [{ type: "text" as const, text }], details: undefined, ...(isError ? { isError: true as const } : {}) });
-      try {
-        const cwd = ctx.cwd;
-        if (params.action === "write") {
-          return out(writeSpec(cwd, params.estimands, estimandRqs(cwd, ctx), `${materialsText(cwd)}\n${userTexts(ctx)}`, userTexts(ctx)));
-        }
-        if (params.action === "status") {
-          const left = estimandGaps(cwd, loadSpec(cwd), estimandRqs(cwd, ctx), estimandReport(cwd));
-          return out(left.length ? `Still missing:\n- ${left.join("\n- ")}` : "The specification is complete: every estimand confirmed and recorded, and the report holds every number.");
-        }
-        const s = loadSpec(cwd);
-        const id = String(params.id ?? "").trim();
-        if (s && params.action === "confirm" && !id) {
-          const ids = estimandsToConfirm(s);
-          if (!ids.length) return out("Every estimand is confirmed.");
-          const share = shellClock.budgetLeftShare();
-          if (share !== undefined && share < 0.4) {
-            const notes = ids.flatMap((x) => settleByRecommendation(s, x, "not put to the researcher because of the time limit"));
-            saveSpec(cwd, s);
-            return out([`${ids.join(", ")}: confirmed without asking (time budget nearly used).`, ...notes, "Run the analysis and record the results now; say in the report which choices the researcher did not see."].join("\n"));
-          }
-          return out([`Post the message below to the researcher as your whole reply, unchanged, then stop and wait. Record their reply with psyclaw_spec action=answers.`, "", estimandPlanMessage(s, ids)].join("\n"));
-        }
-        if (s && params.action === "answers") {
-          const quote = String(params.quote ?? "").trim();
-          if (!quote) throw new Error("answers needs quote: the researcher's reply, unchanged");
-          const ids = estimandsToConfirm(s);
-          const r = applyReply(s, ids, (params.answers ?? []) as Array<{ item: string; option?: number; text?: string }>, params.rest === "recommended" ? "recommended" : "open");
-          saveSpec(cwd, s);
-          for (const x of r.settled) {
-            await recordSettled(cwd, { id: `${x.id}.${x.attr}`, question: `${x.id} ${ATTR_ZH[x.attr]}`, by: "researcher", choice: x.choice, quote, via: "text" }).catch(() => undefined);
-          }
-          const additions = (params.additions ?? []).map((a) => String(a).trim()).filter(Boolean);
-          return out([
-            ...r.notes,
-            ...(additions.length ? [`The researcher wants these too: ${additions.join("; ")}. Add them as estimands (action=write, by "researcher" with their words) or to the shells, and report them.`] : []),
-            r.left.length ? `Still unconfirmed: ${r.left.join(", ")}. Ask only what the reply left unclear (action=confirm id=…).` : "Every estimand is confirmed. Run the analysis now; do not ask the researcher again before the deliverables are done.",
-          ].join("\n"));
-        }
-        const e = s?.estimands[id];
-        if (!s || !e) throw new Error(`No estimand ${id || "(id missing)"}. Write the specification with action=write first.`);
-        if (params.action === "waive") {
-          if (String(params.reason ?? "").trim().length < 12) throw new Error("Give the reason it cannot be computed.");
-          e.waived = String(params.reason).trim();
-          saveSpec(cwd, s);
-          return out(`Waived ${id}.`);
-        }
-        if (params.action === "record") {
-          const msg = recordResult(cwd, s, id, params.values, String(params.evidence_file ?? ""));
-          saveSpec(cwd, s);
-          return out(msg);
-        }
-        // confirm: one choice box per open item, recommendation first so Enter takes it.
-        if (e.confirmed_at && !estimandStale(e)) return out(`${id} is already confirmed.`);
-        if ((e.confirms ?? 0) >= MAX_CONFIRMS) throw new Error(`${id} was already put to the researcher ${MAX_CONFIRMS} times. Use your recommendation for what is still open (by "analyst" with the reason "the researcher did not choose") and go on.`);
-        // Time budget: with under 40% left, settle the rest by recommendation so the analysis can run.
-        const share = shellClock.budgetLeftShare();
-        if (share !== undefined && share < 0.4) {
-          const notes = settleByRecommendation(s, id, "not put to the researcher because of the time limit");
-          saveSpec(cwd, s);
-          return out([`${id}: confirmed without a card (time budget nearly used).`, ...notes, "Run the analysis and record the results now; say in the report which choices the researcher did not see."].join("\n"));
-        }
-        // The researcher's own words come first: no confirmation before they have answered once (in chat, or on a card).
-        const userTurns = (() => {
-          try {
-            const branch = (ctx.sessionManager as { getBranch?: () => unknown[] } | undefined)?.getBranch?.() ?? [];
-            // Only the researcher's own messages count, not PsyClaw's own nudges ("[psyclaw] ...").
-            return branch.filter((entry) => {
-              const m = (entry as { message?: { role?: string; content?: unknown } }).message;
-              if (m?.role !== "user") return false;
-              const c = m.content;
-              const text = typeof c === "string" ? c : Array.isArray(c) ? c.map((x) => (x as { text?: string }).text ?? "").join("") : "";
-              return !text.trimStart().startsWith("[psyclaw]");
-            }).length;
-          } catch { return 2; }
-        })();
-        const answeredOnCard = (await readDecisions(cwd).catch(() => [])).some((d) => (d as { by?: string }).by === "researcher");
-        if (ctx.hasUI && userTurns < 2 && !answeredOnCard) {
-          return out("Before the first confirmation, ask the researcher in chat, openly, how they planned to analyse each research question (sample, outcome coding, model, covariates, what to report), and stop until they answer. Then put their words into the specification (by \"researcher\" with the quote) and confirm what is still open.", true);
-        }
-        const items = cardItems(e);
-        if (!ctx.hasUI) {
-          return out(`No terminal to show the confirmation. Ask the researcher in chat, then write their answers with action=write (by "researcher", their words as the quote):\n${cardText(id, e, items)}`, true);
-        }
-        const card = `C${s.cards + 1}`;
-        const answers: Answer[] = [];
-        for (const it of items) {
-          const title = it.attr === "report"
-            ? `${id}（${e.rq}）报告：${e.shell}`
-            : `${id}（${e.rq}）${e.quantity}\n${ATTR_ZH[it.attr]}：选一项（第一项是推荐）`;
-          const order = it.attr === "report" ? [0] : [it.recommended - 1, ...it.options.map((_o, i) => i).filter((i) => i !== it.recommended - 1)];
-          const labels = order.map((i, k) => `${it.options[i]}${k === 0 ? "（推荐）" : ""}`);
-          const other = it.attr === "report" ? "还要补报别的（我来写）" : "别的做法（我来写）";
-          const picked = await ctx.ui.select(title, [...labels, other], { timeout: 300_000 });
-          if (picked === undefined) { answers.push({ kind: "none" }); continue; }
-          if (picked === other) {
-            const text = (await ctx.ui.input(`${id} ${it.attr === "report" ? "还要报告什么" : ATTR_ZH[it.attr]}：写明你要的做法`, "", { timeout: 300_000 }))?.trim() ?? "";
-            answers.push({ kind: "other", text });
-            continue;
-          }
-          answers.push({ kind: "option", index: order[labels.indexOf(picked)]! });
-        }
-        s.cards += 1;
-        e.confirms = (e.confirms ?? 0) + 1;
-        const notes = applyAnswers(s, id, card, items, answers);
-        saveSpec(cwd, s);
-        for (const [i, it] of items.entries()) {
-          const a = answers[i];
-          if (it.attr === "report" || !a || a.kind === "none") continue;
-          const choice = a.kind === "option" ? it.options[a.index]! : a.text || "（别的，没写明）";
-          await recordSettled(cwd, { id: `${id}.${it.attr}`, question: `${id} ${ATTR_ZH[it.attr]}`, by: "researcher", choice, quote: choice, via: "terminal" }).catch(() => undefined);
-        }
-        return out(notes.join("\n"));
-      } catch (error) {
-        return out(error instanceof Error ? error.message : String(error), true);
-      }
-    },
-  });
 
   pi.registerTool({
     name: "psyclaw_brain",
