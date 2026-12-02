@@ -176,7 +176,7 @@ export function renderPlanMessage(plan: PlanSummary, points: NumberedPoint[], ad
     // 12-01: the settled points are not listed here any more. A long list was retold by the model as one line
     // ("◐ D7–D27：…，不再问你") and approved unread; the review panel shows each point with its basis and
     // alternatives, read from the decision record, before the analysis starts (and on /review at any time).
-    heading("已定下的（开始前会打开审阅面板，每条都能看依据、同意或改选）");
+    heading("已定下的（你批准方案时会打开审阅面板，每条都能看依据、同意或改选）");
     const yours = settled.filter((p) => decisionMark(p.by) === MARK_YOU);
     const conv = settled.filter((p) => decisionMark(p.by) === MARK_CONVENTION);
     const span = (ps: NumberedPoint[]) => ps.map((p) => `D${p.n}`).join("、");

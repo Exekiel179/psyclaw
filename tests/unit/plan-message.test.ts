@@ -67,7 +67,7 @@ describe("plan message", () => {
     expect(msg).toMatch(/### 二、其余待你定的[\s\S]*- ○ \*\*D2\*\*（RQ1） Covariates：推荐 2\) age, sex；也可以 1\) none/);
     expect(msg).toMatch(/### 三、我打算补的分析[\s\S]*- ○ Per-country estimates：countries may differ/);
     expect(msg).toContain("● 你定的");
-    expect(msg).toMatch(/### 四、已定下的（开始前会打开审阅面板[\s\S]*◐ 按惯例定下的 1 条：D3/);
+    expect(msg).toMatch(/### 四、已定下的（你批准方案时会打开审阅面板[\s\S]*◐ 按惯例定下的 1 条：D3/);
   });
 
   it("settles a point the researcher already said, with their words", () => {
