@@ -11,6 +11,12 @@ import { dirname } from "node:path";
  * (0.34.0-preview.6) shows its own entry if it has one, else the entry of the release it previews (0.34.0).
  */
 export const WHATS_NEW: Record<string, readonly string[]> = {
+  "0.34.2": [
+    "/model 可以直接配置 Mistral、Groq、xAI、OpenRouter 等服务：选好模型后会请你填 API Key",
+    "自定义 OpenAI 兼容接口可以存多个，各自有名称、密钥和模型，新加的不会覆盖旧的",
+    "读报告、笔记和交接记录时保留全文；转述文件内容会说明出处，汇报结果时每个数都带上它的模型和条件",
+    "Shift+Tab 只在基础和研究两种模式之间切换（分析模式已移除）",
+  ],
   "0.34.1": [
     "新命令 /pack：把这一轮分析打成一个压缩包（脚本、结果、报告、决定记录、运行环境和重现说明）；数据默认不放，/secret 标记的文件始终不放",
     "/skill 页更清楚：分成“本机已有”和“推荐安装”两部分，每个 skill 标出来自哪个程序或用来做什么；内置和 MCP 服务器自带的 skill 不再列出",
