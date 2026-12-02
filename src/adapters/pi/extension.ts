@@ -150,7 +150,8 @@ import {
 import { assertHumanVerifyGate, formatVerifyChecklist, isPlanRitualConfirm, PLAN_RITUAL_PHRASE, ensureDefaultVerifyChecklist, loadVerifyChecklist, recordHumanVerification } from "../../verify/checklist.js";
 import { formatSessionHelp, formatSessionHelpBrief } from "../../session/help.js";
 import { openResearchWorkbench } from "../../panel/workbench.js";
-import { quietToolRenderer, whatsNewBanner, WorkTimer } from "../../tui/quiet-work.js";
+import { breakToolGroup, quietToolRenderer, whatsNewBanner, WorkTimer } from "../../tui/quiet-work.js";
+import { activeLang, installCommandTexts, LANGS, saveLang, type Lang } from "../../i18n.js";
 import { activePalette, savePalette } from "../../branding.js";
 import { discoverMcpSkills, knownMcpSkills, mcpSkillNamed } from "../../skills/mcp-skills.js";
 import { registerFileRewind } from "../../project/file-rewind.js";
@@ -1518,7 +1519,10 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       if (model && typeof registryApi?.complete === "function" && cwd) {
         try {
           const intent = await readIntent(cwd).catch(() => undefined);
-          const context = { intent: intent ? intentBrief(intent) : "", materials: [materialsText(cwd), ...(intent?.said.map((x) => x.text) ?? [])].join("\n\n") };
+          // Method knowledge about which choices belong to the researcher (brain decisions/ pages, 12-02).
+          const knowledge = (await loadBrain(cwd).catch(() => [])).filter((p) => areaOf(p.id) === "decisions" && p.status === "confirmed")
+            .map((p) => `## ${p.title}\n${p.body}`).join("\n\n");
+          const context = { intent: intent ? intentBrief(intent) : "", materials: [materialsText(cwd), ...(intent?.said.map((x) => x.text) ?? [])].join("\n\n"), knowledge };
           const prompt = askResearcherPrompt(todo, context, plan);
           const reply = await Promise.race([
             registryApi.complete(model, { systemPrompt: prompt.system, messages: [{ role: "user", content: prompt.user, timestamp: Date.now() }] }, { maxTokens: 200 + 30 * todo.length + (plan ? 600 : 0), temperature: 0 }),
@@ -1872,6 +1876,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   if (!legacyTestApi && typeof pi.on === "function") {
     pi.on("agent_start", (_event, ctx) => {
       runStartedAt = Date.now() - 1000;
+      breakToolGroup(); // a new message from the researcher starts a new run of look-only calls
       if (ctx?.hasUI) workTimer.start(ctx.ui);
       turnStartedForLayout = Date.now() - 1000;
     });
@@ -3266,9 +3271,9 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       }
     },
   });
-  if (!legacyTestApi) pi.registerCommand("prefs", {
-    description: "设置页：配色、启动横幅宠物、匿名遥测、分析方案是否要你批准",
-    handler: async (args, ctx: ExtensionCommandContext) => {
+  // One settings page (12-02, user): PsyClaw's settings plus Pi's own engine settings under 高级 (Advanced).
+  // /settings is the command; /prefs stays as an unlisted alias; Pi's page itself is /pi-settings (unlisted).
+  const settingsHandler = async (args: string, ctx: ExtensionCommandContext) => {
       const [sub = "", ...rest] = args.trim().split(/\s+/);
       if (sub === "pet") return petCommand.handler(rest.join(" "), ctx);
       if (sub === "telemetry") return telemetryCommand.handler(rest.join(" "), ctx);
@@ -3278,40 +3283,71 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         return;
       }
       while (true) {
+        const en = activeLang() === "en";
+        const L = (zh: string, eng: string) => (en ? eng : zh);
         const pet = await petPreference();
         const telemetry = (await readTelemetryPreference()).enabled;
         const plan = await readActiveAnalysisPlan(ctx.cwd).catch(() => null);
         const auto = (plan?.approvalMode ?? "human") === "auto";
         const palette = activePalette();
-        const lines = [
-          `配色：${palette.label.replace("（默认）", "")}`,
-          `启动横幅宠物：${pet ? "开" : "关"}`,
-          `匿名产品遥测：${telemetry ? "开" : "关"}`,
-          ...(plan && plan.status !== "completed" ? [`当前分析方案：${auto ? "不经批准直接执行（结果标注未经人审批）" : "先经你批准再执行"}`] : []),
-        ];
-        const choice = await ctx.ui.select("设置（选一项切换，Esc 退出）", lines);
+        const row = {
+          palette: `${L("配色", "Palette")}：${palette.label.replace("（默认）", "")}`,
+          lang: `${L("界面语言", "Language")}：${en ? "English" : "中文"}`,
+          pet: `${L("启动横幅宠物", "Banner pet")}：${pet ? L("开", "on") : L("关", "off")}`,
+          telemetry: `${L("匿名产品遥测", "Anonymous telemetry")}：${telemetry ? L("开", "on") : L("关", "off")}`,
+          plan: `${L("当前分析方案", "Current analysis plan")}：${auto ? L("不经批准直接执行（结果标注未经人审批）", "runs without approval (results marked unapproved)") : L("先经你批准再执行", "waits for your approval")}`,
+          advanced: L("高级设置（内核：自动压缩、思考显示等，英文）", "Advanced (engine: auto-compact, thinking display…)"),
+        };
+        const lines = [row.palette, row.lang, row.pet, row.telemetry, ...(plan && plan.status !== "completed" ? [row.plan] : []), row.advanced];
+        const choice = await ctx.ui.select(L("设置（选一项切换，Esc 退出）", "Settings (pick one to change, Esc to leave)"), lines);
         if (!choice) return;
-        if (choice.startsWith("配色")) {
-          const picked = await ctx.ui.select("配色（强调色是你定的东西，第二色是 PsyClaw 提的）", PSYCLAW_PALETTES.map((p) => `${p.label}${p.id === palette.id ? " ✓" : ""}`));
+        if (choice === row.palette) {
+          const picked = await ctx.ui.select(L("配色（强调色是你定的东西，第二色是 PsyClaw 提的）", "Palette (accent: what you decide; second tone: what PsyClaw proposes)"), PSYCLAW_PALETTES.map((p) => `${p.label}${p.id === palette.id ? " ✓" : ""}`));
           const next = PSYCLAW_PALETTES.find((p) => picked?.startsWith(p.label));
           if (!next || next.id === palette.id) continue;
           const applied = typeof ctx.ui.setTheme === "function" ? ctx.ui.setTheme(next.theme) : { success: false };
           await savePalette(next);
           setResearchAccent(next.accent);
           ctx.ui.notify(applied.success ? `已换成${next.label.replace("（默认）", "")}配色。启动页标志下次启动时更新。` : `已保存${next.label.replace("（默认）", "")}配色，下次启动生效。`, "info");
-        } else if (choice.startsWith("启动横幅宠物")) {
+        } else if (choice === row.lang) {
+          await switchLang(en ? "zh" : "en", ctx);
+        } else if (choice === row.pet) {
           await setPetPreference(!pet);
           ctx.ui.notify(`启动横幅宠物已${pet ? "关闭" : "开启"}，下次启动生效`, "info");
-        } else if (choice.startsWith("匿名产品遥测")) {
+        } else if (choice === row.telemetry) {
           await writeTelemetryPreference({ enabled: !telemetry, noticeAcknowledged: true });
           ctx.ui.notify(telemetry ? "已关闭匿名产品遥测，下次启动不再发送。" : "已开启匿名产品遥测，下次启动生效。", "info");
+        } else if (choice === row.advanced) {
+          const open = (globalThis as { __psyclawOpenPiSettings?: () => void }).__psyclawOpenPiSettings;
+          if (typeof open === "function") open();
+          else ctx.ui.notify(L("内核设置可以输入 /pi-settings 打开。", "Type /pi-settings to open the engine settings."), "info");
+          return;
         } else if (plan) {
           await writeAnalysisPlan(ctx.cwd, advanceAnalysisPlan(plan, { type: "set-approval-mode", mode: auto ? "human" : "auto" }));
           ctx.ui.notify(auto ? "已恢复：正式分析要等你批准方案。" : "已改为不经批准：正式分析不再等你批准，所有结果标注「未经人审批」。", "info");
         }
       }
+  };
+  const switchLang = async (lang: Lang, ctx: { ui: { notify: (message: string, kind?: "info" | "warning" | "error") => void } }) => {
+    await saveLang(lang);
+    installCommandTexts(lang);
+    ctx.ui.notify(lang === "en" ? "Interface language: English. The \"/\" list has switched; the header follows at the next start." : "界面语言：中文。“/”命令列表已切换，启动页下次启动时跟着变。", "info");
+  };
+  if (!legacyTestApi) pi.registerCommand("settings", { description: "设置", handler: settingsHandler });
+  if (!legacyTestApi) pi.registerCommand("prefs", { description: "设置（同 /settings）", handler: settingsHandler });
+  if (!legacyTestApi) pi.registerCommand("lang", {
+    description: "切换界面语言",
+    getArgumentCompletions: (prefix: string) => LANGS.filter((l) => l.startsWith(prefix.trim())).map((l) => ({ value: l, label: l === "zh" ? "zh 中文" : "en English" })),
+    handler: async (args, ctx: ExtensionCommandContext) => {
+      const wanted = args.trim().toLowerCase();
+      if (wanted === "zh" || wanted === "en") return switchLang(wanted, ctx);
+      if (wanted) { ctx.ui.notify("用法：/lang zh 或 /lang en（Usage: /lang zh or /lang en）", "warning"); return; }
+      if (!ctx.hasUI || typeof ctx.ui.select !== "function") { ctx.ui.notify(`当前：${activeLang() === "en" ? "English" : "中文"}。用 /lang zh 或 /lang en 切换。`, "info"); return; }
+      const picked = await ctx.ui.select("界面语言 / Language", ["中文", "English"]);
+      if (picked) await switchLang(picked === "English" ? "en" : "zh", ctx);
     },
   });
+  installCommandTexts();
 
   if (typeof pi.registerTool === "function") {
   registerAnalysisRuntimeTools(pi);

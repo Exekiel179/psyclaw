@@ -31,7 +31,7 @@ describe("Pi extension contract", () => {
     extension(api);
     // 11-30: pages and settings only; analysis, checks, handoff, review and creating rules are asked for in words.
     // /mcp and /export are Pi 1.x's own; /panel comes from the panel extension.
-    expect(commands).toEqual(["exit", "secret", "help", "skill", "plugin", "brain", "review", "prefs", "model"]);
+    expect(commands).toEqual(["exit", "secret", "help", "skill", "plugin", "brain", "review", "settings", "prefs", "lang", "model"]);
     expect(commands).not.toContain("run");
     expect(commands).not.toContain("brief");
     // 11-30: /ars and its sub-commands are gone; research mode covers brainstorming and grilling.

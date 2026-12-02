@@ -79,7 +79,7 @@ psyclaw
 | 审阅分析方案 | `/review` |
 | 模型 | `/model` |
 | Skill / 插件 / MCP | `/skill` · `/plugin` · `/mcp` |
-| 设置（配色、遥测、方案是否要批准） | `/prefs` |
+| 设置（配色、语言、方案是否要批准、遥测） | `/settings` · `/lang` |
 | 科研面板 | `/panel` |
 | 回退到之前某一步 | `/fork` · `/tree` |
 | 登记证据 | `psyclaw evidence add <path> --level user\|fulltext` |

@@ -3,6 +3,7 @@
  * Zero external runtime dependencies, fast and cross-platform.
  */
 
+import { activeLang, commandText, COMMANDS } from "../i18n.js";
 import { PSYCLAW_VERSION } from "../branding.js";
 
 const isColorSupported = !process.env.NO_COLOR && (process.stdout.isTTY || process.env.FORCE_COLOR === "1");
@@ -60,25 +61,20 @@ export function renderCliBanner(): string {
  */
 export function formatCliUsage(): string {
   const banner = renderCliBanner();
+  const lang = activeLang();
+  const en = lang === "en";
   const cmd = (name: string, args: string, desc: string) =>
     `  ${c.teal(name.padEnd(20))} ${c.gray(args.padEnd(24))} ${desc}`;
 
   return [
     banner,
     "",
-    `  ${c.bold(c.white("输入 psyclaw 进入对话，然后使用以下 / 命令："))}`,
-    "",
-    cmd("/model", "", c.white("选择模型；添加或配置模型服务")),
-    cmd("/skill", "", c.white("Skill 管理页：推荐与勾选")),
-    cmd("/plugin", "", c.white("插件：推荐与管理")),
-    cmd("/secret", "", c.white("数据文件只许脚本读；消息里写 @文件:s 也可以")),
-    cmd("/brain", "", c.white("PsyClaw 记住了什么")),
-    cmd("/review", "", c.white("审阅分析方案：每条决定的依据和其他做法，可以同意或改选")),
-    cmd("/prefs", "", c.white("设置页：宠物、匿名遥测、方案是否要你批准")),
-    cmd("/panel", "", c.white("打开科研工作台")),
-    cmd("/help", "", c.white("打开使用速览")),
-    cmd("/mcp", "", c.white("MCP 服务器：连接、登录、启用；推荐 MCP 在列表末尾")),
-    cmd("/export", "", c.white("导出会话")),
+    `  ${c.bold(c.white(en ? "Run psyclaw to start, then use these / commands:" : "输入 psyclaw 进入对话，然后使用以下 / 命令："))}`,
+    // 12-02: the same grouped list, in the same language, as the "/" list inside PsyClaw (src/i18n.ts).
+    ...COMMANDS.flatMap((command, i) => [
+      ...(i === 0 || COMMANDS[i - 1]!.group !== command.group ? ["", `  ${c.gray(commandText(command.name, "", lang)!.split(" · ")[0]!)}`] : []),
+      cmd(`/${command.name}`, "", c.white(command[lang])),
+    ]),
     "",
     `  ${c.gray("分析、AI 核查、审稿、建规则：直接说。收尾前须人审（Panel「核实」或选择框）。")}`,
     "",

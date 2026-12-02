@@ -552,8 +552,31 @@ const PSYCLAW_WORDMARK = `export function piWordmark() {
     return \`\${theme.getFgAnsi("accent")}ψ PsyClaw\${RESET}\`;
 }`;
 const HEADER_PATCHES = [
+  // 12-02: one "/" list (src/i18n.ts): descriptions in the chosen language and grouped, aliases unlisted,
+  // listed in the table's order; the list is rebuilt when the language changes.
   {
-    // 12-01: the logo has three lines; the key hints follow the last, the version goes on its own line below.
+    old: "        return new CombinedAutocompleteProvider([...slashCommands, ...templateCommands, ...extensionCommands, ...skillCommandList], this.sessionManager.getCwd(), this.fdPath);",
+    next: `        const psyclawHidden = globalThis.__psyclawHiddenCommands;
+        const psyclawRank = (name) => globalThis.__psyclawCommandRank?.(name) ?? 9999;
+        const psyclawCommands = [...slashCommands, ...templateCommands, ...extensionCommands, ...skillCommandList]
+            .filter((command) => !psyclawHidden?.has?.(command.name))
+            .map((command) => {
+            const original = command.description;
+            return Object.defineProperty({ ...command }, "description", { enumerable: true, get: () => globalThis.__psyclawCommandText?.(command.name, original) ?? original });
+        })
+            .sort((a, b) => psyclawRank(a.name) - psyclawRank(b.name));
+        return new CombinedAutocompleteProvider(psyclawCommands, this.sessionManager.getCwd(), this.fdPath);`,
+  },
+  {
+    old: "    setupAutocompleteProvider() {\n        let provider",
+    next: "    setupAutocompleteProvider() {\n        globalThis.__psyclawRefreshAutocomplete = () => this.setupAutocompleteProvider();\n        globalThis.__psyclawOpenPiSettings = () => this.showSettingsSelector();\n        let provider",
+  },
+  {
+    old: '            if (text === "/settings") {\n                this.showSettingsSelector();',
+    next: '            if (text === "/pi-settings") {\n                this.showSettingsSelector();',
+  },
+  {
+    // 12-02: the logo has three lines; under it, flush left: version and lab, links, then the key hints.
     old: "const [top, bottom] = piLogoLines();",
     next: 'const logoLines = piLogoLines(), top = logoLines[0], bottom = logoLines.slice(1).join("\\n");',
   },
@@ -567,7 +590,7 @@ const HEADER_PATCHES = [
     // 12-01 (after the version patch above): under the wordmark, aligned with the letters: the version and the lab
     // (CCPL, Institute of Psychology, CAS), then the project and lab links (OSC 8, clickable where the terminal supports it).
     old: 'return `${top} ${theme.fg("dim", `v${process.env.PSYCLAW_VERSION ?? this.version}`)}\\n${bottom} ${hints}`;',
-    next: 'return `${logoLines.join("\\n")} ${hints}\\n        ${theme.fg("dim", `v${process.env.PSYCLAW_VERSION ?? this.version} · 中国科学院心理研究所计算网络心理实验室（CCPL）`)}\\n        ${theme.fg("accent", "\\x1b]8;;https://github.com/Exekiel179/psyclaw\\x1b\\\\github.com/Exekiel179/psyclaw\\x1b]8;;\\x1b\\\\")}${theme.fg("dim", " · ")}${theme.fg("accent", "\\x1b]8;;https://ccpl.psych.ac.cn/\\x1b\\\\ccpl.psych.ac.cn\\x1b]8;;\\x1b\\\\")}`;',
+    next: 'return `${logoLines.join("\\n")}\\n${theme.fg("dim", `v${process.env.PSYCLAW_VERSION ?? this.version} · ${globalThis.__psyclawT?.("lab") ?? "中国科学院心理研究所计算网络心理实验室（CCPL）"}`)}\\n${theme.fg("accent", "\\x1b]8;;https://github.com/Exekiel179/psyclaw\\x1b\\\\github.com/Exekiel179/psyclaw\\x1b]8;;\\x1b\\\\")}${theme.fg("dim", " · ")}${theme.fg("accent", "\\x1b]8;;https://ccpl.psych.ac.cn/\\x1b\\\\ccpl.psych.ac.cn\\x1b]8;;\\x1b\\\\")}\\n${hints}`;',
   },
   {
     old: "return this.options.verbose === true || this.settingsManager.getQuietStartup() !== true;",
@@ -575,8 +598,28 @@ const HEADER_PATCHES = [
   },
 ];
 
+// 12-02: PsyClaw's folded tool rows draw themselves (renderShell "self", src/tui/quiet-work.ts) as one line each;
+// Pi puts a blank line before every self-drawn row, which doubled the height of a run of tool calls.
+const TOOL_ROW_PATCHES = [
+  {
+    old: `            if (contentLines.length > 0) {
+                lines.push("");
+                // Append in a loop`,
+    next: `            if (contentLines.length > 0) {
+                // PsyClaw: no blank line before a self-drawn tool row
+                // Append in a loop`,
+  },
+];
+
 async function applyLogoPatches(pkgDir) {
   const applied = [];
+  const toolPath = join(pkgDir, "dist", "modes", "interactive", "components", "tool-execution.js");
+  try {
+    let tool = await readFile(toolPath, "utf8");
+    let changed = false;
+    for (const { old, next: n } of TOOL_ROW_PATCHES) if (tool.includes(old)) { tool = tool.replace(old, n); changed = true; }
+    if (changed) { await atomicReplace(toolPath, tool, true); applied.push("tool rows: no blank line before self-drawn rows"); }
+  } catch { /* Pi 0.84: no such file */ }
   const logoPath = join(pkgDir, "dist", "modes", "interactive", "components", "pi-logo.js");
   let logo;
   try { logo = await readFile(logoPath, "utf8"); } catch { return applied; } // Pi 0.84: no such file
@@ -619,6 +662,12 @@ async function applySlashCommandPatches(slashCommandsPath) {
       content = content.replace(commandPattern, "");
       applied.push(`hide /${name}`);
     }
+  }
+  // 12-02: Pi's settings page moves to the unlisted /pi-settings; /settings is PsyClaw's page (src/i18n.ts).
+  const piSettings = '{ name: "settings", description: "Open settings menu" }';
+  if (content.includes(piSettings)) {
+    content = content.replace(piSettings, '{ name: "pi-settings", description: "Open settings menu" }');
+    applied.push("/settings -> /pi-settings");
   }
   if (applied.length > 0) {
     await atomicReplace(slashCommandsPath, content, true);
