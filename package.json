@@ -23,6 +23,7 @@
     "dist/src",
     "dist/apps/panel/index.html",
     "dist/apps/panel/observability.js",
+    "brain",
     "skills",
     "agents",
     "vendor/ars",
