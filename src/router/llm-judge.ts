@@ -47,7 +47,7 @@ export interface SettledChoice { question: string; choice: string; reason: strin
  * that names the test makes it the brief's, not a question). Judged one by one without them, the same
  * choices went different ways in two runs on paper 76, and the small model's two wordings never agreed.
  */
-export function askResearcherPrompt(items: readonly SettledChoice[], context: { intent: string; materials: string }, plan?: readonly string[]): { system: string; user: string } {
+export function askResearcherPrompt(items: readonly SettledChoice[], context: { intent: string; materials: string; knowledge?: string }, plan?: readonly string[]): { system: string; user: string } {
   return {
     system: plan ? `${ASK_SYSTEM} ${MISSING_SYSTEM}` : `${ASK_SYSTEM} ${ASK_REPLY}`,
     user: [
@@ -57,6 +57,8 @@ export function askResearcherPrompt(items: readonly SettledChoice[], context: { 
       "Study materials (excerpt):",
       context.materials.trim().slice(0, 12000) || "(none)",
       "",
+      // 12-02: what is a researcher decision is knowledge (brain decisions/ pages), not a pattern in code.
+      ...(context.knowledge?.trim() ? ["Method knowledge (which choices are the researcher's; follow it):", context.knowledge.trim().slice(0, 6000), ""] : []),
       "Choices:",
       ...(items.length ? items.map((x, i) => `${i + 1}. ${x.question}\n   choice: ${x.choice}\n   reason: ${x.reason}`.slice(0, 1200)) : ["(none)"]),
       ...(plan ? ["", "The whole plan (every point, whoever settled it):", ...plan.map((x) => `- ${x.slice(0, 400)}`)] : []),

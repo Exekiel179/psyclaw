@@ -36,6 +36,8 @@ export interface BrainSource {
   at?: string;
   /** Hash of the source text when compiled: a changed source marks the page for recompiling. */
   hash?: string;
+  /** A published source (book or article) for method knowledge, e.g. decisions/ pages (12-02). */
+  ref?: string;
 }
 
 export interface BrainPage {
@@ -87,6 +89,7 @@ export function parsePage(text: string, fallbackId: string, layer: BrainLayer, p
     ...(typeof s.said === "string" ? { said: s.said } : {}),
     ...(s.at !== undefined ? { at: String(s.at) } : {}),
     ...(typeof s.hash === "string" ? { hash: s.hash } : {}),
+    ...(typeof s.ref === "string" ? { ref: s.ref } : {}),
   })) : [];
   return {
     id: typeof meta.id === "string" && meta.id.trim() ? meta.id.trim() : fallbackId,
