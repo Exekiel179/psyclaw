@@ -11,6 +11,10 @@ import { dirname } from "node:path";
  * (0.34.0-preview.6) shows its own entry if it has one, else the entry of the release it previews (0.34.0).
  */
 export const WHATS_NEW: Record<string, readonly string[]> = {
+  "0.34.1": [
+    "新命令 /pack：把这一轮分析打成一个压缩包（脚本、结果、报告、决定记录、运行环境和重现说明）；数据默认不放，/secret 标记的文件始终不放",
+    "/skill 页更清楚：分成“本机已有”和“推荐安装”两部分，每个 skill 标出来自哪个程序或用来做什么；内置和 MCP 服务器自带的 skill 不再列出",
+  ],
   "0.34.0": [
     "研究模式先问清你想研究什么，再把分析方案逐条编号；● 你定的 ○ PsyClaw 提的 ◐ 惯例，每条都写明依据",
     "批准方案时打开审阅面板：逐条看依据和其他做法，可以同意或改选，不强制；也可以随时输入 /review 打开",
