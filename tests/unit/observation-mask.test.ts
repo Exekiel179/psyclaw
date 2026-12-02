@@ -202,6 +202,25 @@ describe("stable observation mask", () => {
     expect(text(masked[4])).not.toContain("H1a: hypothesis");
   });
 
+  it("keeps reports, notes and handoffs whole after later turns, and says what to do when it clips (12-02)", () => {
+    const report = `${"R".repeat(3_000)}slope 49.07 g/mm${"R".repeat(3_000)}`;
+    const readCall = (id: string, path: string): MaskableMessage => ({ role: "assistant", content: [{ type: "toolCall", id, name: "read", arguments: { path } }] });
+    const masked = maskToolObservationsStable([
+      { role: "user", content: "你好" },
+      readCall("h", "/work/notes/HANDOFF.md"),
+      { ...tool("read", report), toolCallId: "h" },
+      readCall("r", "/work/outputs/task2_report.md"),
+      { ...tool("read", report.replaceAll("R", "Q")), toolCallId: "r" },
+      readCall("s", "/work/analysis/scripts/model.py"),
+      { ...tool("read", report.replaceAll("R", "S")), toolCallId: "s" },
+      { role: "assistant", content: "next" },
+      tool("bash", "small"),
+    ]);
+    expect(text(masked[2])).toBe(report);
+    expect(text(masked[4])).toBe(report.replaceAll("R", "Q"));
+    expect(text(masked[6])).toContain("read it again (with an offset) before relying on that part");
+  });
+
   it("keeps a longer cache prefix than the sliding window on a 16-call trajectory", () => {
     const sliding = replay(maskToolObservations);
     const stable = replay(maskToolObservationsStable);

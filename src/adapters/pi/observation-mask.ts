@@ -54,6 +54,13 @@ export function isInstructionResult(toolName: string | undefined): boolean {
 
 /** Text documents a user message names (e.g. "Read BRIEF.md") hold the task itself; their middle must not be dropped. */
 const TASK_DOCUMENT = /\.(?:md|markdown|txt)$/i;
+/**
+ * Project documents the model is asked to report on (12-02, PsyClaw's own report: reading four files in steps,
+ * the earlier ones were clipped to a head and a tail and it summarised what it had not seen). Reports, notes,
+ * handoffs and decision records stay whole up to KEEP_DOCUMENT_CHARS; longer ones are still clipped.
+ */
+const PROJECT_DOCUMENT = /(?:^|\/)(?:outputs|notes|paper|results|analysis\/results)\/(?:[^/]+\/)*[^/]+\.(?:md|markdown|txt)$|(?:^|\/)[^/]*(?:handoff|report|readme|decision|交接|报告|做法对照|决定)[^/]*\.(?:md|markdown|txt)$/i;
+export const KEEP_DOCUMENT_CHARS = 60_000;
 
 type ContentPart = { type?: string; text?: string; id?: string; name?: string; arguments?: unknown };
 
@@ -74,7 +81,7 @@ function textOf(parts: ContentPart[]): string {
   return parts.filter((part) => part.type === "text" && typeof part.text === "string").map((part) => part.text).join("\n");
 }
 
-/** Indexes of `read` results for a text document that a user message names. */
+/** Indexes of `read` results kept whole: a text document a user message names, or a project document (above). */
 function taskDocumentResults(messages: readonly MaskableMessage[]): Set<number> {
   const userText = messages
     .filter((message) => message.role === "user")
@@ -93,8 +100,10 @@ function taskDocumentResults(messages: readonly MaskableMessage[]): Set<number> 
   const found = new Set<number>();
   messages.forEach((message, index) => {
     if (message.role !== "toolResult" || message.toolCallId === undefined) return;
-    const base = readPaths.get(message.toolCallId)?.split("/").pop();
+    const path = readPaths.get(message.toolCallId);
+    const base = path?.split("/").pop();
     if (base && TASK_DOCUMENT.test(base) && userText.includes(base)) found.add(index);
+    else if (path && PROJECT_DOCUMENT.test(path) && textOf(contentParts(message) ?? []).length <= KEEP_DOCUMENT_CHARS) found.add(index);
   });
   return found;
 }
@@ -106,7 +115,8 @@ function alreadyMasked(text: string): boolean {
 function clip(text: string, headChars: number, tailChars: number): string {
   if (text.length <= headChars + tailChars) return text;
   const omitted = text.length - headChars - tailChars;
-  return `${text.slice(0, headChars)}\n${MARK} omitted ${omitted} chars]\n${text.slice(text.length - tailChars)}`;
+  // 12-02: the marker says what to do, so the model reads the middle again or says it saw only part of it.
+  return `${text.slice(0, headChars)}\n${MARK} omitted ${omitted} chars of the middle; read it again (with an offset) before relying on that part, or say you saw only part of it]\n${text.slice(text.length - tailChars)}`;
 }
 
 function withText<T extends MaskableMessage>(message: T, text: string): T {
