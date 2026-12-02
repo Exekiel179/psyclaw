@@ -129,6 +129,10 @@ npm install -g psyclaw@latest
 
 </details>
 
+## 更新说明
+
+每个版本改了什么见 [CHANGELOG.md](CHANGELOG.md)；升级后第一次启动时，PsyClaw 也会在启动页列出这一版的变化。
+
 ## 许可证
 
 [CC BY-NC 4.0](LICENSE)：可以自由使用和改编，需署名，不得用于商业目的。
