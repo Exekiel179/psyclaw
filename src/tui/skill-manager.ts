@@ -14,8 +14,10 @@ export interface SkillManagerItem {
   reason?: string;
   details?: string[];
   configuredEnabled?: boolean;
-  /** Heading shown above the first item of a group, e.g. "mne MCP 自带". */
+  /** Heading shown above the first item of a group, e.g. "本机已有（12）". */
   group?: string;
+  /** A short dim label beside the name: where an installed skill comes from, or what a recommended one is for. */
+  tag?: string;
 }
 
 export interface SkillManagerOptions {
@@ -85,9 +87,12 @@ export class SkillManagerComponent {
       Math.max(0, this.items.length - MAX_VISIBLE),
     );
     const visible = this.items.slice(start, start + MAX_VISIBLE);
-    const summary = `${enabled} 个启用 · ${this.items.length - enabled - issues} 个可管理 · ${issues} 个需处理`;
+    const installedCount = this.items.filter((item) => item.status !== "missing").length;
+    const missingCount = this.items.length - installedCount;
+    const summary = `本机 ${installedCount} 个（启用 ${enabled}）· 推荐 ${missingCount} 个${issues ? ` · ${issues} 个需处理` : ""}`;
     const footer = this.options.footer
-      ?? "↑/↓ 移动 · Enter 先看介绍再确认安装 · Space 启停/直接安装 · r 重新安装 · a 全部启用 · d 全部停用 · Esc 关闭";
+      ?? "↑/↓ 移动 · Space 启用/停用或安装 · Enter 看介绍 · Esc 关闭";
+    const nameWidth = Math.min(32, Math.max(12, ...this.items.map((item) => item.name.length + 2)));
     const lines = [
       this.theme.fg("accent", this.theme.bold(truncateToWidth(this.options.title ?? "Skill 管理", contentWidth))),
       this.theme.fg("dim", truncateToWidth(summary, contentWidth)),
@@ -97,7 +102,8 @@ export class SkillManagerComponent {
     for (const [offset, item] of visible.entries()) {
       const previous = offset > 0 ? visible[offset - 1] : this.items[start - 1];
       if (item.group && (offset === 0 || item.group !== previous?.group)) {
-        lines.push(this.theme.fg("dim", truncateToWidth(`  ${item.group}`, contentWidth)));
+        if (lines.length > 3) lines.push("");
+        lines.push(this.theme.fg("accent", truncateToWidth(`  ${item.group}`, contentWidth)));
       }
       const active = start + offset === this.selectedIndex;
       const prefix = active ? this.theme.fg("accent", ">") : " ";
@@ -106,8 +112,9 @@ export class SkillManagerComponent {
         : item.status === "enabled" || item.status === "core" || item.status === "served"
           ? this.theme.fg("success", statusLabel(item.status))
           : this.theme.fg("muted", statusLabel(item.status));
-      const label = `${prefix} ${state} ${item.name}`;
-      lines.push(active ? this.theme.bold(truncateToWidth(label, contentWidth)) : truncateToWidth(label, contentWidth));
+      const name = item.tag ? item.name.padEnd(nameWidth) : item.name;
+      const label = `${prefix} ${state} ${active ? this.theme.bold(name) : name}${item.tag ? this.theme.fg("dim", item.tag) : ""}`;
+      lines.push(truncateToWidth(label, contentWidth));
     }
 
     if (selected) {

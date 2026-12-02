@@ -42,6 +42,7 @@ const GROUP_TEXT: Record<Group, Record<Lang, string>> = {
 export const COMMANDS: ReadonlyArray<{ name: string; group: Group; zh: string; en: string }> = [
   { name: "review", group: "research", zh: "审阅分析方案：每条决定的依据和其他做法，可同意或改选", en: "Review the analysis plan: each decision's basis and alternatives; agree or switch" },
   { name: "secret", group: "research", zh: "数据文件只许脚本读（/secret <文件>，/secret off <文件>，/secret list）", en: "Let only scripts read a data file (/secret <file>, /secret off <file>, /secret list)" },
+  { name: "pack", group: "research", zh: "把这一轮分析打成一个压缩包（脚本、结果、报告、决定记录；数据可选）", en: "Pack this round of analysis into one zip (scripts, results, report, decision record; data optional)" },
   { name: "brain", group: "research", zh: "PsyClaw 记住了什么：知识、学到的偏好（/brain review 确认偏好）", en: "What PsyClaw remembers: knowledge and learned preferences (/brain review to confirm)" },
   { name: "panel", group: "research", zh: "在浏览器里打开科研面板", en: "Open the research panel in the browser" },
   { name: "model", group: "extend", zh: "选择模型；添加或配置模型服务", en: "Choose a model; add or configure a model provider" },

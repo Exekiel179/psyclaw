@@ -23,7 +23,7 @@ describe("/skill groups MCP-served skills (12-01)", () => {
     expect(lines.filter((l) => l.trim() === "mne MCP 自带")).toHaveLength(1);
     expect(lines.some((l) => l.includes("PsyClaw 内置"))).toBe(true);
     expect(lines.some((l) => l.includes("[◇] mne-erp"))).toBe(true);
-    expect(lines[1]).toContain("4 个启用");
+    expect(lines[1]).toContain("本机 4 个（启用 4）");
   });
 
   it("a served skill cannot be toggled here", () => {

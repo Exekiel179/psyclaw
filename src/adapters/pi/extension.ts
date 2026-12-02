@@ -152,6 +152,7 @@ import { formatSessionHelp, formatSessionHelpBrief } from "../../session/help.js
 import { openResearchWorkbench } from "../../panel/workbench.js";
 import { breakToolGroup, quietToolRenderer, whatsNewBanner, WorkTimer } from "../../tui/quiet-work.js";
 import { activeLang, installCommandTexts, LANGS, saveLang, type Lang } from "../../i18n.js";
+import { writePack } from "../../project/pack.js";
 import { activePalette, savePalette } from "../../branding.js";
 import { discoverMcpSkills, knownMcpSkills, mcpSkillNamed } from "../../skills/mcp-skills.js";
 import { registerFileRewind } from "../../project/file-rewind.js";
@@ -508,6 +509,8 @@ interface SkillManagerRow {
   duplicatePaths?: string[];
   /** Present when the skill is missing but configured as enabled in recommendations.json. */
   configuredEnabled?: boolean;
+  /** What a recommended skill is for (catalog stage), shown beside it. */
+  stage?: string;
 }
 
 interface McpManagerRow {
@@ -628,6 +631,7 @@ async function skillManagerRows(root: string, state: RecommendationState): Promi
         description: String(item.description ?? ""),
         ...(item.sourceRef === undefined ? {} : { sourceRef: item.sourceRef }),
         ...(typeof item.installHint === "string" ? { installHint: item.installHint } : {}),
+        ...(typeof item.stage === "string" ? { stage: item.stage } : {}),
         collection: item.skillLayout === "collection",
         installed: true,
         enabled: state.skills.includes(id),
@@ -657,6 +661,7 @@ async function skillManagerRows(root: string, state: RecommendationState): Promi
         description: String(item.description ?? ""),
         ...(item.sourceRef === undefined ? {} : { sourceRef: item.sourceRef }),
         ...(typeof item.installHint === "string" ? { installHint: item.installHint } : {}),
+        ...(typeof item.stage === "string" ? { stage: item.stage } : {}),
         collection: item.skillLayout === "collection",
         installed: !missing && onDisk,
         enabled: !missing && onDisk && configuredEnabled,
@@ -762,43 +767,49 @@ function skillRowLabel(row: SkillManagerRow): string {
   return `${state}  ${row.name}  [${row.id}]`;
 }
 
-function skillManagerItems(rows: SkillManagerRow[], served: ReturnType<typeof knownMcpSkills> = []): SkillManagerItem[] {
-  // 12-01: skills an MCP server provides get their own group, one per server.
-  const servedItems: SkillManagerItem[] = [...served].sort((a, b) => a.server.localeCompare(b.server) || a.name.localeCompare(b.name)).map((skill) => ({
-    id: `mcp:${skill.server}:${skill.name}`,
-    name: skill.name,
-    description: skill.description,
-    status: "served" as const,
-    sourceRef: `${skill.server} MCP 服务器`,
-    group: `${skill.server} MCP 自带`,
-  }));
-  const grouped = servedItems.length > 0;
+/** Which program a local skill folder belongs to, from its path (12-02): the /skill page names it. */
+export function skillSourceLabel(path: string | undefined, cwd = process.cwd()): string {
+  const p = (path ?? "").replace(/\\/g, "/");
+  const home = homedir().replace(/\\/g, "/");
+  if (p.startsWith(`${cwd.replace(/\\/g, "/")}/`)) return "本项目";
+  const rules: Array<[string, string]> = [
+    ["/.claude/", "Claude Code"], ["/.codex/", "Codex"], ["/.agents/", "通用目录 .agents"],
+    ["/.config/opencode/", "OpenCode"], ["/.cursor/", "Cursor"], ["/.hermes/", "Hermes"], ["/.psyclaw/", "PsyClaw"],
+  ];
+  for (const [needle, label] of rules) if (p.startsWith(home) && p.includes(needle)) return label;
+  return "本机其他位置";
+}
+
+/**
+ * The /skill page (12-02, user): only what the researcher manages. Built-in PsyClaw skills and skills an MCP
+ * server provides (with any local copy of the same name) are not listed. Two sections: 本机已有, each with the
+ * program its folder belongs to, and 推荐安装, each with what it is for.
+ */
+export function skillManagerItems(rows: SkillManagerRow[], served: ReturnType<typeof knownMcpSkills> = [], cwd = process.cwd()): SkillManagerItem[] {
+  const servedNames = new Set(served.map((skill) => skill.name.toLowerCase()));
+  const shown = rows.filter((row) => !servedNames.has(row.name.toLowerCase()) && !mcpSkillNamed(row.name));
+  const installed = shown.filter((row) => row.installed || row.blocked).sort((a, b) => a.name.localeCompare(b.name));
+  const recommended = shown.filter((row) => !row.installed && !row.blocked);
+  const item = (row: SkillManagerRow, group: string, tag: string): SkillManagerItem => ({
+    group,
+    tag,
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    status: row.blocked ? "blocked" as const : row.enabled ? "enabled" as const : row.installed ? "disabled" as const : "missing" as const,
+    // A local skill's source is its folder (位置); a recommended one's is where it is installed from.
+    ...(row.sourceRef === undefined || row.source === "local" ? {} : { sourceRef: row.sourceRef }),
+    details: [
+      ...(row.source === "local" ? [`位置：${row.sourceRef ?? ""}`] : []),
+      ...(row.duplicatePaths && row.duplicatePaths.length > 0 ? [`另有 ${row.duplicatePaths.length} 个同名副本（只用这一份）`] : []),
+      ...(row.source === "recommended" && row.stage ? [`用途：${row.stage}`] : []),
+    ],
+    ...(row.reason === undefined ? {} : { reason: row.reason }),
+    ...(row.configuredEnabled === true ? { configuredEnabled: true } : {}),
+  });
   return [
-    ...coreSkillNames().map((name) => ({
-      id: `core:${name}`,
-      name,
-      description: "PsyClaw 核心研究流程 Skill。",
-      status: "core" as const,
-      sourceRef: "PsyClaw core",
-      ...(grouped ? { group: "PsyClaw 内置" } : {}),
-    })),
-    ...servedItems,
-    ...rows.map((row) => ({
-      ...(grouped ? { group: "其他 Skill" } : {}),
-      id: row.id,
-      name: row.name,
-      description: row.description,
-      status: row.blocked ? "blocked" as const : row.enabled ? "enabled" as const : row.installed ? "disabled" as const : "missing" as const,
-      ...(row.sourceRef === undefined ? {} : { sourceRef: row.sourceRef }),
-      details: [
-        `安装位置：${skillScopeLabel(row.scope)}`,
-        ...(row.duplicatePaths && row.duplicatePaths.length > 0
-          ? [`已忽略 ${row.duplicatePaths.length} 个同名来源`]
-          : []),
-      ],
-      ...(row.reason === undefined ? {} : { reason: row.reason }),
-      ...(row.configuredEnabled === true ? { configuredEnabled: true } : {}),
-    })),
+    ...installed.map((row) => item(row, `本机已有（${installed.length}）`, row.source === "recommended" ? "PsyClaw 推荐安装" : skillSourceLabel(row.sourceRef, cwd))),
+    ...recommended.map((row) => item(row, `推荐安装（${recommended.length}）`, row.stage ?? "推荐")),
   ];
 }
 
@@ -3255,6 +3266,35 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   };
 
   // One settings page (11-30): pick a line to switch it. Typed /prefs pet|telemetry on|off still work.
+  // /pack (12-02): one zip of this round of analysis (src/project/pack.ts); data only when the researcher says so.
+  if (!legacyTestApi) pi.registerCommand("pack", {
+    description: "打包这一轮分析",
+    handler: async (args, ctx: ExtensionCommandContext) => {
+      let withData = /--with-data|含数据/.test(args);
+      if (!withData && ctx.hasUI && typeof ctx.ui.select === "function" && !/--no-data/.test(args)) {
+        const en = activeLang() === "en";
+        const keep = en ? "Leave the data out (recommended)" : "不放数据（推荐）";
+        const put = en ? "Put the data in (files marked /secret stay out)" : "放进数据（/secret 标记的文件仍不放）";
+        const picked = await ctx.ui.select(en ? "Pack this analysis: include the data?" : "打包这一轮分析：数据要不要放进去？", [keep, put]);
+        if (!picked) return;
+        withData = picked === put;
+      }
+      try {
+        const result = await writePack(ctx.cwd, { withData, version: PSYCLAW_VERSION });
+        const rel = relative(ctx.cwd, result.zipPath);
+        const mb = (result.bytes / 1024 / 1024).toFixed(1);
+        ctx.ui.notify([
+          `已打包：${rel}（${result.entries.length + 2} 个文件，${mb} MB）`,
+          withData ? "含数据。" : "没有放数据。",
+          ...(result.skippedSecret.length ? [`${result.skippedSecret.length} 个受保护文件没有放入（/secret）。`] : []),
+          ...(result.skippedLarge.length ? [`${result.skippedLarge.length} 个超过 200 MB 的文件没有放入。`] : []),
+          "怎么重现写在包里的 README_PACK.md。",
+        ].join(" "), "info");
+      } catch (error) {
+        ctx.ui.notify(`打包失败：${error instanceof Error ? error.message : String(error)}`, "error");
+      }
+    },
+  });
   // /review (12-01): the plan review panel at any time — every decided point, conventions included.
   if (!legacyTestApi) pi.registerCommand("review", {
     description: "审阅分析方案：每条决定的依据和其他做法，可以同意或改选",
