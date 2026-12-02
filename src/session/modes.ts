@@ -1,5 +1,4 @@
 import { RESIDENT_METHOD_RULES } from "../analysis/method-rules.js";
-import { ESTIMAND_PROMPT } from "../analysis/estimand.js";
 
 /**
  * PsyClaw session modes (0.34), toggled by Shift+Tab. The mode says which architecture runs:
@@ -13,15 +12,14 @@ import { ESTIMAND_PROMPT } from "../analysis/estimand.js";
  * PSYCLAW_MODE=basic|research sets the starting mode (for unattended runs); otherwise a folder with a
  * PsyClaw workspace starts in research and any other folder in basic.
  */
-export type PsyClawSessionMode = "basic" | "research" | "estimand";
+export type PsyClawSessionMode = "basic" | "research";
 
-export const SESSION_MODES: readonly PsyClawSessionMode[] = ["basic", "research", "estimand"] as const;
+export const SESSION_MODES: readonly PsyClawSessionMode[] = ["basic", "research"] as const;
 
 /** Footer status label. */
 export const MODE_STATUS: Record<PsyClawSessionMode, string | undefined> = {
   basic: "基础",
   research: "研究",
-  estimand: "分析",
 };
 
 let researchAccent: [number, number, number] = [139, 147, 255];
@@ -35,18 +33,17 @@ export const MODE_BORDER: Record<PsyClawSessionMode, ((text: string) => string) 
   basic: undefined,
   // research mode: the active palette's accent (indigo by default; /prefs switches palettes, 11-30)
   research: (text: string) => `\x1b[38;2;${researchAccent.join(";")}m${text}\x1b[39m`,
-  // amber for analysis (estimand) mode
-  estimand: (text: string) => `\x1b[38;2;229;192;123m${text}\x1b[39m`,
 };
 
-/** Shift+Tab cycle: basic → research → analysis (estimand) → basic. */
+/** Shift+Tab switches basic ↔ research (the analysis/estimand mode was removed on 12-02). */
 export function nextSessionMode(current: PsyClawSessionMode): PsyClawSessionMode {
-  return current === "basic" ? "research" : current === "research" ? "estimand" : "basic";
+  return current === "basic" ? "research" : "basic";
 }
 
 export function parseSessionMode(value: unknown): PsyClawSessionMode | undefined {
-  if (value === "basic" || value === "research" || value === "estimand") return value;
-  if (value === "分析") return "estimand";
+  if (value === "basic" || value === "research") return value;
+  // Sessions saved in the removed analysis (estimand) mode open in research mode (12-02).
+  if (value === "estimand" || value === "分析") return "research";
   if (value === "chat" || value === "default") return "basic";
   if (value === "analysis" || value === "academic" || value === "prior" || value === "plan") return "research";
   return undefined;
@@ -93,7 +90,6 @@ export type ResearchStage = "analysis" | "writing";
  * text changes only when the stage changes, so the prompt cache holds within a stage.
  */
 export function sessionModePrompt(mode: PsyClawSessionMode, stage?: ResearchStage): string {
-  if (mode === "estimand") return ESTIMAND_PROMPT;
   if (mode === "basic") {
     return [
       "## PsyClaw mode: basic",

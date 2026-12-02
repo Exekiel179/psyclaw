@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { confirmIntent, intentBrief, quoted, readIntent, recordSaid, renderIntent, restateIntent } from "../../src/research/intent.js";
 import { readDecisions, recordDeviation, recordSettled } from "../../src/research/decisions.js";
-import { researchQuestionLabels, shellText } from "../../src/analysis/estimand.js";
+import { researchQuestionLabels } from "../../src/research/materials.js";
 
 async function project() {
   const root = await mkdtemp(join(tmpdir(), "psyclaw-intent-"));
@@ -86,11 +86,6 @@ describe("step-0 fixes", () => {
     expect(researchQuestionLabels("H0: no difference. H1: a difference. RQ2 asks about age.")).toEqual(["H1", "RQ2"]);
   });
 
-  it("renders a table shell given as an object or a list as text", () => {
-    expect(shellText({ rows: "country", columns: ["estimate", "95% CI"] })).toBe("rows: country; columns: estimate; 95% CI");
-    expect(shellText("  a table  ")).toBe("a table");
-    expect(shellText(undefined)).toBe("");
-  });
 });
 
 describe("11-29 run fixes", () => {

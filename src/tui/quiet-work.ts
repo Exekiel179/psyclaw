@@ -59,7 +59,6 @@ export function toolActivity(toolName: string, args: any): string {
     case "psyclaw_plan": return "整理分析方案";
     case "psyclaw_decide": return "记录决定";
     case "psyclaw_skill": return "查方法说明";
-    case "psyclaw_spec": return "整理估计量";
     case "tool_search": return "找工具";
     default:
       if (/^mcp__mne__|^mne_/.test(toolName)) return "处理脑电数据";

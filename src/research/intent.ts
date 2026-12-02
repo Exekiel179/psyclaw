@@ -12,7 +12,7 @@
  */
 import { appendJsonl, readJsonl } from "../project/jsonl.js";
 import { assertSafeProjectPath } from "../project/paths.js";
-import { norm, quoteFound } from "../analysis/estimand.js";
+import { norm, quoteFound } from "./materials.js";
 
 export const INTENT_SCHEMA = "psyclaw/intent/v1" as const;
 export const INTENT_PATH = ".psyclaw/intent.jsonl" as const;
