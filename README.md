@@ -82,8 +82,7 @@ psyclaw
 | 设置（配色、语言、方案是否要批准、遥测） | `/settings` · `/lang` |
 | 科研面板 | `/panel` |
 | 回退到之前某一步 | `/fork` · `/tree` |
-| 登记证据 | `psyclaw evidence add <path> --level user\|fulltext` |
-| 更新 | `psyclaw check-updates` · `psyclaw update` |
+| 更新 | `psyclaw update`（只检查不安装：`psyclaw update --check`） |
 | 遥测 | `psyclaw telemetry off\|on\|status`（默认开启，可关；不含研究内容） |
 
 全部命令见 `psyclaw --help` 和对话里的 `/help`。

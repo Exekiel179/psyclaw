@@ -99,7 +99,7 @@ export async function configuredRegistry(): Promise<string | undefined> {
 }
 
 /**
- * Registry used for `psyclaw update` / check-updates install commands.
+ * Registry used for `psyclaw update` install commands.
  * Mainland routes and PSYCLAW_REGISTRY prefer npmmirror; otherwise official npm.
  */
 export function resolveNpmInstallRegistry(env: NodeJS.ProcessEnv = process.env, configured?: string): string {

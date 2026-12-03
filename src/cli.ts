@@ -1,30 +1,12 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
-import { lstat, readFile } from "node:fs/promises";
-import { basename, dirname, join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { resolve } from "node:path";
 import {
-  asProject,
-  assertEvidenceImportable,
-  bootstrapProject,
-  discoverAgents,
-  FileInstallLedger,
   hasConfiguredProvider,
-  importAgentSkills,
-  KNOWN_AGENTS,
   launchChat,
-  planAgentInstall,
-  projectPaths,
-  runInstall,
-  setupProviders,
-  sha256File,
-  writeHandoff,
   PSYCLAW_VERSION,
 } from "./index.js";
-import { appendJsonlIfMissing } from "./project/jsonl.js";
-import { access } from "node:fs/promises";
-import type { ResearchParadigm } from "./core/contracts.js";
-import { formatCliUsage, renderSuccessCard, renderProductUpdateSummary, c } from "./style/cli-ui.js";
+import { formatCliUsage, renderProductUpdateSummary, c } from "./style/cli-ui.js";
 import { continueSessionArgs, peelContinuouslyWorkFlag } from "./cli-args.js";
 import { dispatchHeadlessRun, headlessRunUsage } from "./headless/cli.js";
 import {
@@ -39,29 +21,8 @@ import {
 } from "./observability/index.js";
 import { useWindowsPackageManagerShell } from "./platform/windows-spawn.js";
 
-const PARADIGMS = new Set<ResearchParadigm>([
-  "survey-observational",
-  "qualitative-thematic",
-  "experimental",
-  "quasi-experimental",
-  "longitudinal-panel",
-  "meta-analysis",
-  "ethnographic",
-  "historical-documentary",
-  "policy-legal",
-  "mixed-methods",
-]);
-
 function usage(): string {
   return formatCliUsage();
-}
-
-function option(args: string[], name: string, fallback?: string): string | undefined {
-  const index = args.indexOf(name);
-  if (index < 0) return fallback;
-  const value = args[index + 1];
-  if (!value || value.startsWith("--")) throw new Error(`Option ${name} requires a value`);
-  return value;
 }
 
 const INSTALL_ENV_NAMES = ["PATH", "Path", "SystemRoot", "WINDIR", "ComSpec", "TEMP", "TMP", "PATHEXT"] as const;
@@ -75,23 +36,8 @@ function installEnvironment(): NodeJS.ProcessEnv {
   return env;
 }
 
-function spawnCommand(command: string, inherit: boolean): Promise<{ exitCode: number }> {
-  const [bin, ...rest] = command.split(/\s+/).filter(Boolean);
-  return new Promise((resolve) => {
-    const child = spawn(bin!, rest, {
-      stdio: inherit ? "inherit" : "ignore",
-      // Windows needs a shell so npm/pipx resolve through their `.cmd` shims.
-      shell: useWindowsPackageManagerShell(),
-      env: installEnvironment(),
-      windowsHide: true,
-    });
-    child.on("error", () => resolve({ exitCode: 1 }));
-    child.on("close", (code) => resolve({ exitCode: code ?? 1 }));
-  });
-}
-
 /**
- * Run a package-manager command in a fixed directory. Unlike `spawnCommand`,
+ * Run a package-manager command in a fixed directory. Unlike a plain spawn,
  * this one sets `cwd` and — on Windows only — uses a shell so `pnpm`/`npm`
  * resolve through their `.cmd` shims. The command string is built by
  * the update module from strictly validated semvers and hardcoded package
@@ -136,54 +82,6 @@ function readGlobalPsyClawVersion(): Promise<string | undefined> {
       }
     });
   });
-}
-
-function assertKnownOptions(args: readonly string[], allowed: readonly string[]): void {
-  const allowedSet = new Set(allowed);
-  for (const [index, arg] of args.entries()) {
-    if (!arg.startsWith("--")) continue;
-    if (!allowedSet.has(arg)) throw new ExpectedUserError(`Unknown option: ${arg}`);
-    if (index + 1 >= args.length || args[index + 1]?.startsWith("--")) {
-      throw new Error(`Option ${arg} requires a value`);
-    }
-  }
-}
-
-async function addEvidence(root: string, args: string[]): Promise<void> {
-  await access(projectPaths(root).project);
-  assertKnownOptions(args, ["--level"]);
-  const source = args[0];
-  if (!source) throw new Error("Usage: psyclaw evidence add <path> [--level fulltext|user]");
-  // Evidence imports are read-only and may point outside the project; the
-  // symlink check below prevents silently following an indirection.
-  const sourcePath = resolve(root, source);
-  const stat = await lstat(sourcePath);
-  if (stat.isSymbolicLink()) throw new Error("Evidence symlinks are rejected; import the real file explicitly");
-  if (!stat.isFile()) throw new Error("Evidence source must be a regular file");
-  const level = option(args, "--level", "user");
-  if (level !== "fulltext" && level !== "user") throw new Error(`Unsupported evidence level: ${level}`);
-  const optionTail = args.slice(1);
-  if (optionTail.length !== 0 && (optionTail.length !== 2 || optionTail[0] !== "--level")) {
-    throw new Error("Usage: psyclaw evidence add <path> [--level fulltext|user]");
-  }
-  // Reject HTML/binary/empty content masquerading as a full-text document.
-  await assertEvidenceImportable(sourcePath, level);
-  const digest = await sha256File(sourcePath);
-  const evidence = {
-    id: `evidence_${digest.slice(0, 16)}`,
-    source: { kind: "file" as const, locator: sourcePath, title: basename(sourcePath) },
-    level,
-    retrievedAt: new Date().toISOString(),
-    sha256: digest,
-    // A user-supplied file is provenance, not independent verification. A
-    // full-text level is only promotable after a parser records precise
-    // page/section/row locators and a separate verification step approves it.
-    accessStatus: "partial" as const,
-    locators: [{ kind: "file" as const, value: sourcePath }],
-  };
-  const evidencePath = projectPaths(root).evidence;
-  await appendJsonlIfMissing(evidencePath, evidence, (item) => item.id);
-  process.stdout.write(`${JSON.stringify(evidence, null, 2)}\n`);
 }
 
 async function ensureConfiguredThenChat(
@@ -308,136 +206,6 @@ async function dispatch(args: string[], opts: { continuouslyWork: boolean }): Pr
     if (!result.ok) process.exitCode = 1;
     return;
   }
-  if (command === "setup") {
-    assertKnownOptions(args, ["--provider"]);
-    const provider = option(args, "--provider");
-    const result = await setupProviders(provider === undefined ? {} : { providers: [provider] });
-    process.stdout.write(`${JSON.stringify({ path: result.path, providers: result.providers }, null, 2)}\n`);
-    return;
-  }
-  if (command === "init") {
-    assertKnownOptions(args, ["--paradigm"]);
-    const paradigm = option(args, "--paradigm", "survey-observational");
-    if (!paradigm || !PARADIGMS.has(paradigm as ResearchParadigm)) {
-      throw new Error(`Unsupported paradigm: ${paradigm}`);
-    }
-    const optionIndexes = new Set<number>();
-    for (const [index, arg] of args.entries()) {
-      if (arg === "--paradigm") {
-        optionIndexes.add(index);
-        optionIndexes.add(index + 1);
-      }
-    }
-    const goal = args.filter((_arg, index) => !optionIndexes.has(index)).join(" ").trim();
-    if (!goal) throw new Error("Usage: psyclaw init <goal> [--paradigm <profile>]");
-    const project = await bootstrapProject({
-      root,
-      goal,
-      paradigm: paradigm as ResearchParadigm,
-    });
-    process.stdout.write(`${JSON.stringify(project, null, 2)}\n`);
-    return;
-  }
-  if (command === "evidence" && args.shift() === "add") {
-    await addEvidence(root, args);
-    return;
-  }
-  if (command === "handoff") {
-    const project = asProject(JSON.parse(await readFile(projectPaths(root).project, "utf8")));
-    await writeHandoff(root, {
-      projectId: project.id,
-      runId: `run_${Date.now()}`,
-      goal: project.goal,
-      completed: ["project bootstrap"],
-      verified: ["project.json exists"],
-      blocked: ["claim-evidence audit pending"],
-      nextSteps: ["import and audit evidence"],
-      verificationCommands: ["pnpm typecheck", "pnpm test"],
-      generatedAt: new Date().toISOString(),
-    });
-    process.stdout.write(renderSuccessCard("已生成 HANDOFF 研究移交备忘录", {
-      "Markdown 产物": "notes/HANDOFF.md",
-      "JSON 结构化快照": "notes/handoff.json",
-    }));
-    return;
-  }
-  if (command === "agents" || command === "scan") {
-    const scans = await discoverAgents();
-    process.stdout.write(`${JSON.stringify(scans, null, 2)}\n`);
-    return;
-  }
-  if (command === "install") {
-    const id = args.shift();
-    if (!id) throw new Error("Usage: psyclaw install <agent-id> [--yes]");
-    const agent = KNOWN_AGENTS.find((candidate) => candidate.id === id);
-    if (!agent) throw new Error(`Unknown agent: ${id}`);
-    const plan = planAgentInstall(agent);
-    if (!args.includes("--yes")) {
-      process.stdout.write(`${JSON.stringify(plan, null, 2)}\n`);
-      process.stdout.write(c.yellow("\n➜ 请附加 --yes 参数确认并执行安装。\n"));
-      return;
-    }
-    const receipt = await runInstall(
-      plan,
-      { approved: true, actor: "cli", reason: "--yes" },
-      (command) => spawnCommand(command, true),
-      { ledger: new FileInstallLedger(root) },
-    );
-    process.stdout.write(`${JSON.stringify(receipt, null, 2)}\n`);
-    if (!receipt.ok) process.exitCode = 1;
-    return;
-  }
-  if (command === "import") {
-    const id = args.shift();
-    if (!id) throw new Error("Usage: psyclaw import <agent-id> [--yes]");
-    const scans = await discoverAgents();
-    const agent = scans.find((candidate) => candidate.id === id && candidate.found);
-    if (!agent) throw new Error(`Agent not found or not configured: ${id}`);
-    if (!args.includes("--yes")) {
-      process.stdout.write(`${JSON.stringify(agent, null, 2)}\n`);
-      process.stdout.write(c.yellow("\n➜ 请附加 --yes 参数确认并导入技能。\n"));
-      return;
-    }
-    const result = await importAgentSkills({
-      root,
-      agent,
-      approval: { approved: true, actor: "cli", reason: "--yes" },
-    });
-    process.stdout.write(`${JSON.stringify({ manifestPath: result.manifestPath, importedCount: result.importedCount }, null, 2)}\n`);
-    return;
-  }
-  if (command === "shell") {
-    const { runTui } = await import("./tui/app.js");
-    runTui(root);
-    return;
-  }
-  if (command === "plugin") {
-    const action = args.shift();
-    if (!action || !["install", "remove", "uninstall", "list"].includes(action)) {
-      throw new Error("Usage: psyclaw plugin install|remove|list [source] [-l]");
-    }
-    const entry = fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent"));
-    const modulePath = join(dirname(entry), "package-manager-cli.js");
-    const { handlePackageCommand } = await import(pathToFileURL(modulePath).href) as {
-      handlePackageCommand(args: string[]): Promise<boolean>;
-    };
-    const handled = await handlePackageCommand([action, ...args]);
-    if (!handled) throw new Error(`Unsupported Plugin action: ${action}`);
-    return;
-  }
-  if (command === "check-updates") {
-    const { checkUpdates } = await import("./updates/check.js");
-    const { createHttpRegistry } = await import("./updates/registry.js");
-    const { configuredRegistry, resolveNpmInstallRegistry } = await import("./network-routing.js");
-    const configured = await configuredRegistry();
-    const npmRegistry = resolveNpmInstallRegistry(process.env, configured);
-    const report = await checkUpdates({
-      registry: createHttpRegistry({ npmRegistry }),
-      cwd: root,
-    });
-    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
-    return;
-  }
   if (command === "update") {
     for (const arg of args) {
       if (arg.startsWith("--") && arg !== "--check" && arg !== "--yes" && arg !== "--force" && arg !== "--detail") {
@@ -462,6 +230,15 @@ async function dispatch(args: string[], opts: { continuouslyWork: boolean }): Pr
     process.stdout.write(detail
       ? `${JSON.stringify(receipt, null, 2)}\n`
       : renderProductUpdateSummary(receipt));
+    // 12-02: after an update, say once that this Mac can also run the local decision model (optional).
+    if (!detail && !checkOnly && receipt.ok) {
+      const { deciderState, deciderOptOutPath, DECIDER_MODEL, DECIDER_ENV_MB, DECIDER_LICENSE } = await import("./router/decider-install.js");
+      const { existsSync } = await import("node:fs");
+      if (!existsSync(deciderOptOutPath()) && await deciderState().catch(() => "unsupported") === "missing") {
+        const gb = ((DECIDER_MODEL.sizeMB + DECIDER_ENV_MB) / 1000).toFixed(1);
+        process.stdout.write(c.gray(`\n  下次启动 psyclaw 时，会在后台安装本机小模型（约 ${gb} GB，许可 ${DECIDER_LICENSE}），断网或额度用完时也能做判断。\n  不想要的话，在 /settings → 本机小模型 卸载，以后不会再自动安装。\n`));
+      }
+    }
     if (!receipt.ok) {
       process.exitCode = 1;
     }

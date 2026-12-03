@@ -153,6 +153,9 @@ import { openResearchWorkbench } from "../../panel/workbench.js";
 import { breakToolGroup, quietToolRenderer, whatsNewBanner, WorkTimer } from "../../tui/quiet-work.js";
 import { activeLang, installCommandTexts, LANGS, saveLang, type Lang } from "../../i18n.js";
 import { writePack } from "../../project/pack.js";
+import { clearDeciderOptOut, deciderConsentText, deciderInfo, deciderState, deciderRunning, installDecider, recordAutoInstallAttempt, removeDecider, shouldAutoInstallDecider, startDecider, stopDecider, DECIDER_LICENSE, DECIDER_MODEL, DECIDER_ENV_MB } from "../../router/decider-install.js";
+/** Tests, CI and benchmark runs (PSYCLAW_DECIDER_AUTOSTART=0) never install or start the local model by themselves. */
+const PSYCLAW_DECIDER_AUTOSTART = process.env.PSYCLAW_DECIDER_AUTOSTART !== "0" && !process.env.VITEST && process.env.CI !== "true";
 import { activePalette, savePalette } from "../../branding.js";
 import { discoverMcpSkills, knownMcpSkills, mcpSkillNamed } from "../../skills/mcp-skills.js";
 import { registerFileRewind } from "../../project/file-rewind.js";
@@ -1835,6 +1838,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     }
   });
   if (!legacyTestApi && typeof pi.on === "function") pi.on("session_shutdown", () => {
+    stopDecider(); // only a server this session started
     finishAgentSpan(llmTurnSpan);
     llmTurnSpan = undefined;
     void shutdownObservability();
@@ -2099,8 +2103,27 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   if (!legacyTestApi && typeof pi.on === "function") pi.on("session_start", async (_event, ctx) => {
     arsUiContext = ctx;
     workspaceUiContext = ctx;
-    // Warm the decision model now (not awaited), so the first real judgment does not pay its cold start.
-    if (decider.enabled) void decider.warm().catch(() => undefined);
+    // Start the local decision model if PsyClaw installed it (/settings, 12-02), then warm it (not awaited), so
+    // the first real judgment does not pay its cold start.
+    void (async () => {
+      // New versions install the local model by default (12-02, user): interactive sessions on a supported Mac,
+      // in the background, once per version, never again after the researcher removed it in /settings.
+      if (ctx.hasUI && decider.enabled && PSYCLAW_DECIDER_AUTOSTART && await shouldAutoInstallDecider(PSYCLAW_VERSION).catch(() => false)) {
+        ctx.ui.notify(`正在后台安装本机小模型（模型约 ${DECIDER_MODEL.sizeMB} MB + 运行环境约 ${DECIDER_ENV_MB} MB，放在 ~/.psyclaw/decider/；许可 ${DECIDER_LICENSE}）。不影响你现在使用；不想要可以在 /settings → 本机小模型 卸载，以后不会再自动安装。`, "info");
+        try {
+          await installDecider(() => undefined);
+          await recordAutoInstallAttempt(PSYCLAW_VERSION, true);
+          ctx.ui.notify("本机小模型已装好，正在启动。", "info");
+        } catch (error) {
+          await recordAutoInstallAttempt(PSYCLAW_VERSION, false).catch(() => undefined);
+          ctx.ui.notify(`本机小模型这次没装好（${error instanceof Error ? error.message.split("，")[0] : String(error)}），PsyClaw 照常使用你选的模型；可以在 /settings → 本机小模型 重试。`, "warning");
+        }
+      }
+      if (decider.enabled && PSYCLAW_DECIDER_AUTOSTART && await startDecider().catch(() => false)) {
+        for (let i = 0; i < 30 && !(await deciderRunning()); i++) await new Promise((resolve) => setTimeout(resolve, 1_000));
+      }
+      if (decider.enabled) await decider.warm().catch(() => undefined);
+    })();
     if (typeof ctx.cwd === "string") {
       const hasWorkspace = await hasCanonicalWorkspace(ctx.cwd).catch(() => false) || Boolean(await readActiveProject(ctx.cwd).catch(() => undefined));
       startingMode = startingSessionMode(hasWorkspace);
@@ -3324,6 +3347,42 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   });
   // One settings page (12-02, user): PsyClaw's settings plus Pi's own engine settings under 高级 (Advanced).
   // /settings is the command; /prefs stays as an unlisted alias; Pi's page itself is /pi-settings (unlisted).
+  // 本机小模型 in /settings (12-02): install with the researcher's agreement, start, stop, remove.
+  const deciderSettings = async (ctx: ExtensionCommandContext, state: Awaited<ReturnType<typeof deciderState>>) => {
+    if (state === "unsupported") {
+      ctx.ui.notify("这台电脑暂不支持一键安装本机小模型（需要 Apple 芯片的 Mac）。PsyClaw 会继续用你选的模型做这些判断，功能不受影响。", "info");
+      return;
+    }
+    if (state === "missing") {
+      const yes = "安装（同意上面的下载和许可）";
+      const picked = await ctx.ui.select(`${deciderConsentText()}\n\n要安装吗？`, [yes, "先不装"]);
+      if (picked !== yes) return;
+      try {
+        await clearDeciderOptOut();
+        await installDecider((text) => ctx.ui.notify(`本机小模型：${text}`, "info"));
+        await startDecider();
+        ctx.ui.notify(`本机小模型已安装并启动（许可：${DECIDER_LICENSE}）。以后 PsyClaw 启动时会自动打开它。`, "info");
+      } catch (error) {
+        ctx.ui.notify(`本机小模型没有装好：${error instanceof Error ? error.message : String(error)}。PsyClaw 仍可正常使用。`, "warning");
+      }
+      return;
+    }
+    const info = await deciderInfo();
+    const actions = state === "running" ? ["停止（这次会话里）", "卸载（删除 ~/.psyclaw/decider/）"] : ["启动", "卸载（删除 ~/.psyclaw/decider/）"];
+    const picked = await ctx.ui.select(`本机小模型：${state === "running" ? "运行中" : "已安装，未运行"}${info?.installedAt ? `（安装于 ${info.installedAt.slice(0, 10)}）` : info ? "" : "（不是 PsyClaw 装的，PsyClaw 只会使用它）"}`, actions);
+    if (!picked) return;
+    if (picked.startsWith("启动")) {
+      ctx.ui.notify(await startDecider() ? "本机小模型正在启动，几秒后可用。" : "没有找到 PsyClaw 装的小模型。", "info");
+    } else if (picked.startsWith("停止")) {
+      stopDecider();
+      ctx.ui.notify(await deciderRunning() ? "这个小模型不是 PsyClaw 启动的，PsyClaw 不会去关它。" : "本机小模型已停止；这次会话里的判断改由你选的模型来做。", "info");
+    } else if (picked.startsWith("卸载")) {
+      const sure = await ctx.ui.select("删除 ~/.psyclaw/decider/ 里的小模型和运行环境？以后 PsyClaw 不会再自动安装，需要时可以在这里重新安装。", ["删除", "取消"]);
+      if (sure !== "删除") return;
+      await removeDecider();
+      ctx.ui.notify("本机小模型已卸载。", "info");
+    }
+  };
   const settingsHandler = async (args: string, ctx: ExtensionCommandContext) => {
       const [sub = "", ...rest] = args.trim().split(/\s+/);
       if (sub === "pet") return petCommand.handler(rest.join(" "), ctx);
@@ -3341,6 +3400,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         const plan = await readActiveAnalysisPlan(ctx.cwd).catch(() => null);
         const auto = (plan?.approvalMode ?? "human") === "auto";
         const palette = activePalette();
+        const deciderNow = await deciderState();
         const row = {
           palette: `${L("配色", "Palette")}：${palette.label.replace("（默认）", "")}`,
           lang: `${L("界面语言", "Language")}：${en ? "English" : "中文"}`,
@@ -3348,8 +3408,9 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           telemetry: `${L("匿名产品遥测", "Anonymous telemetry")}：${telemetry ? L("开", "on") : L("关", "off")}`,
           plan: `${L("当前分析方案", "Current analysis plan")}：${auto ? L("不经批准直接执行（结果标注未经人审批）", "runs without approval (results marked unapproved)") : L("先经你批准再执行", "waits for your approval")}`,
           advanced: L("高级设置（内核：自动压缩、思考显示等，英文）", "Advanced (engine: auto-compact, thinking display…)"),
+          decider: `${L("本机小模型", "Local decision model")}：${{ running: L("运行中", "running"), installed: L("已安装，未运行", "installed, not running"), missing: L("未安装（可选）", "not installed (optional)"), unsupported: L("这台电脑暂不支持", "not supported on this computer") }[deciderNow]}`,
         };
-        const lines = [row.palette, row.lang, row.pet, row.telemetry, ...(plan && plan.status !== "completed" ? [row.plan] : []), row.advanced];
+        const lines = [row.palette, row.lang, row.pet, row.telemetry, ...(plan && plan.status !== "completed" ? [row.plan] : []), row.decider, row.advanced];
         const choice = await ctx.ui.select(L("设置（选一项切换，Esc 退出）", "Settings (pick one to change, Esc to leave)"), lines);
         if (!choice) return;
         if (choice === row.palette) {
@@ -3368,6 +3429,8 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         } else if (choice === row.telemetry) {
           await writeTelemetryPreference({ enabled: !telemetry, noticeAcknowledged: true });
           ctx.ui.notify(telemetry ? "已关闭匿名产品遥测，下次启动不再发送。" : "已开启匿名产品遥测，下次启动生效。", "info");
+        } else if (choice === row.decider) {
+          await deciderSettings(ctx, deciderNow);
         } else if (choice === row.advanced) {
           const open = (globalThis as { __psyclawOpenPiSettings?: () => void }).__psyclawOpenPiSettings;
           if (typeof open === "function") open();

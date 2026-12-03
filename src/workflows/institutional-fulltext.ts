@@ -42,7 +42,7 @@ export async function runInstitutionalFulltext(root: string, identifier = ""): P
       { id: "confirm", action: "human confirms the exact article and download action" },
       { id: "download", action: "save PDF under data/clean or an approved evidence staging path" },
       { id: "validate", action: "check PDF magic bytes, non-HTML content, title/DOI match, size, and SHA-256" },
-      { id: "record", action: "import verified file with psyclaw evidence add and retain source receipt" },
+      { id: "record", action: "put the verified file under literature/ and record its source receipt (DOI, URL, SHA-256) next to it" },
     ],
     stopConditions: [
       "login page, CAPTCHA, or access denied",
