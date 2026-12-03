@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.34.3 - 2026-12-03
+
+- /settings 新增「本机小模型」：可安装、启动、停止、卸载；Apple 芯片的 Mac 上新版本首次启动时在后台自动安装一次（模型约 610 MB + 运行环境约 800 MB，许可 CC BY-NC 4.0），卸载后不再自动安装
+- 删除 10 个旧命令行子命令：evidence add、init、handoff、setup、agents/scan、install、import、shell、plugin、check-updates（检查更新改用 psyclaw update --check）
+
 ## 0.34.2 - 2026-12-02
 
 - /model 可以直接配置 Mistral、Groq、xAI、OpenRouter 等服务：选好模型后会请你填 API Key

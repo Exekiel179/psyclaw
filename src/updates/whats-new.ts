@@ -11,6 +11,10 @@ import { dirname } from "node:path";
  * (0.34.0-preview.6) shows its own entry if it has one, else the entry of the release it previews (0.34.0).
  */
 export const WHATS_NEW: Record<string, readonly string[]> = {
+  "0.34.3": [
+    "本机小模型：Apple 芯片的 Mac 上会在后台安装一次（约 1.4 GB，许可 CC BY-NC 4.0），断网或额度用完时也能做判断；不想要可在 /settings → 本机小模型 卸载，以后不再自动安装",
+    "精简命令行：旧的 init、evidence add、check-updates 等子命令已移除，检查更新用 psyclaw update --check",
+  ],
   "0.34.2": [
     "/model 可以直接配置 Mistral、Groq、xAI、OpenRouter 等服务：选好模型后会请你填 API Key",
     "自定义 OpenAI 兼容接口可以存多个，各自有名称、密钥和模型，新加的不会覆盖旧的",
