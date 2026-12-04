@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.35.0-preview.1 - 2026-12-04（预览版，npm install -g psyclaw@preview）
+
+- 新增 /learn 命令与 psyclaw_learn 工具：支持 /learn <要求> 主动教持久规则（自动核实本机路径/环境并写入 ~/.psyclaw/brain/rules/<name>.md），无参数 /learn 复盘当前对话提炼规则，以及 /learn list 与 /learn remove 管理规则
+- 打通 Brain 与 /learn 一体化记忆：已学规则（保留完整多步 Markdown 流程）与已确认偏好在基础模式和研究模式、任意目录自动生效，同名项目级规则覆盖全局，超长时自动降级为按需读取索引，并保持安全与门禁边界检查
+
 ## 0.34.3 - 2026-12-03
 
 - /settings 新增「本机小模型」：可安装、启动、停止、卸载；Apple 芯片的 Mac 上新版本首次启动时在后台自动安装一次（模型约 610 MB + 运行环境约 800 MB，许可 CC BY-NC 4.0），卸载后不再自动安装
