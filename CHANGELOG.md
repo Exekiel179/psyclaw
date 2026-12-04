@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.35.0-preview.2 - 2026-12-04（预览版，npm install -g psyclaw@preview）
+
+- 研究模式提交方案后，待你定的决定改成一题一题问：同一个研究问题的连着问，标明第几题、共几题；回车按推荐，可选“这题和剩下的都按推荐”“回到上一题”“别的做法（我来写）”
+- 答完后选“开始分析”会打开方案审阅面板再看一遍；中途按 Esc 停下，已答的保留，剩下的照旧在方案消息里回复
+
 ## 0.35.0-preview.1 - 2026-12-04（预览版，npm install -g psyclaw@preview）
 
 - 新增 /learn 命令与 psyclaw_learn 工具：支持 /learn <要求> 主动教持久规则（自动核实本机路径/环境并写入 ~/.psyclaw/brain/rules/<name>.md），无参数 /learn 复盘当前对话提炼规则，以及 /learn list 与 /learn remove 管理规则
