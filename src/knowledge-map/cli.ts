@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { extname, resolve } from "node:path";
 import { promisify } from "node:util";
-import type { CompilationState, DocumentBundle, HubSeed } from "./compiler-contracts.js";
+import { PREDICATE_REGISTRY, mergePredicates, type CompilationState, type DocumentBundle, type HubSeed, type PredicateRegistry } from "./compiler-contracts.js";
 import { compileBundles, navigateKnowledgeGraph } from "./compiler.js";
 import { renderKnowledgeMapMarkdown, renderKnowledgeMapTerminal } from "./render.js";
 
@@ -54,6 +54,21 @@ export async function readSourceText(cwd: string, source: { locator?: unknown; t
     }
   }
   return undefined;
+}
+
+/** File in the knowledge folder where a project adds its own predicates (additions only). */
+export const PROJECT_PREDICATES_FILE = "predicates.json";
+
+/** The built-in predicates plus `<knowledgeDir>/predicates.json`, if there is one. */
+export async function loadProjectPredicates(knowledgeDir: string): Promise<{ registry: PredicateRegistry; added: string[]; errors: string[]; path?: string }> {
+  const path = resolve(knowledgeDir, PROJECT_PREDICATES_FILE);
+  let raw: string;
+  try { raw = await readFile(path, "utf8"); } catch { return { registry: PREDICATE_REGISTRY, added: [], errors: [] }; }
+  try {
+    return { ...mergePredicates(JSON.parse(raw)), path };
+  } catch (error) {
+    return { registry: PREDICATE_REGISTRY, added: [], errors: [`${PROJECT_PREDICATES_FILE}: ${error instanceof Error ? error.message : String(error)}`], path };
+  }
 }
 
 export async function dispatchCompileCommand(args: string[], cwd: string): Promise<void> {
@@ -131,8 +146,10 @@ export async function dispatchCompileCommand(args: string[], cwd: string): Promi
     const id = b?.source?.id;
     if (typeof id === "string" && id && !(id in sourceTexts)) sourceTexts[id] = await readSourceText(cwd, b.source);
   }
+  const predicates = await loadProjectPredicates(outDir);
   const { state, deltas, outcomes, skippedSourceIds } = compileBundles(bundles, {
     hubSeeds,
+    predicates: predicates.registry,
     sourceTexts,
     ...(baseState !== undefined ? { baseState } : {}),
   });
@@ -167,6 +184,7 @@ export async function dispatchCompileCommand(args: string[], cwd: string): Promi
     rejectedByReason,
     quoteChecks,
     papersNotFused: notFused,
+    projectPredicates: { added: predicates.added, errors: predicates.errors },
     cumulativeReuseRate: lastMetric?.cumulativeReuseRate ?? 0,
     finalOldNodeChurn: lastMetric?.oldNodeChurn ?? 0,
     outputs: { jsonPath, mdPath },

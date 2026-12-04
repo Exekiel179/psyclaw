@@ -1,5 +1,6 @@
 import {
   DEFAULT_COMPILATION_THRESHOLDS,
+  DIRECTION_VALUES,
   PREDICATE_REGISTRY,
   getPredicateLabelZh,
   isControlledPredicate,
@@ -14,6 +15,7 @@ import {
   type HubSeed,
   type KnowledgeHub,
   type NavigationTrace,
+  type PredicateRegistry,
   type QuoteCheck,
   type SemanticSlot,
   type RejectedSlot,
@@ -122,7 +124,8 @@ const str = (value: unknown): string => (typeof value === "string" ? value : "")
  * a missing or mistyped source field is a hard error (the paper is not fused), a malformed slot is rejected.
  * With `sourceText` (the paper's text), a slot's quote must appear in it word for word or the slot is rejected.
  */
-export function buildGraphDelta(bundle: DocumentBundle, options?: { sourceText?: string }): GraphDelta {
+export function buildGraphDelta(bundle: DocumentBundle, options?: { sourceText?: string; predicates?: PredicateRegistry }): GraphDelta {
+  const registry: PredicateRegistry = options?.predicates ?? PREDICATE_REGISTRY;
   const hardErrors: string[] = [];
   const raw = (bundle ?? {}) as Partial<DocumentBundle>;
   const src = (raw.source ?? {}) as Partial<DocumentBundle["source"]>;
@@ -163,7 +166,7 @@ export function buildGraphDelta(bundle: DocumentBundle, options?: { sourceText?:
       rejectedSlots.push({ slot, reason: "self_loop" });
       continue;
     }
-    if (!isControlledPredicate(predicate)) {
+    if (!isControlledPredicate(predicate, registry)) {
       rejectedSlots.push({ slot, reason: `unregistered_predicate:${predicate}` });
       continue;
     }
@@ -188,6 +191,11 @@ export function buildGraphDelta(bundle: DocumentBundle, options?: { sourceText?:
     const qualifiers = slot.qualifiers && typeof slot.qualifiers === "object"
       ? Object.fromEntries(Object.entries(slot.qualifiers).filter(([, v]) => typeof v === "string" || typeof v === "number").map(([k, v]) => [k, String(v)]))
       : undefined;
+    const direction = qualifiers?.direction;
+    if (direction !== undefined && !(DIRECTION_VALUES as readonly string[]).includes(direction)) {
+      rejectedSlots.push({ slot, reason: `bad_direction:${direction}` });
+      continue;
+    }
     acceptedSlots.push({
       subject,
       predicate,
@@ -390,8 +398,10 @@ export function fuseGraphDelta(
     thresholds?: Partial<CompilationThresholds>;
     similarity?: SimilarityFn;
     now?: string;
+    predicates?: PredicateRegistry;
   },
 ): FusionOutcome {
+  const registry: PredicateRegistry = options?.predicates ?? PREDICATE_REGISTRY;
   if (delta.hardErrors.length > 0) {
     return {
       committed: false,
@@ -455,9 +465,9 @@ export function fuseGraphDelta(
         id: edgeId,
         subjectId: subj.nodeId,
         predicate: slot.predicate,
-        predicateZh: getPredicateLabelZh(slot.predicate),
+        predicateZh: getPredicateLabelZh(slot.predicate, registry),
         objectId: obj.nodeId,
-        isConflict: Boolean(PREDICATE_REGISTRY[slot.predicate].isConflict),
+        isConflict: Boolean(registry[slot.predicate]?.isConflict),
         origins: [origin],
       });
     }
@@ -524,6 +534,8 @@ export function compileBundles(
     baseState?: CompilationState;
     /** The text of each paper by source id, when available, for the quote check. */
     sourceTexts?: Readonly<Record<string, string | undefined>>;
+    /** Built-in predicates plus the project's own (mergePredicates). */
+    predicates?: PredicateRegistry;
   },
 ): { state: CompilationState; deltas: GraphDelta[]; outcomes: FusionOutcome[]; skippedSourceIds: string[] } {
   const year = (b: DocumentBundle) => (typeof b?.source?.year === "number" ? b.source.year : 0);
@@ -542,7 +554,7 @@ export function compileBundles(
       continue;
     }
     const sourceText = id ? options?.sourceTexts?.[id] : undefined;
-    const delta = buildGraphDelta(bundle, sourceText === undefined ? undefined : { sourceText });
+    const delta = buildGraphDelta(bundle, { ...(sourceText === undefined ? {} : { sourceText }), ...(options?.predicates ? { predicates: options.predicates } : {}) });
     deltas.push(delta);
     const outcome = fuseGraphDelta(state, delta, options);
     outcomes.push(outcome);
@@ -591,7 +603,9 @@ export function navigateKnowledgeGraph(
 
   const hitNodeIds = new Set(matchedNodes.map((n) => n.id));
   const relevantEdges = state.edges
-    .filter((e) => hitNodeIds.has(e.subjectId) || hitNodeIds.has(e.objectId) || e.isConflict)
+    .filter((e) => hitNodeIds.has(e.subjectId) || hitNodeIds.has(e.objectId))
+    // conflicts first, so a cap of 12 never drops the disagreement about the queried concept
+    .sort((a, b) => Number(b.isConflict) - Number(a.isConflict))
     .map((e) => ({
       subject: nodeById.get(e.subjectId)?.canonicalLabel ?? e.subjectId,
       predicate: e.predicate,
@@ -631,7 +645,7 @@ export function navigateKnowledgeGraph(
     matchedHubs,
     matchedNodes,
     relevantEdges,
-    conflicts: state.conflicts,
+    conflicts: state.conflicts.filter((c) => relevantEdges.some((e) => e.isConflict && e.subject === c.subjectLabel && e.object === c.objectLabel && e.predicate === c.predicate)),
     recommendedSources,
   };
 }

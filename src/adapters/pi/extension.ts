@@ -19,6 +19,8 @@ import { Type } from "typebox";
 import { isUserSkillFile, skillCommandName, withResearchSkillNote } from "../../session/skill-reference.js";
 import { markScriptOnly, parseSecretMarks, secretNote } from "../../safety/secret-marks.js";
 import { compileNote, parseCompileMarks, scanCompileDirectories } from "../../knowledge-map/compile-marks.js";
+import { atMarkSuggestions } from "./at-mark-completion.js";
+import { literaturePromptBlock, literatureTip, loadKnowledgeGraph, loadLiteratureRegistry, lookupLiterature, renderLiteratureResult } from "../../knowledge-map/literature.js";
 import { appendApproval, approvalInputDigest, bootstrapProject, ensureProjectBinding, hasCanonicalWorkspace, runInstitutionalFulltext, runLiteratureReview, runExpertReview, runAnalysisDelegation, runWritingReview, runMetaAnalysis, createStageRunner, exportAcademicDocument, recordCitationUse } from "../../index.js";
 import { parseInitArgs } from "./init-args.js";
 import { runPlanWithPi } from "../../orchestration/pi-executor.js";
@@ -1757,7 +1759,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   // Tools each mode leaves out. basic: only Pi's tools, skills, MCP and the choice box. research: the
   // research workflow. (The analysis/estimand mode and its psyclaw_spec tool were removed on 12-02.)
   // Other active tools, such as ones added on the command line, are kept.
-  const MANAGED_TOOLS = ["psyclaw_workbench", "psyclaw_data_profile", "psyclaw_read_results", "psyclaw_recall_output", "psyclaw_plan", "psyclaw_cite", "psyclaw_ars_multi_agent", "psyclaw_ensure_pdf_engine", "psyclaw_intent", "psyclaw_brain", "psyclaw_check"];
+  const MANAGED_TOOLS = ["psyclaw_workbench", "psyclaw_data_profile", "psyclaw_read_results", "psyclaw_recall_output", "psyclaw_plan", "psyclaw_cite", "psyclaw_ars_multi_agent", "psyclaw_ensure_pdf_engine", "psyclaw_intent", "psyclaw_brain", "psyclaw_check", "psyclaw_literature"];
   const MODE_TOOLS: Record<PsyClawSessionMode, string[]> = {
     basic: [],
     research: MANAGED_TOOLS,
@@ -2068,6 +2070,9 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       const block = await brainPromptBlock(ctx.cwd, restored === "research" ? restoreStage(ctx?.sessionManager) : undefined, restored).catch(() => "");
       if (block) modeBlock = `${modeBlock}\n\n${block}`;
     }
+    if (restored === "research" && ctx?.cwd) {
+      modeBlock = `${modeBlock}\n\n${literaturePromptBlock(await loadKnowledgeGraph(ctx.cwd).catch(() => undefined))}`;
+    }
     if (restored === "research" && ctx && !ctx.hasUI) modeBlock = `${modeBlock}\n\n${unattendedAnalysisPrompt()}`;
     if (isArsPiTurn(event.systemPrompt)) {
       return {
@@ -2106,6 +2111,9 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         ...(current.triggerCharacters ? { triggerCharacters: current.triggerCharacters } : {}),
         shouldTriggerFileCompletion: (lines, line, col) => current.shouldTriggerFileCompletion?.(lines, line, col) ?? true,
         async getSuggestions(lines, cursorLine, cursorCol, options) {
+          // "@path:" → the :s / :c marks (12-04)
+          const marks = await atMarkSuggestions((lines[cursorLine] ?? "").slice(0, cursorCol), typeof ctx.cwd === "string" ? ctx.cwd : process.cwd()).catch(() => undefined);
+          if (marks) return marks;
           const base = await current.getSuggestions(lines, cursorLine, cursorCol, options);
           const typed = /^\s*\/([^\s/]*)$/.exec((lines[cursorLine] ?? "").slice(0, cursorCol));
           if (!typed || !ownSkills.length) return base;
@@ -3643,6 +3651,30 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
 
   if (typeof pi.registerTool === "function") {
   registerAnalysisRuntimeTools(pi);
+  // Literature during analysis (12-04): look up the project's compiled papers; tip once per session when it has none.
+  let literatureTipShown = false;
+  pi.registerTool({
+    name: "psyclaw_literature",
+    label: "Look up the project's literature",
+    description: "Look up what the project's compiled papers (psyclaw-knowledge/knowledge-graph.json) say about a construct, measure, covariate or method: relations with paper, page, verbatim quote and qualifiers such as direction or effect. Call it before you fix a hypothesis direction, a measure or its scoring, a covariate, a model or a test. Read-only; you decide which hits are relevant.",
+    parameters: Type.Object({
+      query: Type.String({ description: "Construct, measure or method names, e.g. \"social status self-esteem covariates\"" }),
+      focus: Type.Optional(Type.Array(Type.Union([Type.Literal("mechanism"), Type.Literal("empirical"), Type.Literal("theoretical"), Type.Literal("methodological")]), { description: "Only relations of these kinds; methodological = measures, covariates, methods, statistical practice" })),
+    }),
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      const cwd = ctx?.cwd ?? process.cwd();
+      const graph = await loadKnowledgeGraph(cwd).catch(() => undefined);
+      const registry = await loadLiteratureRegistry(cwd).catch(() => undefined);
+      const result = lookupLiterature(graph?.state, params.query, { ...(params.focus ? { focus: params.focus } : {}), ...(registry ? { registry } : {}) });
+      let tipShown = literatureTipShown;
+      if (result.status !== "found" && ctx?.hasUI && !literatureTipShown) {
+        ctx.ui.notify(literatureTip(result), "info");
+        literatureTipShown = tipShown = true;
+      }
+      return { content: [{ type: "text", text: renderLiteratureResult(result, { tipShown }) }], details: { status: result.status, papers: result.papers, hits: result.hits.length } };
+    },
+  });
+
   pi.registerTool({
     name: "psyclaw_ars_multi_agent",
     label: "ARS multi-agent review bridge",

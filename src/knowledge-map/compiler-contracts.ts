@@ -4,14 +4,13 @@
  * and Phase-G persistent graph state with bilingual predicate labels.
  */
 
-export type ControlledPredicate =
+/** Built-in predicates; a project may add its own (`psyclaw-knowledge/predicates.json`, never replacing these). */
+export type BuiltInPredicate =
   | "underpins"
   | "signals"
   | "predicts"
   | "mediates"
   | "moderates"
-  | "increases_preference_for"
-  | "sacrifices_for_rank"
   | "extends_with"
   | "supports"
   | "challenges"
@@ -21,23 +20,32 @@ export type ControlledPredicate =
   | "uses_method"
   | "uses_statistical_practice"
   | "measures"
+  | "controls_for"
   | "limited_by";
+
+/** A predicate code: built-in or added by the project. Edges keep their own label and conflict flag. */
+export type ControlledPredicate = BuiltInPredicate | (string & {});
+
+export type PredicateCategory = "mechanism" | "empirical" | "theoretical" | "methodological";
+export const PREDICATE_CATEGORIES: readonly PredicateCategory[] = ["mechanism", "empirical", "theoretical", "methodological"];
 
 export interface PredicateSpec {
   readonly code: ControlledPredicate;
   readonly labelZh: string;
-  readonly category: "mechanism" | "empirical" | "theoretical" | "methodological";
+  readonly category: PredicateCategory;
   readonly isConflict?: boolean;
+  /** Set on predicates the project added. */
+  readonly custom?: boolean;
 }
 
-export const PREDICATE_REGISTRY: Readonly<Record<ControlledPredicate, PredicateSpec>> = {
+export type PredicateRegistry = Readonly<Record<string, PredicateSpec>>;
+
+export const PREDICATE_REGISTRY: Readonly<Record<BuiltInPredicate, PredicateSpec>> = {
   underpins: { code: "underpins", labelZh: "支撑 / 构成心理基础", category: "mechanism" },
   signals: { code: "signals", labelZh: "传递……信号", category: "mechanism" },
-  predicts: { code: "predicts", labelZh: "正向/负向预测", category: "empirical" },
+  predicts: { code: "predicts", labelZh: "预测（方向见 direction）", category: "empirical" },
   mediates: { code: "mediates", labelZh: "中介于", category: "mechanism" },
   moderates: { code: "moderates", labelZh: "调节", category: "mechanism" },
-  increases_preference_for: { code: "increases_preference_for", labelZh: "提高对……的偏好", category: "empirical" },
-  sacrifices_for_rank: { code: "sacrifices_for_rank", labelZh: "为保住地位而牺牲", category: "empirical" },
   extends_with: { code: "extends_with", labelZh: "扩展出新路径", category: "theoretical" },
   supports: { code: "supports", labelZh: "支持 / 重复验证", category: "theoretical" },
   challenges: { code: "challenges", labelZh: "挑战 / 质疑", category: "theoretical", isConflict: true },
@@ -47,15 +55,44 @@ export const PREDICATE_REGISTRY: Readonly<Record<ControlledPredicate, PredicateS
   uses_method: { code: "uses_method", labelZh: "采用方法", category: "methodological" },
   uses_statistical_practice: { code: "uses_statistical_practice", labelZh: "采用通用统计做法", category: "methodological" },
   measures: { code: "measures", labelZh: "测量工具为", category: "methodological" },
+  controls_for: { code: "controls_for", labelZh: "控制了（协变量）", category: "methodological" },
   limited_by: { code: "limited_by", labelZh: "局限在于", category: "methodological" },
 };
 
-export function isControlledPredicate(value: string): value is ControlledPredicate {
-  return Object.prototype.hasOwnProperty.call(PREDICATE_REGISTRY, value);
+/** Values of the `direction` qualifier on `predicts` (and on any effect a slot reports). */
+export const DIRECTION_VALUES = ["positive", "negative", "null", "mixed"] as const;
+
+export function isControlledPredicate(value: string, registry: PredicateRegistry = PREDICATE_REGISTRY): value is ControlledPredicate {
+  return Object.prototype.hasOwnProperty.call(registry, value);
 }
 
-export function getPredicateLabelZh(predicate: ControlledPredicate): string {
-  return PREDICATE_REGISTRY[predicate].labelZh;
+export function getPredicateLabelZh(predicate: ControlledPredicate, registry: PredicateRegistry = PREDICATE_REGISTRY): string {
+  return registry[predicate]?.labelZh ?? predicate;
+}
+
+/**
+ * Merge project-added predicates into the built-in set. Additions only: a code that is already built in, not
+ * snake_case, without a Chinese label or with an unknown category is reported and left out (structure checks only).
+ */
+export function mergePredicates(extra: unknown): { registry: PredicateRegistry; added: string[]; errors: string[] } {
+  const registry: Record<string, PredicateSpec> = { ...PREDICATE_REGISTRY };
+  const added: string[] = [];
+  const errors: string[] = [];
+  const list = Array.isArray(extra) ? extra : Array.isArray((extra as { predicates?: unknown })?.predicates) ? (extra as { predicates: unknown[] }).predicates : [];
+  list.forEach((raw, i) => {
+    const p = (raw ?? {}) as Record<string, unknown>;
+    const code = typeof p.code === "string" ? p.code.trim() : "";
+    const where = code || `#${i + 1}`;
+    if (!/^[a-z][a-z0-9_]{1,40}$/.test(code)) { errors.push(`${where}: code must be snake_case (a-z, 0-9, _)`); return; }
+    if (Object.prototype.hasOwnProperty.call(registry, code)) { errors.push(`${code}: already defined; built-in predicates cannot be replaced`); return; }
+    const labelZh = typeof p.labelZh === "string" ? p.labelZh.trim() : "";
+    if (!labelZh) { errors.push(`${code}: labelZh is required`); return; }
+    const category = p.category as PredicateCategory;
+    if (!PREDICATE_CATEGORIES.includes(category)) { errors.push(`${code}: category must be one of ${PREDICATE_CATEGORIES.join(", ")}`); return; }
+    registry[code] = { code, labelZh, category, ...(p.isConflict === true ? { isConflict: true } : {}), custom: true };
+    added.push(code);
+  });
+  return { registry, added, errors };
 }
 
 export interface SourceRecord {

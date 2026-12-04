@@ -28,8 +28,18 @@ For each new paper, extract a `DocumentBundle` JSON object containing:
    - Use `uses_statistical_practice` (采用通用统计做法), `uses_method` (采用方法), `measures` (测量工具为).
    - Record concrete reusable practices in `qualifiers` (e.g., multicollinearity VIF check, Holm-Bonferroni correction, item-clustered bootstrap, multilevel modeling with random intercepts, CLPM, SEM, sample size & software).
 
-Allowed predicates (`PREDICATE_REGISTRY`):
-`underpins`, `signals`, `predicts`, `mediates`, `moderates`, `increases_preference_for`, `sacrifices_for_rank`, `extends_with`, `supports`, `challenges`, `rebuts_methodologically`, `critiques_theory`, `antecedes`, `uses_method`, `uses_statistical_practice`, `measures`, `limited_by`.
+Allowed predicates (built in, `PREDICATE_REGISTRY`):
+`underpins`, `signals`, `predicts`, `mediates`, `moderates`, `extends_with`, `supports`, `challenges`, `rebuts_methodologically`, `critiques_theory`, `antecedes`, `uses_method`, `uses_statistical_practice`, `measures`, `controls_for`, `limited_by`.
+
+- For `predicts` (and any slot that reports an effect), put the sign in `qualifiers.direction`: `positive`, `negative`, `null` or `mixed`; any other value is rejected. Put the effect itself in `qualifiers.effect` (e.g. `r = .32`, `β = -0.18, 95% CI [-0.30, -0.06]`).
+- Use `controls_for` for the covariates a study adjusted for (object = the covariate).
+- **Project predicates.** When a paper states a relation none of these fit, do not force it. Propose a new predicate to the researcher; once they agree, add it to `psyclaw-knowledge/predicates.json` and recompile:
+  ```json
+  { "predicates": [ { "code": "buffers", "labelZh": "缓冲……的影响", "category": "mechanism" } ] }
+  ```
+  `code` is snake_case, `category` is one of `mechanism`, `empirical`, `theoretical`, `methodological`, and `"isConflict": true` marks a disagreeing relation. Built-in predicates cannot be redefined. The compile summary lists `projectPredicates.added` and any `errors`.
+
+During analysis the model reads this graph through `psyclaw_literature` (research mode).
 
 ## 3. Phase G: Incremental Fusion & Dual-Surface Viewing (终端 + 工作台同步查看)
 1. Save the new bundles JSON to `.psyclaw/compile-bundles.json` (or a temporary bundle file inside the project).

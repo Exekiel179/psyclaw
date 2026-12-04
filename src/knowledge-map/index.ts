@@ -19,3 +19,4 @@ export function buildKnowledgeMap(evidence: Evidence[], claims: Claim[]): Knowle
   for (const claim of claims) { const conceptId = `concept:${claim.id}`; add({ id: conceptId, type: "concept", label: claim.text, sourceRefs: claim.evidenceIds }); for (const evidenceId of claim.evidenceIds) { const workId = `work:${evidenceId}`; if (entities.has(workId)) edges.push({ id: `${workId}->${conceptId}`, from: workId, relation: "defines", to: conceptId, sourceRefs: [evidenceId] }); } if (claim.kind === "method") { const methodId = `method:${claim.id}`; add({ id: methodId, type: "method", label: claim.text, sourceRefs: claim.evidenceIds }); edges.push({ id: `${conceptId}->${methodId}`, from: conceptId, relation: "uses-method", to: methodId, sourceRefs: claim.evidenceIds }); } }
   return { schemaVersion: "psyclaw/knowledge-map/v1", entities: [...entities.values()], edges };
 }
+export * from "./literature.js";
