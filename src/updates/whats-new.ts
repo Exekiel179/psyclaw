@@ -11,6 +11,10 @@ import { dirname } from "node:path";
  * (0.34.0-preview.6) shows its own entry if it has one, else the entry of the release it previews (0.34.0).
  */
 export const WHATS_NEW: Record<string, readonly string[]> = {
+  "0.35.0-preview.2": [
+    "研究模式提交方案后，待你定的决定改成一题一题问：同一个研究问题的连着问，标明第几题、共几题；回车按推荐，可选“这题和剩下的都按推荐”“回到上一题”“别的做法（我来写）”",
+    "答完后选“开始分析”会打开方案审阅面板再看一遍；中途按 Esc 停下，已答的保留，剩下的照旧在方案消息里回复",
+  ],
   "0.34.3": [
     "本机小模型：Apple 芯片的 Mac 上会在后台安装一次（约 1.4 GB，许可 CC BY-NC 4.0），断网或额度用完时也能做判断；不想要可在 /settings → 本机小模型 卸载，以后不再自动安装",
     "精简命令行：旧的 init、evidence add、check-updates 等子命令已移除，检查更新用 psyclaw update --check",

@@ -46,7 +46,8 @@ import {
   type BiosignalInstallPlan,
 } from "../../skills/biosignal-pack.js";
 import { PlanReviewComponent, type PlanReviewItem, type PlanReviewResult } from "../../tui/plan-review.js";
-import { WakeOptionsComponent } from "../../tui/wake-options.js";
+import { WakeOptionsComponent, type WakeOptionsUiResult } from "../../tui/wake-options.js";
+import { AskPacer, OWN_CHOICE } from "../../research/ask-pacer.js";
 import {
   applyWakeVerifySync,
   buildWakePrompt,
@@ -64,7 +65,7 @@ import { formatDecisionsBrief, openDecisions, readDecisions, recordAsked, record
 import { askedRows, checkProblems, PRACTICE_PATH, renderPractice, rowFor, type PracticeCheck } from "../../research/practice.js";
 import { confirmIntent, INTENT_FIELDS, intentBrief, quoted, readIntent, recordSaid, renderIntent, restateIntent } from "../../research/intent.js";
 import { decisionMark, MARK_LEGEND } from "../../research/marks.js";
-import { isPlanPointId, numberPoints, pointLabel, renderPlanMessage, settleFromReply, type PlanPoint } from "../../research/plan-message.js";
+import { isPlanPointId, numberPoints, pointLabel, renderPlanMessage, settleFromReply, type NumberedPoint, type PlanPoint } from "../../research/plan-message.js";
 import type { WakeOptionsAnswer } from "../../panel/hub.js";
 import {
   enabledLocalSkillPaths,
@@ -2650,6 +2651,81 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     return {};
   }
 
+  /**
+   * Question rounds (user, 12-04): after a plan is submitted, its open points are put to the researcher one at a
+   * time, points of the same research question in a row, instead of one long message to answer at once. The
+   * model wrote every point once; code only shows them, records each answer and gives the model one summary.
+   * Ends with one card: start the analysis (through the review panel) or not yet. Esc stops the rounds; points
+   * not answered stay open and the plan message goes to the researcher as before. Off with PSYCLAW_ASK_PACER=0,
+   * and never without a terminal (headless runs are unchanged).
+   */
+  async function paceOpenPoints(
+    ctx: { cwd: string; hasUI?: boolean; ui: ExtensionContext["ui"] },
+    planId: string,
+    points: readonly NumberedPoint[],
+  ): Promise<{ lines: string[]; answered: number; open: number; started?: boolean; status?: string; review?: { block?: string; apply?: string } } | undefined> {
+    if (process.env.PSYCLAW_ASK_PACER === "0" || !ctx.hasUI || typeof ctx.ui.custom !== "function") return undefined;
+    const open = points.filter((p) => p.open && (p.options?.length ?? 0) >= 2);
+    if (!open.length) return undefined;
+    const byId = new Map(open.map((p) => [p.id, p]));
+    const pacer = new AskPacer(open.map((p) => ({
+      id: p.id,
+      group: p.rq?.trim() || "其他",
+      question: p.question,
+      options: p.options!.map((label, i) => ({ key: String(i + 1), label })),
+      recommended: String(p.recommended ?? 1),
+    })));
+    const REST = "__rest", BACK = "__back", OWN = "__own";
+    let stopped = false;
+    for (let q = pacer.next(); q; q = pacer.next()) {
+      const point = byId.get(q.id)!;
+      const { at, total } = pacer.progress();
+      const items = [
+        ...q.options.map((o) => ({ id: o.key, label: `${o.key}. ${o.label}${o.key === q!.recommended ? "（推荐）" : ""}` })),
+        { id: REST, label: "这题和剩下的都按推荐" },
+        ...(pacer.canGoBack() ? [{ id: BACK, label: "回到上一题" }] : []),
+        { id: OWN, label: "别的做法（我来写）" },
+      ];
+      const prompt = [`${pointLabel(q.id)}　${q.question}`, point.why ? `选得不同会：${point.why}` : ""].filter(Boolean).join("\n");
+      const shown = q;
+      const result = await ctx.ui.custom<WakeOptionsUiResult>((tui, theme, keybindings, done) => new WakeOptionsComponent(
+        `${shown.group} · 第 ${at}/${total} 题`, prompt, "choice", items, false, 0, tui, theme, keybindings, done,
+        Math.max(0, items.findIndex((i) => i.id === shown.recommended)),
+      ));
+      const picked = result && result.type === "submit" ? result.selectedIds[0] : undefined;
+      if (!picked) { stopped = true; break; }
+      if (picked === BACK) { pacer.back(); continue; }
+      if (picked === REST) { pacer.acceptRest(); break; }
+      if (picked === OWN) {
+        const own = (await ctx.ui.input(`${pointLabel(q.id)}：写明你要的做法`, "", { timeout: 300_000 }))?.trim();
+        if (own) pacer.answerOwn(q, own);
+        continue;
+      }
+      pacer.answer(q, picked);
+    }
+    const { lines, rows } = pacer.summary();
+    for (const r of rows) {
+      const p = byId.get(r.id)!;
+      const own = r.choice === OWN_CHOICE;
+      const label = own ? r.text! : r.label!;
+      const quote = own ? r.text! : r.by === "rest_by_recommendation" ? `（分轮提问：剩下的都按推荐）${label}` : `（分轮提问里选了 ${r.choice}）${label}`;
+      await recordSettled(ctx.cwd, {
+        id: r.id, by: "researcher", choice: label, quote, via: "terminal", planId,
+        ...(own ? {} : { selectedIds: [r.choice!] }), ...(p.rq ? { rq: p.rq } : {}),
+      });
+    }
+    const left = open.length - rows.length;
+    if (stopped || left > 0) return { lines, answered: rows.length, open: left };
+    const go = await ctx.ui.custom<WakeOptionsUiResult>((tui, theme, keybindings, done) => new WakeOptionsComponent(
+      "待定的决定都定了", "现在开始分析吗？开始前会打开方案审阅面板，可以再看一遍。", "choice",
+      [{ id: "start", label: "开始分析（推荐）" }, { id: "wait", label: "先不开始，我还有话说" }], false, 0, tui, theme, keybindings, done,
+    ));
+    if (!go || go.type !== "submit" || go.selectedIds[0] !== "start") return { lines, answered: rows.length, open: 0 };
+    const review = reviewNote(await planReview(ctx, planId, "start"));
+    const status = review.block ? undefined : await approvePlanFromCard(ctx.cwd);
+    return { lines, answered: rows.length, open: 0, started: true, review, ...(status ? { status } : {}) };
+  }
+
   async function approvePlanFromCard(cwd: string): Promise<string | undefined> {
     const plan = await readActiveAnalysisPlan(cwd).catch(() => null);
     if (!plan || !["awaiting-confirm", "ready", "reviewing"].includes(plan.status)) return undefined;
@@ -4272,6 +4348,23 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
             await recordSettled(ctx.cwd, { id: `${plan.id}:X${k + 1}`, question: "分析者补充的分析", by: "added", choice: a.analysis, reason: a.reason, planId: plan.id });
           }
           const message = renderPlanMessage(plan, numbered.points, agentAdditions);
+          const paced = await paceOpenPoints(ctx, plan.id, numbered.points);
+          if (paced) {
+            const head = `方案 ${plan.id} 已提交。The researcher answered ${paced.answered} open point(s) in the question rounds; code recorded each in the decision record, so do not record them again or ask them again:`;
+            const tail = paced.status === "running"
+              ? ["方案已批准，状态改为 running：现在执行正式分析。In your reply, say in two or three lines what you will run; do not post the plan message.", ...(paced.review?.apply ? [paced.review.apply] : [])]
+              : paced.review?.block
+                ? [paced.review.block]
+                : paced.started
+                  ? ["The researcher chose to start, but the plan is not running yet: other decisions are still open. Call psyclaw_plan action=status and settle them before running."]
+                : paced.open > 0
+                  ? [`${paced.open} point(s) are still open (the researcher stopped the rounds). Post the message below to the researcher as your whole reply, say which points are already answered, then stop and wait.`, "", message]
+                  : ["Every point is settled but the researcher did not start the analysis yet. Ask in one short message what they want to add or change, then wait. Do not run the analysis."];
+            return {
+              content: [{ type: "text", text: [head, ...paced.lines, "", ...tail].join("\n") }],
+              details: { planId: plan.id, status: paced.status ?? plan.status, points: numbered.points.map((p) => p.id), paced: { answered: paced.answered, open: paced.open } },
+            };
+          }
           return {
             content: [{ type: "text", text: [
               `方案 ${plan.id} 已提交。Post the message below to the researcher as your whole reply, unchanged, then stop and wait. Do not ask cards before their reply.`,
