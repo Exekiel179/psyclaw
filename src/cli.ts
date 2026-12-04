@@ -196,6 +196,11 @@ async function dispatch(args: string[], opts: { continuouslyWork: boolean }): Pr
     await dispatchTelemetry(args);
     return;
   }
+  if (command === "compile") {
+    const { dispatchCompileCommand } = await import("./knowledge-map/cli.js");
+    await dispatchCompileCommand(args, root);
+    return;
+  }
   if (command === "run") {
     if (args.includes("--help") || args.includes("-h")) {
       process.stdout.write(`${headlessRunUsage()}\n`);

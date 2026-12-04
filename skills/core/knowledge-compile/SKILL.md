@@ -1,0 +1,44 @@
+---
+name: knowledge-compile
+description: Compile a directory of academic papers (triggered via @c,<dir>, @c <dir>, or @<dir>:c) into an incremental, source-traceable ASKS knowledge graph (Wiki + controlled bilingual triples + theory critiques + common statistical practices) viewable in both terminal and PsyClaw Panel.
+license: MIT
+---
+
+# Knowledge Compile (ASKS 科学知识编译技能)
+
+When the researcher invokes `@c,<dir>`, `@c <dir>`, or `@<dir>:c` (or asks to compile a literature directory):
+
+## 1. Incremental Scan (支持增量新增文献)
+- Check `<project>/psyclaw-knowledge/knowledge-graph.json` if it exists.
+- Skip papers whose `source.locator` is already compiled unless the user explicitly asks for re-ingest.
+- Process only newly added `.pdf` / `.md` / `.txt` papers in the target directory (read-only; never modify original files).
+
+## 2. Phase L: Single-Paper Extraction (单篇局部编译)
+For each new paper, extract a `DocumentBundle` JSON object containing:
+- `source`: `{ id, title, year, authors, venue?, locator, textPath? }` (`locator` = the exact local file path; `year` a number). If you read the paper through some other route than its file (e.g. a PDF that `pdftotext` cannot read), save the text you read to `.psyclaw/compile-text/<id>.txt` and give it as `textPath`.
+- `wikiSummary`: 2–4 sentence readable Chinese summary.
+- `slots`: 3–12 controlled Subject–Predicate–Object triples with `evidenceLocator` (exact section/table/page), `quote` (the sentence from the paper that supports it, copied word for word, at least a few words) and `qualifiers` (sample size, effect size, statistical method, boundary condition).
+- Code checks every `quote` against the paper's text: a quote not found word for word is rejected, and a slot without a quote, or from a paper whose text cannot be read, is shown as 未核对原文. Never paraphrase inside `quote`.
+
+**Mandatory focus areas (必须重点提取两类知识):**
+1. **理论的缺点与争议 (Theory Critiques & Limitations)**:
+   - Use `critiques_theory` (指出理论缺点), `challenges` (挑战/质疑), `rebuts_methodologically` (从方法学上反驳), `limited_by` (局限在于).
+   - Record *which* theory is critiqued, *what* specific flaw or boundary failure is exposed, and the exact evidence locator.
+2. **通用的统计做法与测量规范 (Common Statistical Practices)**:
+   - Use `uses_statistical_practice` (采用通用统计做法), `uses_method` (采用方法), `measures` (测量工具为).
+   - Record concrete reusable practices in `qualifiers` (e.g., multicollinearity VIF check, Holm-Bonferroni correction, item-clustered bootstrap, multilevel modeling with random intercepts, CLPM, SEM, sample size & software).
+
+Allowed predicates (`PREDICATE_REGISTRY`):
+`underpins`, `signals`, `predicts`, `mediates`, `moderates`, `increases_preference_for`, `sacrifices_for_rank`, `extends_with`, `supports`, `challenges`, `rebuts_methodologically`, `critiques_theory`, `antecedes`, `uses_method`, `uses_statistical_practice`, `measures`, `limited_by`.
+
+## 3. Phase G: Incremental Fusion & Dual-Surface Viewing (终端 + 工作台同步查看)
+1. Save the new bundles JSON to `.psyclaw/compile-bundles.json` (or a temporary bundle file inside the project).
+2. Run incremental compilation so new papers merge into the persistent graph with hysteresis and provenance preservation:
+   ```bash
+   psyclaw compile --bundle .psyclaw/compile-bundles.json --append --out ./psyclaw-knowledge
+   ```
+3. Display the terminal view right away:
+   ```bash
+   psyclaw compile --view ./psyclaw-knowledge/knowledge-graph.json
+   ```
+4. Tell the researcher they can also inspect the updated graph, filter **「理论缺点」** and **「通用统计做法」**, and run natural-language queries inside **PsyClaw Panel → 知识图谱** (which automatically reads `./psyclaw-knowledge/knowledge-graph.json`).

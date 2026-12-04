@@ -1,6 +1,11 @@
 import type { Claim, Evidence } from "../core/contracts.js";
 import type { KnowledgeEdge, KnowledgeEntity, KnowledgeMap } from "./contracts.js";
 export * from "./contracts.js";
+export * from "./compiler-contracts.js";
+export * from "./compiler.js";
+export * from "./render.js";
+export * from "./compile-marks.js";
+export * from "./cli.js";
 
 export function buildKnowledgeMap(evidence: Evidence[], claims: Claim[]): KnowledgeMap {
   const entities = new Map<string, KnowledgeEntity>(); const edges: KnowledgeEdge[] = [];

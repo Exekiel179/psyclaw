@@ -18,6 +18,7 @@ import { formatDataAccess, loadDataAccess, redactScriptOnlyOutput, scriptOnlyBlo
 import { Type } from "typebox";
 import { isUserSkillFile, skillCommandName, withResearchSkillNote } from "../../session/skill-reference.js";
 import { markScriptOnly, parseSecretMarks, secretNote } from "../../safety/secret-marks.js";
+import { compileNote, parseCompileMarks, scanCompileDirectories } from "../../knowledge-map/compile-marks.js";
 import { appendApproval, approvalInputDigest, bootstrapProject, ensureProjectBinding, hasCanonicalWorkspace, runInstitutionalFulltext, runLiteratureReview, runExpertReview, runAnalysisDelegation, runWritingReview, runMetaAnalysis, createStageRunner, exportAcademicDocument, recordCitationUse } from "../../index.js";
 import { parseInitArgs } from "./init-args.js";
 import { runPlanWithPi } from "../../orchestration/pi-executor.js";
@@ -2245,6 +2246,22 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       if (!name) return;
       return { action: "transform", text: `/skill:${name}${match[2] ?? ""}` };
     });
+  // After the skill-name handler and before the main one (handler order is relied on).
+  // `@c,<dir>`, `@c <dir>`, or `@<dir>:c` triggers incremental ASKS knowledge compilation via `knowledge-compile` skill.
+  if (!legacyTestApi && typeof pi.on === "function") pi.on("input", async (event, ctx) => {
+    if (event.source === "extension") return;
+    const marks = parseCompileMarks(event.text);
+    if (!marks.dirs.length) return;
+    const scans = await scanCompileDirectories(ctx.cwd, marks.dirs);
+    for (const s of scans) {
+      if (s.exists) {
+        ctx.ui.notify(`知识编译目录 ${s.requested}：共 ${s.totalPapers} 篇文献（已编译 ${s.alreadyCompiledCount} 篇，新增 ${s.newPapers.length} 篇）`, "info");
+      } else {
+        ctx.ui.notify(`无法扫描编译目录 ${s.requested}：${s.error ?? "目录不存在"}`, "warning");
+      }
+    }
+    return { action: "transform", text: `${marks.text}\n\n${compileNote(scans)}` };
+  });
   if (!legacyTestApi && typeof pi.on === "function") pi.on("input", hideTurnNotes(async (event, ctx) => {
     // /init is no longer a listed command (the workspace is set up on its own, 11-30); the typed or scripted
     // "/init [goal]" still works for old run scripts.

@@ -9,59 +9,59 @@
   <style>
     :root {
       color-scheme: light;
-      /* indigo since 11-30 (was teal); same family as the terminal theme */
-      --brand-primary: #4f56d6;
-      --brand-primary-hover: #4349c4;
-      --brand-primary-active: #383db0;
-      --brand-primary-light: #eef0ff;
-      --brand-primary-border: #d9dcff;
-      --brand-accent: #7c5fd6;
+      /* Astryx neutral monochrome light theme (aligned with xinli.huajuan.xin/search) */
+      --brand-primary: #1b1b1b;
+      --brand-primary-hover: #000000;
+      --brand-primary-active: #000000;
+      --brand-primary-light: rgba(0, 0, 0, 0.06);
+      --brand-primary-border: #d4d4d4;
+      --brand-accent: #1b1b1b;
 
-      --bg-app: #f8fafc;
+      --bg-app: #ffffff;
       --bg-surface: #ffffff;
-      --bg-surface-subtle: #f1f5f9;
-      --bg-surface-hover: #f8fafc;
-      --bg-active: #e2e8f0;
-      --bg-sidebar: #f8fafc;
+      --bg-surface-subtle: #f1f1f1;
+      --bg-surface-hover: rgba(0, 0, 0, 0.04);
+      --bg-active: rgba(0, 0, 0, 0.06);
+      --bg-sidebar: #f1f1f1;
 
-      --border-subtle: #e2e8f0;
-      --border-default: #cbd5e1;
-      --border-strong: #94a3b8;
-      --border-divider: #f1f5f9;
+      --border-subtle: rgba(0, 0, 0, 0.08);
+      --border-default: #d4d4d4;
+      --border-strong: #919191;
+      --border-divider: rgba(0, 0, 0, 0.06);
 
-      --text-main: #0f172a;
-      --text-secondary: #334155;
-      --text-muted: #64748b;
-      --text-tertiary: #94a3b8;
+      --text-main: #000000;
+      --text-secondary: #474747;
+      --text-muted: #474747;
+      --text-tertiary: #919191;
 
       --ok-text: #047857;
       --ok-bg: #ecfdf5;
       --ok-border: #a7f3d0;
 
-      --warn-text: #b45309;
+      --warn-text: #92400e;
       --warn-bg: #fffbeb;
       --warn-border: #fde68a;
 
-      --bad-text: #b91c1c;
+      --bad-text: #991b1b;
       --bad-bg: #fef2f2;
       --bad-border: #fecaca;
 
-      --info-text: #1d4ed8;
-      --info-bg: #eff6ff;
-      --info-border: #bfdbfe;
+      --info-text: #003978;
+      --info-bg: #b9d7ff;
+      --info-border: #a1caff;
 
-      --shadow-xs: 0 1px 2px 0 rgba(15, 23, 42, 0.04);
-      --shadow-sm: 0 1px 3px 0 rgba(15, 23, 42, 0.06), 0 1px 2px -1px rgba(15, 23, 42, 0.04);
-      --shadow-md: 0 4px 6px -1px rgba(15, 23, 42, 0.07), 0 2px 4px -2px rgba(15, 23, 42, 0.04);
-      --shadow-card: 0 1px 3px 0 rgba(15, 23, 42, 0.05), 0 0 0 1px rgba(15, 23, 42, 0.04);
+      --shadow-xs: none;
+      --shadow-sm: none;
+      --shadow-md: 0 2px 6px rgba(0, 0, 0, 0.06);
+      --shadow-card: none;
 
-      --radius-xs: 4px;
-      --radius-sm: 6px;
-      --radius-md: 8px;
+      --radius-xs: 6px;
+      --radius-sm: 8px;
+      --radius-md: 10px;
       --radius-lg: 12px;
 
-      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-      --font-mono: ui-monospace, SFMono-Regular, "Cascadia Code", Menlo, Monaco, Consolas, monospace;
+      --font-sans: "Figtree", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Monaco, Consolas, monospace;
       --font-serif: "Charter", "Bitstream Charter", Cambria, Georgia, serif;
       --accent: var(--brand-primary);
     }
@@ -107,11 +107,11 @@
       place-items: center;
       width: 30px;
       height: 30px;
-      background: linear-gradient(135deg, #38bdf8 0%, #818cf8 50%, #a855f7 100%);
+      background: #1b1b1b;
       color: #ffffff;
-      border-radius: var(--radius-sm);
-      box-shadow: 0 2px 10px rgba(129, 140, 248, 0.35);
-      border: 1px solid rgba(255, 255, 255, 0.25);
+      border-radius: 9999px;
+      box-shadow: none;
+      border: 1px solid rgba(0, 0, 0, 0.1);
       flex-shrink: 0;
     }
     .brand-mark svg {
@@ -1914,6 +1914,40 @@
       .provider-grid, .cost-metrics { grid-template-columns: 1fr; }
       .topbar { padding: 0 14px; }
     }
+    /* Unified Astryx-style Knowledge Graph Workbench view */
+    .kg-wrap { max-width: 920px; display: flex; flex-direction: column; gap: 22px; }
+    .kg-head-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+    .kg-badge { display: inline-flex; align-items: center; background: rgba(0, 0, 0, 0.06); color: #000; font-size: 12px; font-weight: 500; padding: 2px 8px; border-radius: 6px; }
+    .kg-cat { font-size: 13px; font-weight: 600; color: #000; }
+    .kg-card { background: #ffffff; border: 1px solid rgba(0, 0, 0, 0.08); border-radius: 12px; padding: 18px 20px; }
+    .kg-card-title { font-size: 14px; font-weight: 600; color: #000; margin-bottom: 6px; }
+    .kg-helper { font-size: 12px; color: #474747; margin-bottom: 10px; }
+    .kg-input { width: 100%; border: 1px solid #d4d4d4; border-radius: 10px; padding: 9px 12px; font-size: 14px; background: #fff; color: #000; outline: none; }
+    .kg-input:focus { border-color: #0074e2; box-shadow: inset 0 0 0 1px rgba(0, 116, 226, 0.25); }
+    .kg-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }
+    .kg-btn-primary { background: #1b1b1b; color: #fff; border-radius: 8px; padding: 7px 14px; font-size: 13px; font-weight: 500; }
+    .kg-btn-primary:hover { background: #000; }
+    .kg-btn-muted { background: rgba(0, 0, 0, 0.06); color: #000; border-radius: 8px; padding: 7px 12px; font-size: 12.5px; font-weight: 500; }
+    .kg-btn-muted.active { background: #1b1b1b; color: #fff; }
+    .kg-prompts { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+    .kg-prompt { background: #f1f1f1; border-radius: 12px; padding: 14px 16px; text-align: left; font-size: 13.5px; color: #000; line-height: 1.45; }
+    .kg-prompt:hover { background: #e6e6e6; }
+    .kg-banner { background: #b9d7ff; border: 1px solid #a1caff; border-radius: 12px; padding: 14px 16px; color: #003978; display: flex; gap: 10px; align-items: flex-start; }
+    .kg-banner-title { font-size: 13.5px; font-weight: 600; margin-bottom: 2px; }
+    .kg-banner-body { font-size: 12px; }
+    .kg-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); gap: 10px; }
+    .kg-stat { background: #f1f1f1; border-radius: 10px; padding: 10px 12px; }
+    .kg-stat-num { font-size: 18px; font-weight: 600; color: #000; }
+    .kg-stat-lbl { font-size: 12px; color: #474747; }
+    .kg-hubs { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+    .kg-hub { background: #f1f1f1; border-radius: 12px; padding: 14px 16px; }
+    .kg-hub h3 { font-size: 14px; font-weight: 600; color: #000; margin-bottom: 4px; }
+    .kg-chip { display: inline-block; background: #fff; border: 1px solid rgba(0, 0, 0, 0.08); border-radius: 6px; padding: 2px 8px; margin: 4px 4px 0 0; font-size: 12px; color: #474747; }
+    .kg-pred { display: inline-block; padding: 2px 8px; border-radius: 6px; background: rgba(0, 0, 0, 0.06); color: #000; font-weight: 500; font-size: 12.5px; }
+    .kg-pred.conflict { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; }
+    .kg-code { font-family: var(--font-mono); font-size: 11px; color: #474747; display: block; margin-top: 2px; word-break: break-all; }
+    .kg-wiki-item { padding: 10px 0; border-bottom: 1px solid rgba(0, 0, 0, 0.08); }
+    .kg-wiki-item:last-child { border-bottom: 0; }
   </style>
 </head>
 <body>
@@ -1946,7 +1980,7 @@
   </div>
 
   <!-- 主体工作区 Layout -->
-  <div class="layout nav-collapsed">
+  <div class="layout">
     <!-- 侧边导航栏 Sidebar -->
     <nav class="nav" id="workbench-nav" aria-label="Panel 导航">
       <div class="nav-group">
@@ -1959,6 +1993,10 @@
         <button class="active" data-view="project" title="工作台与对话">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><line x1="9" y1="4" x2="9" y2="20"/><line x1="15" y1="4" x2="15" y2="20"/></svg>
           <span class="nav-btn-text">工作台与对话</span>
+        </button>
+        <button data-view="knowledge" title="知识图谱与检索">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <span class="nav-btn-text">知识图谱</span>
         </button>
         <button data-view="ecosystem" title="能力生态">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
@@ -2261,6 +2299,73 @@
           </table>
         </div>
       </section>
+
+      <!-- 视图 6：ASKS 科学知识编译与自然语言检索（统一 Astryx 极简白灰学术风） -->
+      <section id="view-knowledge" class="view">
+        <div class="kg-wrap">
+          <div>
+            <div class="kg-head-meta">
+              <span class="kg-badge">只读</span>
+              <span class="kg-cat">知识编译与溯源</span>
+            </div>
+            <h1 id="kg-title" style="font-size:24px;font-weight:600;margin-bottom:6px">自然语言检索与知识图谱</h1>
+            <p class="kg-helper" style="margin:0">先在图谱与主题中定位，再回原文核对。标“未核对”的结论，引文没有在原文中逐字找到。</p>
+          </div>
+
+          <div class="kg-card">
+            <div class="kg-card-title">你的研究问题</div>
+            <p class="kg-helper">用一句话描述想查的概念、方法争议或因果路径，按回车即可检索图谱并生成 Support Trace。</p>
+            <input id="kg-search-input" class="kg-input" type="search" placeholder="输入概念或问题，例如一个构念名或一种统计做法" />
+            <div class="kg-actions" id="kg-filter-bar">
+              <button id="kg-search-btn" class="kg-btn-primary" type="button">检索图谱与溯源</button>
+              <button id="kg-reset-btn" class="kg-btn-muted" type="button">全部主题</button>
+              <button id="kg-conflict-btn" class="kg-btn-muted" type="button">仅看学术冲突</button>
+              <button id="kg-critique-btn" class="kg-btn-muted" type="button">理论缺点</button>
+              <button id="kg-stats-btn" class="kg-btn-muted" type="button">通用统计做法</button>
+            </div>
+          </div>
+
+          <div>
+            <div class="kg-card-title" style="margin-bottom:10px">可以先问这些</div>
+            <div class="kg-prompts" id="kg-starter-prompts"></div>
+          </div>
+
+          <div class="kg-banner" id="kg-trace-banner" style="display:none">
+            <div style="font-weight:700;font-size:15px">ⓘ</div>
+            <div>
+              <div class="kg-banner-title" id="kg-trace-title">图谱导航结果（Navigation Before Answering）</div>
+              <div class="kg-banner-body" id="kg-trace-body"></div>
+            </div>
+          </div>
+
+          <div class="kg-banner" id="kg-conflict-banner">
+            <div style="font-weight:700;font-size:15px">ⓘ</div>
+            <div>
+              <div class="kg-banner-title" id="kg-conflict-title">正在加载图谱与冲突检测…</div>
+              <div class="kg-banner-body" id="kg-conflict-body"></div>
+            </div>
+          </div>
+
+          <div class="kg-stats" id="kg-stats"></div>
+          <div class="kg-hubs" id="kg-hubs"></div>
+
+          <div class="kg-card">
+            <div class="kg-card-title">编译三元组清单（主语 — 中文谓语 — 宾语）</div>
+            <p class="kg-helper">每条边保留中英双语受控谓语、多源支持文献及统计边界条件。</p>
+            <div style="overflow-x:auto">
+              <table>
+                <thead><tr><th>主语</th><th>谓语（中文 / 标准码）</th><th>宾语</th><th>出处与条件</th></tr></thead>
+                <tbody id="kg-edges-body"><tr><td colspan="4" class="empty">正在读取知识图谱…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="kg-card">
+            <div class="kg-card-title">单篇 Wiki 摘要与原始文献指针（Source Record）</div>
+            <div id="kg-wiki-list"></div>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
 </div>
@@ -2335,6 +2440,163 @@ function setView(view) {
   if (view === "provider") loadProvider();
   if (view === "checklist") loadChecklist();
   if (view === "help") loadHelp();
+  if (view === "knowledge") loadKnowledgeGraph();
+}
+
+let kgData = null;
+let kgActiveHub = "ALL";
+let kgFilterMode = "all"; // "all" | "conflict" | "critique" | "stats"
+let kgQueryText = "";
+
+async function loadKnowledgeGraph() {
+  try {
+    // Read again each time the tab opens: a compile in the terminal shows up without reloading the Panel.
+    kgData = await json("/api/knowledge-graph");
+    const { title, state: kg } = kgData;
+    $("kg-title").textContent = title || "自然语言检索与知识图谱";
+    renderKnowledgeGraphView();
+  } catch (error) {
+    $("kg-edges-body").innerHTML = `<tr><td colspan="4" class="empty">图谱加载失败：${esc(error.message)}</td></tr>`;
+  }
+}
+
+async function runKnowledgeQuery(q) {
+  kgQueryText = (q || "").trim();
+  $("kg-search-input").value = kgQueryText;
+  renderKnowledgeGraphView();
+  const banner = $("kg-trace-banner");
+  if (!kgQueryText) {
+    banner.style.display = "none";
+    return;
+  }
+  try {
+    const res = await json(`/api/knowledge-graph/query?q=${encodeURIComponent(kgQueryText)}`);
+    const trace = res.trace;
+    if (!trace) { banner.style.display = "none"; return; }
+    banner.style.display = "flex";
+    $("kg-trace-title").textContent = `图谱导航结果：命中 ${trace.matchedNodes.length} 个核心概念，建议回溯 ${trace.recommendedSources.length} 篇原文`;
+    const hubsStr = trace.matchedHubs.map(h => h.label.split(" (")[0]).join("、") || "无";
+    const srcsStr = trace.recommendedSources.slice(0, 4).map(s => `${s.sourceId} (${s.year}) [${s.locatorsHit.join("; ")}]`).join("；") || "无";
+    $("kg-trace-body").innerHTML = `相关主题 Hub：${esc(hubsStr)}<br/>推荐精读原文位置：${esc(srcsStr)}`;
+  } catch {
+    banner.style.display = "none";
+  }
+}
+
+function renderKnowledgeGraphView() {
+  if (!kgData) return;
+  if (!kgData.state) {
+    // No compiled graph in this project: say how to make one; never show demo data in its place.
+    $("kg-stats").innerHTML = "";
+    $("kg-starter-prompts").innerHTML = "";
+    $("kg-hubs").innerHTML = "";
+    $("kg-wiki-list").innerHTML = "";
+    $("kg-edges-body").innerHTML = `<tr><td colspan="4" class="empty">这个项目还没有编译过文献。在对话里输入 @c 文献目录 开始编译。</td></tr>`;
+    return;
+  }
+  const kg = kgData.state;
+  // Starter questions come from this graph: the concepts supported by the most papers.
+  $("kg-starter-prompts").innerHTML = [...kg.nodes]
+    .sort((a, b) => b.sourceIds.length - a.sourceIds.length)
+    .slice(0, 4)
+    .map(n => `<button class="kg-prompt" type="button" data-q="${esc(n.canonicalLabel)}">${esc(n.canonicalLabel)}（${n.sourceIds.length} 篇）</button>`)
+    .join("");
+  document.querySelectorAll("#kg-starter-prompts .kg-prompt").forEach(btn => {
+    btn.onclick = () => runKnowledgeQuery(btn.dataset.q || "");
+  });
+  const nodeById = new Map(kg.nodes.map(n => [n.id, n]));
+  const sourceById = new Map(kg.sources.map(s => [s.id, s]));
+  const lastMetric = kg.metrics[kg.metrics.length - 1];
+
+  $("kg-stats").innerHTML = [
+    ["已编译文献", kg.sources.length],
+    ["规范概念", kg.nodes.length],
+    ["受控三元组", kg.edges.length],
+    ["活跃 Hub", kg.hubs.filter(h => h.memberNodeIds.length > 0).length],
+    ["显式冲突", kg.conflicts.length],
+    ["累积复用率", lastMetric ? (lastMetric.cumulativeReuseRate * 100).toFixed(1) + "%" : "0%"],
+    ["旧节点抖动", lastMetric ? (lastMetric.oldNodeChurn * 100).toFixed(1) + "%" : "0%"],
+  ].map(([lbl, num]) => `<div class="kg-stat"><div class="kg-stat-num">${esc(num)}</div><div class="kg-stat-lbl">${esc(lbl)}</div></div>`).join("");
+
+  if (kg.conflicts.length === 0) {
+    $("kg-conflict-title").textContent = "未检测到显式冲突边";
+    $("kg-conflict-body").textContent = "当前图谱中暂未出现直接挑战或方法学反驳关系。";
+  } else {
+    $("kg-conflict-title").textContent = `图谱检测到 ${kg.conflicts.length} 处显式学术交锋（建议优先核对原文）`;
+    $("kg-conflict-body").innerHTML = kg.conflicts.map(c =>
+      `• ${esc(c.subjectLabel)}【${esc(c.predicateZh)}】${esc(c.objectLabel)}（${esc(c.origins.map(o => o.sourceId).join(", "))}）`
+    ).join("<br/>");
+  }
+
+  $("kg-hubs").innerHTML = kg.hubs.filter(h => h.memberNodeIds.length > 0).map(h => {
+    const chips = h.memberNodeIds.map(id => {
+      const n = nodeById.get(id);
+      return `<span class="kg-chip">${esc(n ? n.canonicalLabel : id)} (${n ? n.sourceIds.length : 0}篇)</span>`;
+    }).join("");
+    const activeStyle = kgActiveHub === h.id ? ' style="outline:1.5px solid #1b1b1b"' : "";
+    return `<div class="kg-hub" data-hub="${esc(h.id)}"${activeStyle}><h3>${esc(h.label)}</h3><div class="kg-helper" style="margin-bottom:6px">${esc(h.description || "")} · 支撑：${esc(h.supportingWorkIds.join(", "))}</div><div>${chips}</div></div>`;
+  }).join("");
+
+  document.querySelectorAll("#kg-hubs .kg-hub").forEach(el => {
+    el.style.cursor = "pointer";
+    el.onclick = () => {
+      kgActiveHub = kgActiveHub === el.dataset.hub ? "ALL" : el.dataset.hub;
+      kgFilterMode = "all";
+      renderKnowledgeGraphView();
+    };
+  });
+
+  $("kg-reset-btn").classList.toggle("active", kgActiveHub === "ALL" && kgFilterMode === "all");
+  $("kg-conflict-btn").classList.toggle("active", kgFilterMode === "conflict");
+  $("kg-critique-btn").classList.toggle("active", kgFilterMode === "critique");
+  $("kg-stats-btn").classList.toggle("active", kgFilterMode === "stats");
+
+  const activeHubObj = kg.hubs.find(h => h.id === kgActiveHub);
+  const hubMembers = activeHubObj ? new Set(activeHubObj.memberNodeIds) : null;
+  const qLower = kgQueryText.toLowerCase();
+  const critiqueSet = new Set(["critiques_theory", "challenges", "rebuts_methodologically", "limited_by"]);
+  const statsSet = new Set(["uses_statistical_practice", "uses_method", "measures"]);
+
+  const filtered = kg.edges.filter(e => {
+    if (kgFilterMode === "conflict" && !e.isConflict) return false;
+    if (kgFilterMode === "critique" && !critiqueSet.has(e.predicate)) return false;
+    if (kgFilterMode === "stats" && !statsSet.has(e.predicate)) return false;
+    if (hubMembers && !hubMembers.has(e.subjectId) && !hubMembers.has(e.objectId)) return false;
+    if (!qLower) return true;
+    const s = (nodeById.get(e.subjectId)?.canonicalLabel || "").toLowerCase();
+    const o = (nodeById.get(e.objectId)?.canonicalLabel || "").toLowerCase();
+    const p = (e.predicateZh + " " + e.predicate).toLowerCase();
+    const tokens = qLower.split(/\s+/).filter(Boolean);
+    const hay = `${s} ${o} ${p} ${JSON.stringify(e.origins).toLowerCase()}`;
+    return tokens.some(t => hay.includes(t));
+  });
+
+  $("kg-edges-body").innerHTML = filtered.length === 0
+    ? `<tr><td colspan="4" class="empty">当前筛选条件下无匹配三元组，点击「全部主题」重置。</td></tr>`
+    : filtered.map(e => {
+        const s = nodeById.get(e.subjectId)?.canonicalLabel || e.subjectId;
+        const o = nodeById.get(e.objectId)?.canonicalLabel || e.objectId;
+        const origHtml = e.origins.map(orig => {
+          const src = sourceById.get(orig.sourceId);
+          const quals = orig.qualifiers ? Object.entries(orig.qualifiers).map(([k, v]) => `${k}: ${v}`).join(" | ") : "";
+          const check = orig.quoteCheck === "quote-found" ? "引文已在原文中找到" : "未核对原文";
+          return `<div style="margin-bottom:4px"><strong>${esc(orig.sourceId)}</strong> (${esc(src ? src.year : "")}) · ${esc(orig.locator)} <span class="kg-helper">${check}</span>${quals ? `<div class="kg-helper" style="margin:2px 0 0">${esc(quals)}</div>` : ""}</div>`;
+        }).join("");
+        return `<tr><td><strong>${esc(s)}</strong></td><td><span class="kg-pred ${e.isConflict ? "conflict" : ""}">${esc(e.predicateZh)}</span><span class="kg-code">${esc(e.predicate)}</span></td><td><strong>${esc(o)}</strong></td><td>${origHtml}</td></tr>`;
+      }).join("");
+
+  $("kg-wiki-list").innerHTML = kg.sources.map(s =>
+    `<div class="kg-wiki-item"><strong>[${esc(s.id)}] ${esc(s.title)}</strong> <span class="kg-helper">(${esc(s.year)}, ${esc(s.authors.join(", "))})</span><div style="margin:4px 0">${esc(kg.wikiBySourceId[s.id] || "")}</div><span class="kg-code">${esc(s.locator)}</span></div>`
+  ).join("");
+}
+
+if ($("kg-search-btn")) {
+  $("kg-search-btn").onclick = () => runKnowledgeQuery($("kg-search-input").value);
+  $("kg-search-input").addEventListener("keydown", e => { if (e.key === "Enter") runKnowledgeQuery($("kg-search-input").value); });
+  $("kg-reset-btn").onclick = () => { kgActiveHub = "ALL"; kgFilterMode = "all"; runKnowledgeQuery(""); };
+  $("kg-conflict-btn").onclick = () => { kgFilterMode = kgFilterMode === "conflict" ? "all" : "conflict"; renderKnowledgeGraphView(); };
+  $("kg-critique-btn").onclick = () => { kgFilterMode = kgFilterMode === "critique" ? "all" : "critique"; renderKnowledgeGraphView(); };
+  $("kg-stats-btn").onclick = () => { kgFilterMode = kgFilterMode === "stats" ? "all" : "stats"; renderKnowledgeGraphView(); };
 }
 
 async function loadHelp() {

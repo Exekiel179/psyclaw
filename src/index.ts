@@ -76,7 +76,18 @@ export * from "./literature/archive.js";
 export * from "./literature/ledger.js";
 export * from "./literature/knowledge-map.js";
 export * from "./literature/metadata.js";
-export { buildKnowledgeMap } from "./knowledge-map/index.js";
+export {
+  buildKnowledgeMap,
+  buildGraphDelta,
+  fuseGraphDelta,
+  compileBundles,
+  createEmptyCompilationState,
+  navigateKnowledgeGraph,
+  renderKnowledgeMapMarkdown,
+  PREDICATE_REGISTRY,
+  getPredicateLabelZh,
+  isControlledPredicate,
+} from "./knowledge-map/index.js";
 export * from "./analysis/hooks.js";
 export * from "./analysis/pre-registration.js";
 export * from "./analysis/plan.js";

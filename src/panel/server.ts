@@ -10,6 +10,7 @@ import { injectPanelPalette } from "../psyclaw-theme.js";
 import { listRuns, projectRunSnapshot } from "./projection.js";
 import { readSessionUsage } from "./usage.js";
 import { buildClaimLiteratureMap } from "./literature-map.js";
+import { navigateKnowledgeGraph, type CompilationState } from "../knowledge-map/index.js";
 import { panelHub, type PanelHub, type WakeOptionsAnswer } from "./hub.js";
 import { discoverAgents } from "../agents/discover.js";
 import { KNOWN_AGENTS } from "../agents/catalog.js";
@@ -1314,6 +1315,34 @@ export function createPanelServer(root: string, options: PanelServerOptions = {}
         const map = buildClaimLiteratureMap(ledger.claims, ledger.evidence, ledger.links);
         response.writeHead(200, { "content-type": "application/json" });
         response.end(JSON.stringify(map));
+        return;
+      }
+      if (url.pathname === "/api/knowledge-graph" || url.pathname === "/api/knowledge-graph/query") {
+        // Only this project's own compiled graph; without one the tab says how to make it (no demo data).
+        const loadGraph = async (): Promise<{ sourceMode: "project" | "none"; title: string; state: CompilationState | null }> => {
+          for (const rel of ["psyclaw-knowledge/knowledge-graph.json", "knowledge-graph.json"]) {
+            try {
+              const raw = await readFile(join(root, rel), "utf8");
+              const parsed = JSON.parse(raw) as CompilationState;
+              if (parsed && parsed.schemaVersion === "psyclaw/knowledge-compiler/v1") {
+                return { sourceMode: "project", title: "项目知识编译图谱", state: parsed };
+              }
+            } catch {
+              // not this file; try the next
+            }
+          }
+          return { sourceMode: "none", title: "知识图谱", state: null };
+        };
+        const loaded = await loadGraph();
+        if (url.pathname === "/api/knowledge-graph/query") {
+          const q = (url.searchParams.get("q") ?? "").trim();
+          const trace = q && loaded.state ? navigateKnowledgeGraph(loaded.state, q) : null;
+          response.writeHead(200, { "content-type": "application/json" });
+          response.end(JSON.stringify({ sourceMode: loaded.sourceMode, query: q, trace }));
+          return;
+        }
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify(loaded));
         return;
       }
       if (url.pathname === "/api/enabled-capabilities") {
