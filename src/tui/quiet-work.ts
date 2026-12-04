@@ -58,6 +58,13 @@ export function toolActivity(toolName: string, args: any): string {
     case "ls": return "找文件";
     case "psyclaw_plan": return "整理分析方案";
     case "psyclaw_decide": return "记录决定";
+    case "psyclaw_learn": {
+      const action = str(args?.action);
+      if (action === "list") return "查看已学规则";
+      if (action === "read") return "读取已学规则";
+      if (action === "remove") return "删除已学规则";
+      return "写入学习规则";
+    }
     case "psyclaw_skill": return "查方法说明";
     case "tool_search": return "找工具";
     default:

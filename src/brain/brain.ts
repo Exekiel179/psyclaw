@@ -15,14 +15,14 @@
  * page, then the pages it links.
  */
 import { existsSync } from "node:fs";
-import { appendFile, mkdir, readdir, readFile } from "node:fs/promises";
+import { appendFile, lstat, mkdir, readdir, readFile, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { atomicWriteFile } from "../project/jsonl.js";
 
-export const BRAIN_TYPES = ["guideline", "checklist", "template", "preference", "example"] as const;
+export const BRAIN_TYPES = ["guideline", "checklist", "template", "preference", "example", "rule"] as const;
 export type BrainType = (typeof BRAIN_TYPES)[number];
 /** Where in the workflow a page is used. */
 export const BRAIN_STAGES = ["plan", "analysis", "report", "write", "figure", "review"] as const;
@@ -44,6 +44,8 @@ export interface BrainPage {
   id: string;
   type: BrainType;
   title: string;
+  /** Optional short trigger description for learned rules (e.g. "when reading academic papers"). */
+  when?: string;
   applies_to: string[];
   sources: BrainSource[];
   status: "confirmed" | "draft";
@@ -95,6 +97,7 @@ export function parsePage(text: string, fallbackId: string, layer: BrainLayer, p
     id: typeof meta.id === "string" && meta.id.trim() ? meta.id.trim() : fallbackId,
     type: meta.type as BrainType,
     title: typeof meta.title === "string" ? meta.title : fallbackId,
+    ...(typeof meta.when === "string" && meta.when.trim() ? { when: meta.when.trim() } : {}),
     applies_to: strings(meta.applies_to),
     sources,
     status: meta.status === "draft" ? "draft" : "confirmed",
@@ -107,7 +110,9 @@ export function parsePage(text: string, fallbackId: string, layer: BrainLayer, p
 
 export function renderPage(page: Omit<BrainPage, "layer" | "path">): string {
   const meta: Record<string, unknown> = {
-    type: page.type, id: page.id, title: page.title, applies_to: page.applies_to,
+    type: page.type, id: page.id, title: page.title,
+    ...(page.when ? { when: page.when } : {}),
+    applies_to: page.applies_to,
     sources: page.sources, status: page.status, updated_at: page.updated_at,
   };
   return `---\n${stringifyYaml(meta).trim()}\n---\n\n${page.body.trim()}\n`;
@@ -120,12 +125,14 @@ async function pagesIn(dir: string, layer: BrainLayer): Promise<BrainPage[]> {
     let entries: import("node:fs").Dirent[];
     try { entries = await readdir(current, { withFileTypes: true }); } catch { return; }
     for (const entry of entries) {
-      if (entry.name.startsWith(".") || entry.name.startsWith("_")) continue;
+      if (entry.name.startsWith(".") || entry.name.startsWith("_") || entry.isSymbolicLink()) continue;
       const path = join(current, entry.name);
       if (entry.isDirectory()) await walk(path, depth + 1);
       else if (entry.isFile() && entry.name.endsWith(".md") && entry.name !== "index.md" && entry.name !== "log.md") {
         const id = relative(dir, path).slice(0, -3).split(sep).join("/");
         try {
+          const st = await lstat(path);
+          if (!st.isFile() || st.isSymbolicLink() || st.size > 32_768) continue;
           const page = parsePage(await readFile(path, "utf8"), id, layer, path);
           if (page) out.push(page);
         } catch { /* unreadable page: skipped */ }
@@ -209,13 +216,38 @@ export function searchBrain(pages: readonly BrainPage[], query: string, limit = 
     .map((x) => x.p);
 }
 
+function safePagePath(dir: string, id: string): string {
+  const parts = id.split("/").filter(Boolean);
+  if (parts.length === 0 || parts.some((p) => p === "." || p === ".." || p.includes("\\") || p.includes("\0"))) {
+    throw new Error(`invalid brain page id: ${id}`);
+  }
+  const root = resolve(dir);
+  const path = resolve(root, ...parts) + ".md";
+  if (!path.startsWith(`${root}${sep}`)) throw new Error(`brain page escapes directory: ${id}`);
+  return path;
+}
+
 /** Write a page under a layer's directory (id = its path) and note it in that layer's log.md. */
 export async function writePage(dir: string, page: Omit<BrainPage, "layer" | "path">, note: string): Promise<string> {
-  const path = join(dir, ...page.id.split("/")) + ".md";
+  const path = safePagePath(dir, page.id);
   await mkdir(dirname(path), { recursive: true });
   await atomicWriteFile(path, renderPage(page));
   await appendBrainLog(dir, `${page.id}: ${note}`);
   return path;
+}
+
+/** Delete a page under a layer's directory (never follows symlinks) and note it in log.md. */
+export async function deletePage(dir: string, id: string, note: string): Promise<boolean> {
+  const path = safePagePath(dir, id);
+  let st: import("node:fs").Stats;
+  try { st = await lstat(path); } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+  if (!st.isFile() || st.isSymbolicLink()) throw new Error(`refusing to remove non-regular brain page: ${id}`);
+  await unlink(path);
+  await appendBrainLog(dir, `${id}: ${note}`);
+  return true;
 }
 
 export async function appendBrainLog(dir: string, line: string): Promise<void> {

@@ -83,6 +83,15 @@ import {
 import { readMcpServers, setMcpServerEnabled, type McpServerEntry } from "../../integrations/mcp-config.js";
 import { keywordPick, parsePick, pickPrompt, PICK_LIMIT, type PickRow } from "../../skills/skill-pick.js";
 import { areaOf, brainIndex, brainRoots, checkLinks, loadBrain, searchBrain, writePage, type BrainPage } from "../../brain/brain.js";
+import {
+  buildLearnTurnPrompt,
+  learnedMemoryPrompt,
+  listLearnedRules,
+  parseLearnCommandArgs,
+  readLearnedRule,
+  removeLearnedRule,
+  saveLearnedRule,
+} from "../../brain/learn.js";
 import { candidateId, captureCandidates, markCandidate, readCandidates } from "../../brain/preferences.js";
 import {
   classifyIrreversibleHostCommand,
@@ -1634,25 +1643,35 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   const userBrainDir = () => join(homedir(), ".psyclaw", "brain");
   const STAGE_AREAS: Record<string, string[]> = { writing: ["writing", "figures", "reporting"], analysis: ["reporting", "figures"] };
   /**
-   * What the model gets from the brain each turn (small, stable within a stage): the confirmed preferences
-   * in full (they are short and always apply), and the index of the areas this stage uses; pages load with
-   * psyclaw_brain read.
+   * What the model gets from the brain each turn:
+   * - in every mode (basic & research) and every folder: confirmed learned rules (/learn) in full
+   *   (with budget overflow falling back to an index) plus confirmed preferences;
+   * - in research mode only: the know-how index for this stage (pages load on demand via psyclaw_brain read).
    */
-  const brainPromptBlock = async (cwd: string, stage?: string): Promise<string> => {
+  const brainPromptBlock = async (cwd: string, stage?: string, mode: PsyClawSessionMode = "research"): Promise<string> => {
     const pages = await loadBrain(cwd);
     if (!pages.length) return "";
-    const prefs = pages.filter((p) => p.status === "confirmed" && areaOf(p.id) === "preferences");
-    const prefText = prefs.map((p) => `- ${p.body.replace(/\s+/g, " ").slice(0, 300)}`).join("\n").slice(0, 1_800);
-    const areas = STAGE_AREAS[stage ?? ""] ?? ["writing", "figures", "reporting"];
-    // The full index (one line with a gist per page) when it fits; else page names per area; never cut mid-list.
-    const full = brainIndex(pages, { areas });
-    const index = full.length <= 2_500 ? full : brainIndex(pages, { areas, titlesOnly: true });
-    if (!prefText && !index) return "";
+    const learned = learnedMemoryPrompt(pages);
+    let knowHow = "";
+    if (mode !== "basic") {
+      const areas = STAGE_AREAS[stage ?? ""] ?? ["writing", "figures", "reporting"];
+      // The full index (one line with a gist per page) when it fits; else page names per area; never cut mid-list.
+      const full = brainIndex(pages, { areas });
+      const index = full.length <= 2_500 ? full : brainIndex(pages, { areas, titlesOnly: true });
+      if (index) {
+        knowHow = [
+          `Know-how for this stage (${full.length <= 2_500 ? "one line per page" : "page names by area; psyclaw_brain action=index area=<area> gives a line each"}); read a page with psyclaw_brain action=read id=<area>/<name> when the task needs it, and follow its [[links]] only as far as needed:`,
+          index,
+        ].join("\n");
+      }
+    }
+    if (!learned && !knowHow) return "";
+    if (!knowHow) return learned;
     return [
       "## Brain (what PsyClaw has learned)",
-      ...(prefText ? ["The researcher's confirmed preferences (follow them unless they say otherwise now):", prefText] : []),
-      ...(index ? [`Know-how for this stage (${full.length <= 2_500 ? "one line per page" : "page names by area; psyclaw_brain action=index area=<area> gives a line each"}); read a page with psyclaw_brain action=read id=<area>/<name> when the task needs it, and follow its [[links]] only as far as needed:`, index] : []),
-    ].join("\n");
+      ...(learned ? [learned] : []),
+      knowHow,
+    ].join("\n\n");
   };
   let prefNoticeShown = false;
 
@@ -2043,8 +2062,8 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     sessionMode = restored;
     syncModeTools(restored);
     let modeBlock = sessionModePrompt(restored, restored === "research" ? restoreStage(ctx?.sessionManager) : undefined);
-    if (ctx?.cwd && restored !== "basic") {
-      const block = await brainPromptBlock(ctx.cwd, restoreStage(ctx?.sessionManager)).catch(() => "");
+    if (ctx?.cwd) {
+      const block = await brainPromptBlock(ctx.cwd, restored === "research" ? restoreStage(ctx?.sessionManager) : undefined, restored).catch(() => "");
       if (block) modeBlock = `${modeBlock}\n\n${block}`;
     }
     if (restored === "research" && ctx && !ctx.hasUI) modeBlock = `${modeBlock}\n\n${unattendedAnalysisPrompt()}`;
@@ -3116,11 +3135,77 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         const byArea = new Map<string, number>();
         for (const p of pages) byArea.set(areaOf(p.id), (byArea.get(areaOf(p.id)) ?? 0) + 1);
         const pending = (await readCandidates(userBrainDir())).filter((c) => c.state === "new").length;
+        const ruleCount = (await listLearnedRules(ctx.cwd)).length;
         ctx.ui.notify([
           `PsyClaw 的记忆：${pages.length} 页（${[...byArea].map(([a, n]) => `${a} ${n}`).join("，") || "空"}）。`,
+          `已学规则（/learn）：${ruleCount} 条${ruleCount ? "（/learn list 查看，/learn remove 删除）" : "（输入 /learn <规则> 添加）"}。`,
           `待你确认的偏好：${pending} 条${pending ? "（/brain review）" : ""}。`,
-          "位置：内置知识随 PsyClaw 发布；你的在 ~/.psyclaw/brain；本项目的在 .psyclaw/brain（同名页以项目为准）。",
+          "位置：内置知识随 PsyClaw 发布；你的在 ~/.psyclaw/brain（规则在 rules/）；本项目的在 .psyclaw/brain（同名页以项目为准）。",
         ].join("\n"), "info");
+      } catch (error) { await notifyError(ctx, error); }
+    },
+  });
+
+  if (!legacyTestApi) pi.registerCommand("learn", {
+    description: "记住一条持久规则或复盘当前对话：/learn <要求>；/learn list 查看；/learn remove [名称] 删除",
+    handler: async (args, ctx) => {
+      try {
+        const parsed = parseLearnCommandArgs(args);
+        if (parsed.kind === "list") {
+          const rules = await listLearnedRules(ctx.cwd);
+          if (!rules.length) {
+            ctx.ui.notify("还没有通过 /learn 学到的规则。\n用法：/learn 读论文时默认先去查我的 Zotero 本地库，或直接输入 /learn 复盘当前对话。", "info");
+            return;
+          }
+          ctx.ui.notify([
+            `已生效的规则（${rules.length} 条，所有对话自动加载）：`,
+            ...rules.map((r) => `- ${r.filename}（${r.scope === "project" ? "本项目" : "全局"}）— ${r.title}${r.when ? `｜${r.when}` : ""}\n  ${r.path}`),
+            "删除规则：/learn remove <名称>（不写名称可交互选择）。",
+          ].join("\n"), "info");
+          return;
+        }
+        if (parsed.kind === "remove") {
+          let target = parsed.target;
+          let scope = parsed.scope;
+          if (!target) {
+            const rules = await listLearnedRules(ctx.cwd);
+            if (!rules.length) { ctx.ui.notify("还没有可删除的已学规则。", "info"); return; }
+            if (ctx.hasUI && typeof ctx.ui.select === "function") {
+              const labels = rules.map((r) => `${r.filename}（${r.scope === "project" ? "本项目" : "全局"}）— ${r.title}`);
+              const picked = await ctx.ui.select("选择要删除的已学规则：", [...labels, "取消"]);
+              const idx = picked ? labels.indexOf(picked) : -1;
+              if (idx < 0) return;
+              target = rules[idx]!.slug;
+              scope = rules[idx]!.scope;
+            } else {
+              ctx.ui.notify(`请指定要删除的规则名：/learn remove <名称>\n当前规则：${rules.map((r) => r.slug).join("、")}`, "info");
+              return;
+            }
+          }
+          const removed = await removeLearnedRule(target, { cwd: ctx.cwd, scope });
+          if (!removed) {
+            ctx.ui.notify(`未找到名为「${target}」的已学规则（可用 /learn list 查看名称）。`, "warning");
+            return;
+          }
+          ctx.ui.notify(`已删除${removed.scope === "project" ? "项目" : "全局"}规则：${removed.filename}（${removed.path}）。`, "info");
+          return;
+        }
+        const existing = await listLearnedRules(ctx.cwd);
+        const prompt = buildLearnTurnPrompt(parsed.instruction, { cwd: ctx.cwd, existing });
+        if (typeof pi.sendMessage === "function") {
+          pi.sendMessage(
+            { customType: "psyclaw-learn", content: prompt, display: false },
+            ctx.isIdle() ? { triggerTurn: true } : { deliverAs: "followUp" },
+          );
+        } else {
+          pi.sendUserMessage(prompt, ctx.isIdle() ? {} : { deliverAs: "followUp" });
+        }
+        ctx.ui.notify(
+          parsed.instruction
+            ? `正在核实环境并学习规则：${parsed.instruction.slice(0, 60)}${parsed.instruction.length > 60 ? "…" : ""}`
+            : "正在复盘当前对话，提炼可持久化的规则…",
+          "info",
+        );
       } catch (error) { await notifyError(ctx, error); }
     },
   });
@@ -3784,7 +3869,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "psyclaw_brain",
     label: "记忆",
-    description: "PsyClaw's brain: know-how pages (writing, figures, reporting) and the researcher's confirmed preferences, one concept per page. action=index (area writing|figures|reporting|preferences, optional) lists pages one line each; action=read id=<id> gives one page (follow its [[links]] only as far as needed); action=search query=<words>; action=remember quote=<the researcher's words> when they state a lasting preference (it becomes a candidate they confirm with /brain review; never record your own guesses).",
+    description: "PsyClaw's brain: know-how pages (writing, figures, reporting), learned rules (rules), and the researcher's confirmed preferences, one concept per page. action=index (area writing|figures|reporting|preferences|rules, optional) lists pages one line each; action=read id=<id> gives one page (follow its [[links]] only as far as needed); action=search query=<words>; action=remember quote=<the researcher's words> when they state a lasting preference (it becomes a candidate they confirm with /brain review; never record your own guesses).",
     parameters: Type.Object({
       action: Type.Union([Type.Literal("index"), Type.Literal("read"), Type.Literal("search"), Type.Literal("remember")]),
       area: Type.Optional(Type.String()),
@@ -3819,6 +3904,77 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         return { content: [{ type: "text", text: added.length ? "Noted as a preference candidate; the researcher confirms it with /brain review." : already ? "Already noted." : "That does not read as a lasting preference; nothing recorded." }], details: { added: added.length } };
       } catch (error) {
         return { content: [{ type: "text", text: `记忆操作失败：${error instanceof Error ? error.message : String(error)}` }], details: { status: "failed" }, isError: true };
+      }
+    },
+  });
+
+  pi.registerTool({
+    name: "psyclaw_learn",
+    label: "学习规则",
+    description: "Manage PsyClaw's learned persistent rules stored in brain/rules/ (loaded automatically in every basic and research conversation). action=save writes or updates a rule (id=snake_case slug e.g. zotero_paper_lookup, title, body=clear actionable multi-step Markdown, optional when, optional scope=global|project defaulting to global, optional said); ONLY call save/remove when the user invoked /learn or explicitly asked to save, update or delete a persistent rule — never silently save unrequested guesses. action=list lists active rules; action=read id=<slug> reads a rule in full; action=remove id=<slug> deletes a rule.",
+    parameters: Type.Object({
+      action: Type.Union([Type.Literal("save"), Type.Literal("list"), Type.Literal("read"), Type.Literal("remove")]),
+      id: Type.Optional(Type.String({ description: "Rule slug (e.g. zotero_paper_lookup), without .md" })),
+      title: Type.Optional(Type.String({ description: "save: short readable title for the rule" })),
+      body: Type.Optional(Type.String({ description: "save: clear, actionable multi-step Markdown workflow or rule" })),
+      when: Type.Optional(Type.String({ description: "save: short trigger description of when this rule applies" })),
+      scope: Type.Optional(Type.Union([Type.Literal("global"), Type.Literal("project")])),
+      applies_to: Type.Optional(Type.Array(Type.String())),
+      said: Type.Optional(Type.String({ description: "save: original user instruction if provided" })),
+    }),
+    executionMode: "sequential",
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      try {
+        if (params.action === "list") {
+          const rules = await listLearnedRules(ctx.cwd);
+          const text = rules.length
+            ? rules.map((r) => `- ${r.filename} (${r.scope}) — ${r.title}${r.when ? ` [${r.when}]` : ""} (${r.path})`).join("\n")
+            : "No learned rules yet.";
+          return { content: [{ type: "text", text }], details: { count: rules.length, ids: rules.map((r) => r.slug) } };
+        }
+        if (params.action === "read") {
+          if (!params.id?.trim()) throw new Error("read requires id");
+          const rule = await readLearnedRule(params.id, ctx.cwd);
+          if (!rule) return { content: [{ type: "text", text: `No learned rule "${params.id}".` }], details: { status: "missing" }, isError: true };
+          return {
+            content: [{ type: "text", text: `# ${rule.title} (${rule.filename}, ${rule.scope})\n${rule.when ? `When: ${rule.when}\n` : ""}Path: ${rule.path}\n\n${rule.body}` }],
+            details: { id: rule.id, slug: rule.slug, scope: rule.scope, path: rule.path },
+          };
+        }
+        if (params.action === "remove") {
+          if (!params.id?.trim()) throw new Error("remove requires id");
+          const removed = await removeLearnedRule(params.id, { cwd: ctx.cwd, scope: params.scope ?? "any" });
+          if (!removed) return { content: [{ type: "text", text: `No learned rule "${params.id}" found.` }], details: { status: "missing" }, isError: true };
+          return {
+            content: [{ type: "text", text: `Removed ${removed.scope} rule ${removed.filename} (${removed.path}).` }],
+            details: { ...removed },
+          };
+        }
+        if (!params.id?.trim() || !params.title?.trim() || !params.body?.trim()) {
+          throw new Error("save requires id, title, and body");
+        }
+        const saved = await saveLearnedRule({
+          id: params.id,
+          title: params.title,
+          body: params.body,
+          ...(params.scope ? { scope: params.scope } : {}),
+          ...(params.when ? { when: params.when } : {}),
+          ...(params.applies_to ? { appliesTo: params.applies_to } : {}),
+          ...(params.said ? { said: params.said } : {}),
+        }, { cwd: ctx.cwd });
+        return {
+          content: [{
+            type: "text",
+            text: `${saved.action === "updated" ? "Updated" : "Saved"} ${saved.scope} rule ${saved.filename} (${saved.path}). It will be loaded automatically in every future conversation.`,
+          }],
+          details: { ...saved },
+        };
+      } catch (error) {
+        return {
+          content: [{ type: "text", text: `学习规则失败：${error instanceof Error ? error.message : String(error)}` }],
+          details: { status: "failed" },
+          isError: true,
+        };
       }
     },
   });

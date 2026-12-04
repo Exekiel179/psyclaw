@@ -46,6 +46,7 @@ export function sessionHelpDocument(): SessionHelpDocument {
       { group: "能力", cmd: "/skill", blurb: "Skill：推荐与管理" },
       { group: "能力", cmd: "/plugin", blurb: "插件：推荐与管理" },
       { group: "能力", cmd: "/brain", blurb: "PsyClaw 记住了什么" },
+      { group: "能力", cmd: "/learn", blurb: "教 PsyClaw 记住持久规则或复盘当前对话（/learn <要求>，/learn list，/learn remove）" },
       { group: "配置", cmd: "/model", blurb: "选择模型；最后一项添加或配置模型服务" },
       { group: "配置", cmd: "/prefs", blurb: "设置页：宠物、匿名遥测、方案是否要你批准" },
       { group: "配置", cmd: "/mcp", blurb: "MCP 服务器：连接、登录、启用；列表末尾有推荐 MCP 和生理信号能力包" },
