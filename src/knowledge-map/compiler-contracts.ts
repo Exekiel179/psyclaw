@@ -123,11 +123,50 @@ export interface SemanticSlot {
   quote?: string;
 }
 
+/**
+ * Per-paper record of how the study was done (user, 12-04), kept next to the graph: every analytic step the paper
+ * reports, including the ones it treats as obvious (reverse-scoring, listwise deletion, centring, two-tailed α = .05).
+ */
+export const METHOD_ASPECTS = {
+  design: "研究设计",
+  sample: "样本与入选",
+  measure: "测量工具",
+  scoring: "计分与合成",
+  data_cleaning: "数据清理与排除",
+  missing_data: "缺失值处理",
+  assumption_check: "前提检验",
+  model: "模型设定",
+  inference: "推断与检验",
+  effect_size: "效应量与区间",
+  multiple_comparison: "多重比较校正",
+  robustness: "稳健性与补充分析",
+  software: "软件与包",
+  reporting: "报告做法",
+  other: "其他",
+} as const;
+export type MethodAspect = keyof typeof METHOD_ASPECTS;
+
+export interface MethodNote {
+  aspect: MethodAspect;
+  /** What the paper did, concretely (e.g. "items 3 and 7 reverse-scored, mean of 10 items"). */
+  practice: string;
+  /** True when the paper does it without giving a reason, as if it were the obvious default. */
+  routine?: boolean;
+  evidenceLocator: string;
+  quote?: string;
+}
+
+export interface ValidatedMethod extends MethodNote {
+  quoteCheck: QuoteCheck;
+}
+
 export interface DocumentBundle {
   source: SourceRecord;
   wikiSummary: string;
   keywords?: string[];
   slots: SemanticSlot[];
+  /** How the study was done; optional so older bundles still compile. */
+  methods?: MethodNote[];
 }
 
 export interface RejectedSlot {
@@ -150,6 +189,8 @@ export interface GraphDelta {
   wikiSummary: string;
   acceptedSlots: ValidatedSlot[];
   rejectedSlots: RejectedSlot[];
+  acceptedMethods: ValidatedMethod[];
+  rejectedMethods: Array<{ method: MethodNote; reason: string }>;
   hardErrors: string[];
 }
 
@@ -223,6 +264,8 @@ export interface CompilationState {
   step: number;
   sources: SourceRecord[];
   wikiBySourceId: Record<string, string>;
+  /** Methods record per paper; absent in graphs written before it existed. */
+  methodsBySourceId?: Record<string, ValidatedMethod[]>;
   nodes: CompiledNode[];
   edges: CompiledEdge[];
   hubs: KnowledgeHub[];

@@ -185,6 +185,11 @@ export async function dispatchCompileCommand(args: string[], cwd: string): Promi
     quoteChecks,
     papersNotFused: notFused,
     projectPredicates: { added: predicates.added, errors: predicates.errors },
+    methods: {
+      recorded: deltas.reduce((n, d) => n + d.acceptedMethods.length, 0),
+      rejected: deltas.reduce((n, d) => n + d.rejectedMethods.length, 0),
+      papersWithout: deltas.filter((d) => d.hardErrors.length === 0 && d.acceptedMethods.length === 0).map((d) => d.source.id),
+    },
     cumulativeReuseRate: lastMetric?.cumulativeReuseRate ?? 0,
     finalOldNodeChurn: lastMetric?.oldNodeChurn ?? 0,
     outputs: { jsonPath, mdPath },

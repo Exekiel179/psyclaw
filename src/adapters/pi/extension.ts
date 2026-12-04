@@ -3656,7 +3656,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "psyclaw_literature",
     label: "Look up the project's literature",
-    description: "Look up what the project's compiled papers (psyclaw-knowledge/knowledge-graph.json) say about a construct, measure, covariate or method: relations with paper, page, verbatim quote and qualifiers such as direction or effect. Call it before you fix a hypothesis direction, a measure or its scoring, a covariate, a model or a test. Read-only; you decide which hits are relevant.",
+    description: "Look up what the project's compiled papers (psyclaw-knowledge/knowledge-graph.json) say about a construct, measure, covariate or method: relations with paper, page, verbatim quote and qualifiers such as direction or effect, plus each paper's recorded methods (including routine steps). Call it before you fix a hypothesis direction, a measure or its scoring, a covariate, a model or a test. Read-only and local: it never downloads papers. You decide which hits are relevant.",
     parameters: Type.Object({
       query: Type.String({ description: "Construct, measure or method names, e.g. \"social status self-esteem covariates\"" }),
       focus: Type.Optional(Type.Array(Type.Union([Type.Literal("mechanism"), Type.Literal("empirical"), Type.Literal("theoretical"), Type.Literal("methodological")]), { description: "Only relations of these kinds; methodological = measures, covariates, methods, statistical practice" })),

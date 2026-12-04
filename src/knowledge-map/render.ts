@@ -1,4 +1,21 @@
-import type { CompilationState } from "./compiler-contracts.js";
+import { METHOD_ASPECTS, type CompilationState } from "./compiler-contracts.js";
+
+/** One line per method note, grouped by paper; "（常规做法）" marks what the paper did without a reason. */
+export function renderMethodsMarkdown(state: CompilationState): string[] {
+  const lines: string[] = [];
+  const titles = new Map(state.sources.map((s) => [s.id, `${s.title}（${s.year}）`]));
+  const byId = state.methodsBySourceId ?? {};
+  const ids = state.sources.map((s) => s.id).filter((id) => byId[id]?.length);
+  if (!ids.length) return ["- 还没有记录研究方法。"];
+  for (const id of ids) {
+    lines.push(`### ${id} · ${titles.get(id) ?? id}`, "");
+    for (const m of byId[id]!) {
+      lines.push(`- **${METHOD_ASPECTS[m.aspect] ?? m.aspect}**：${m.practice}${m.routine ? "（常规做法，原文未说明理由）" : ""}（${m.evidenceLocator}${unchecked(m)}）`);
+    }
+    lines.push("");
+  }
+  return lines;
+}
 
 /** Marks an origin whose quote was not found word for word in the paper's text (or not checked). */
 function unchecked(o: { quoteCheck?: string }): string {
@@ -83,7 +100,9 @@ export function renderKnowledgeMapMarkdown(state: CompilationState, title = "Psy
   }
   lines.push("");
 
-  lines.push("## 6. 编译轨迹指标（ASKS Diagnostics）", "");
+  lines.push("## 6. 研究方法记录（含常规做法）", "", ...renderMethodsMarkdown(state), "");
+
+  lines.push("## 7. 编译轨迹指标（ASKS Diagnostics）", "");
   lines.push("| 步骤 | 文献 | 复用/新建/弃权 | 累积复用率 R_cum | 多源整合率 M(t) | 旧节点抖动 C(t) | 活跃 Hub |");
   lines.push("|---|---|---|---|---|---|---|");
   for (const m of state.metrics) {
@@ -145,6 +164,10 @@ export function renderKnowledgeMapTerminal(state: CompilationState, title = "Psy
       out.push(`  • ${label(e.subjectId)} —[${e.predicateZh}]→ ${label(e.objectId)} (${refs})`);
     }
   }
+
+  const methodCount = Object.values(state.methodsBySourceId ?? {}).reduce((n, list) => n + list.length, 0);
+  out.push("", `【研究方法记录 (${methodCount} 条)】`);
+  for (const line of renderMethodsMarkdown(state)) if (line) out.push(`  ${line.replace(/\*\*/g, "")}`);
 
   out.push("", `【全部三元组 (${state.edges.length} 条)】`);
   for (const e of state.edges) {

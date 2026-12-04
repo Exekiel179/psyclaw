@@ -11,6 +11,12 @@ import { dirname } from "node:path";
  * (0.34.0-preview.6) shows its own entry if it has one, else the entry of the release it previews (0.34.0).
  */
 export const WHATS_NEW: Record<string, readonly string[]> = {
+  "0.35.0-preview.3": [
+    "整理文献：写 @c 文件夹（或 @文件夹:c），把你自己下载的论文整理成文献图谱，同时记下每篇论文的研究方法，连原文当作常规、不说理由的做法也记下",
+    "研究模式分析时，模型会先查整理好的文献和方法记录，再定假设方向、测量、协变量和检验；项目里没有相关文献时给出 Google Scholar 等检索链接，由你用自己的权限下载，PsyClaw 不替你下载",
+    "输入 @ 选中文件后再输入 :，可以直接选 :s（只让脚本读）或 :c（整理这个文件夹的论文）",
+    "谓词表可以扩展：在 psyclaw-knowledge/predicates.json 里加项目自己的关系类型",
+  ],
   "0.35.0-preview.2": [
     "研究模式提交方案后，待你定的决定改成一题一题问：同一个研究问题的连着问，标明第几题、共几题；回车按推荐，可选“这题和剩下的都按推荐”“回到上一题”“别的做法（我来写）”",
     "答完后选“开始分析”会打开方案审阅面板再看一遍；中途按 Esc 停下，已答的保留，剩下的照旧在方案消息里回复",

@@ -9,13 +9,14 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  METHOD_ASPECTS,
   PREDICATE_REGISTRY,
   type CompilationState,
   type EdgeOriginRecord,
   type PredicateCategory,
   type PredicateRegistry,
 } from "./compiler-contracts.js";
-import { navigateKnowledgeGraph } from "./compiler.js";
+import { defaultSimilarity, navigateKnowledgeGraph } from "./compiler.js";
 import { loadProjectPredicates } from "./cli.js";
 
 export const KNOWLEDGE_DIR = "psyclaw-knowledge";
@@ -43,11 +44,25 @@ export interface LiteratureHit {
   evidence: Array<{ title: string; year: number; locator: string; page: string; quote?: string; quoteChecked: boolean; qualifiers?: Record<string, string> }>;
 }
 
+export interface LiteratureMethod {
+  aspect: string;
+  aspectZh: string;
+  practice: string;
+  routine: boolean;
+  title: string;
+  year: number;
+  page: string;
+  quote?: string;
+  quoteChecked: boolean;
+}
+
 export interface LiteratureResult {
   status: LiteratureStatus;
   query: string;
   papers: number;
   hits: LiteratureHit[];
+  /** Methods the papers report: those of papers behind the hits, and any whose wording matches the query. */
+  methods: LiteratureMethod[];
 }
 
 export function lookupLiterature(
@@ -55,7 +70,7 @@ export function lookupLiterature(
   query: string,
   options?: { focus?: readonly PredicateCategory[]; registry?: PredicateRegistry; limit?: number },
 ): LiteratureResult {
-  if (!state) return { status: "no_graph", query, papers: 0, hits: [] };
+  if (!state) return { status: "no_graph", query, papers: 0, hits: [], methods: [] };
   const registry: PredicateRegistry = options?.registry ?? PREDICATE_REGISTRY;
   const sources = new Map(state.sources.map((s) => [s.id, s]));
   const trace = navigateKnowledgeGraph(state, query, { topK: 8 });
@@ -84,17 +99,58 @@ export function lookupLiterature(
     }))
     .filter((h) => !focus || h.category === "unknown" || focus.has(h.category as PredicateCategory))
     .slice(0, options?.limit ?? 12);
-  return { status: hits.length ? "found" : "no_match", query, papers: state.sources.length, hits };
+
+  const methods: LiteratureMethod[] = [];
+  if (!focus || focus.has("methodological")) {
+    const hitPapers = new Set(trace.relevantEdges.flatMap((e) => e.origins.map((o) => o.sourceId)));
+    const scored: Array<{ m: LiteratureMethod; score: number }> = [];
+    for (const [sourceId, list] of Object.entries(state.methodsBySourceId ?? {})) {
+      const src = sources.get(sourceId);
+      for (const m of list) {
+        const aspectZh = METHOD_ASPECTS[m.aspect] ?? m.aspect;
+        const score = Math.max(defaultSimilarity(query, m.practice), defaultSimilarity(query, `${m.aspect} ${aspectZh}`));
+        if (!hitPapers.has(sourceId) && score < 0.15) continue;
+        scored.push({
+          score: score + (hitPapers.has(sourceId) ? 1 : 0),
+          m: {
+            aspect: m.aspect, aspectZh, practice: m.practice, routine: m.routine === true,
+            title: src?.title ?? sourceId, year: src?.year ?? 0, page: m.evidenceLocator,
+            ...(m.quote ? { quote: m.quote } : {}), quoteChecked: m.quoteCheck === "quote-found",
+          },
+        });
+      }
+    }
+    methods.push(...scored.sort((a, b) => b.score - a.score).slice(0, 20).map((x) => x.m));
+  }
+  return { status: hits.length || methods.length ? "found" : "no_match", query, papers: state.sources.length, hits, methods };
+}
+
+/** Folder the tip suggests for papers the researcher downloads. */
+export const PAPERS_DIR = "papers";
+
+/**
+ * Search pages for the query; the researcher opens them and downloads with their own access (PsyClaw never
+ * downloads papers here). Only the query goes into the link.
+ */
+export function literatureSearchLinks(query: string): Array<{ name: string; url: string }> {
+  const q = encodeURIComponent(query.trim());
+  return [
+    { name: "Google Scholar", url: `https://scholar.google.com/scholar?q=${q}` },
+    { name: "Semantic Scholar", url: `https://www.semanticscholar.org/search?q=${q}` },
+    { name: "PubMed", url: `https://pubmed.ncbi.nlm.nih.gov/?term=${q}` },
+  ];
 }
 
 /** The tip the researcher sees when the project has no papers on this (Chinese, like the other notices). */
 export function literatureTip(result: Pick<LiteratureResult, "status" | "query">): string {
   const head = result.status === "no_graph"
-    ? "小提示：这个项目还没有编译过的文献，分析里的做法只能按领域惯例来。"
-    : `小提示：项目里编译过的文献没有提到「${result.query}」。`;
+    ? "小提示：这个项目还没有整理过的文献，分析里的做法现在只能按领域惯例来。"
+    : `小提示：项目里整理过的文献没有提到「${result.query}」。`;
   return [
     head,
-    "· 加文献：把论文（PDF / Markdown）放进一个文件夹，在消息里写 @c 文件夹名（或 @文件夹名:c），PsyClaw 会把它们编成文献图谱，分析时先查它。",
+    `· 找文献：用你自己的账号和权限打开下面的检索页，下载 PDF 存到项目的 ${PAPERS_DIR}/ 文件夹（PsyClaw 不替你下载）：`,
+    ...literatureSearchLinks(result.query).map((l) => `    ${l.name}：${l.url}`),
+    `· 整理：在消息里写 @c ${PAPERS_DIR}（或 @${PAPERS_DIR}:c），PsyClaw 会把论文整理成文献图谱，并记下每篇的研究方法，分析时拿来参考。`,
     "· 保护数据：写 @数据文件:s，这个文件只让分析脚本读，模型看不到内容。",
     "· 选文件：输入 @ 会弹出文件列表，用 ↑↓ 选、回车确认；选好后接着输入 : 可以选 :s 或 :c。",
   ].join("\n");
@@ -107,9 +163,9 @@ export function renderLiteratureResult(result: LiteratureResult, opts: { tipShow
     const tip = opts.tipShown
       ? "The researcher has been shown a tip on adding papers with @c; do not repeat it."
       : `Tell the researcher in one short paragraph, in your reply:\n${literatureTip(result)}`;
-    return `${why} Base this choice on field conventions and say so in the plan (no literature support).\n${tip}`;
+    return `${why} Base this choice on field conventions and say so in the plan (no literature support). Do not download papers yourself or search for them on the researcher's behalf: they download with their own access into ${PAPERS_DIR}/ and run @c ${PAPERS_DIR}. You may add links to specific papers you are sure of (https://doi.org/<DOI>); never invent a DOI.\n${tip}`;
   }
-  const lines = [`${result.hits.length} relation(s) from ${result.papers} compiled paper(s) for "${result.query}". Decide yourself which bear on the analysis; ignore the rest.`];
+  const lines = [`${result.hits.length} relation(s) and ${result.methods.length} method note(s) from ${result.papers} compiled paper(s) for "${result.query}". Decide yourself which bear on the analysis; ignore the rest.`];
   for (const h of result.hits) {
     lines.push(`- ${h.subject} —${h.predicate} (${h.predicateZh}, ${h.category})${h.isConflict ? " [CONFLICT]" : ""}→ ${h.object}`);
     for (const e of h.evidence) {
@@ -118,9 +174,16 @@ export function renderLiteratureResult(result: LiteratureResult, opts: { tipShow
       lines.push(`    ${e.title} (${e.year || "n.d."}), ${e.page}${q}${quote}`);
     }
   }
+  if (result.methods.length) {
+    lines.push("How these papers did their analysis (routine = done without a stated reason; treat it as the field's default, and still list it as a choice point in the plan):");
+    for (const m of result.methods) {
+      const quote = m.quote ? ` "${m.quote}"${m.quoteChecked ? "" : " (未核对原文)"}` : "";
+      lines.push(`- [${m.aspect}] ${m.practice}${m.routine ? " (routine)" : ""} — ${m.title} (${m.year || "n.d."}), ${m.page}${quote}`);
+    }
+  }
   lines.push(
     "When a plan point rests on one of these, cite it as (title, year, page). A quote marked 未核对原文 was not found in the paper's text: say so. " +
-    "If none of them bear on the question, tell the researcher in one line that the compiled papers do not cover it, and mention that more papers can be added with @c <folder>.",
+    `If none of them bear on the question, tell the researcher in one line that the compiled papers do not cover it, and give them these search pages to download papers with their own access into ${PAPERS_DIR}/, then @c ${PAPERS_DIR}: ${literatureSearchLinks(result.query).map((l) => l.url).join(" , ")}. Do not download papers yourself.`,
   );
   return lines.join("\n");
 }
@@ -130,7 +193,7 @@ export function literaturePromptBlock(graph: { state: CompilationState } | undef
   const head = graph
     ? `Literature graph: this project has ${graph.state.sources.length} compiled paper(s) (${graph.state.edges.length} relations).`
     : "Literature graph: none compiled in this project yet.";
-  return `${head} Before you fix a hypothesis direction, a measure or its scoring, a covariate, a model or a test, call psyclaw_literature with the construct or method names (focus=methodological for measures, covariates and statistical practice). The papers inform what you propose; the researcher decides.`;
+  return `${head} Before you fix a hypothesis direction, a measure or its scoring, a covariate, a model or a test, call psyclaw_literature with the construct or method names (focus=methodological for measures, covariates and statistical practice). It returns the relations and how the papers did each step (measures, scoring, exclusions, missing data, models, corrections), including the steps they treat as routine. The papers inform what you propose; the researcher decides. Never download papers yourself; when the project has none on a point, the researcher downloads them with their own access and runs @c.`;
 }
 
 export async function loadLiteratureRegistry(cwd: string): Promise<PredicateRegistry> {

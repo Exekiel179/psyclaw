@@ -1,6 +1,7 @@
 import {
   DEFAULT_COMPILATION_THRESHOLDS,
   DIRECTION_VALUES,
+  METHOD_ASPECTS,
   PREDICATE_REGISTRY,
   getPredicateLabelZh,
   isControlledPredicate,
@@ -12,6 +13,8 @@ import {
   type DocumentBundle,
   type FusionOutcome,
   type GraphDelta,
+  type MethodNote,
+  type ValidatedMethod,
   type HubSeed,
   type KnowledgeHub,
   type NavigationTrace,
@@ -207,11 +210,37 @@ export function buildGraphDelta(bundle: DocumentBundle, options?: { sourceText?:
     });
   }
 
+  const acceptedMethods: ValidatedMethod[] = [];
+  const rejectedMethods: GraphDelta["rejectedMethods"] = [];
+  const rawMethods = (raw as { methods?: unknown }).methods;
+  if (rawMethods !== undefined && !Array.isArray(rawMethods)) hardErrors.push("methods must be an array");
+  for (const m of Array.isArray(rawMethods) ? rawMethods as MethodNote[] : []) {
+    if (!m || typeof m !== "object") { rejectedMethods.push({ method: m, reason: "malformed_method" }); continue; }
+    const aspect = normalizeText(str(m.aspect));
+    const practice = normalizeText(str(m.practice));
+    const evidenceLocator = normalizeText(str(m.evidenceLocator));
+    const quote = typeof m.quote === "string" && m.quote.trim() ? m.quote : undefined;
+    if (!Object.prototype.hasOwnProperty.call(METHOD_ASPECTS, aspect)) { rejectedMethods.push({ method: m, reason: `unknown_aspect:${aspect}` }); continue; }
+    if (!practice) { rejectedMethods.push({ method: m, reason: "empty_practice" }); continue; }
+    if (!evidenceLocator) { rejectedMethods.push({ method: m, reason: "missing_evidence_locator" }); continue; }
+    if (quote !== undefined && sourceText !== undefined && !quoted(quote, sourceText)) { rejectedMethods.push({ method: m, reason: "quote_not_in_source" }); continue; }
+    acceptedMethods.push({
+      aspect: aspect as MethodNote["aspect"],
+      practice,
+      ...(m.routine === true ? { routine: true } : {}),
+      evidenceLocator,
+      ...(quote !== undefined ? { quote } : {}),
+      quoteCheck: sourceText === undefined ? "source-unreadable" : quote === undefined ? "no-quote" : "quote-found",
+    });
+  }
+
   return {
     source,
     wikiSummary: normalizeText(str(raw.wikiSummary)),
     acceptedSlots,
     rejectedSlots,
+    acceptedMethods,
+    rejectedMethods,
     hardErrors,
   };
 }
@@ -431,6 +460,7 @@ export function fuseGraphDelta(
     next.sources.push(delta.source);
   }
   next.wikiBySourceId[delta.source.id] = delta.wikiSummary;
+  if (delta.acceptedMethods?.length) (next.methodsBySourceId ??= {})[delta.source.id] = delta.acceptedMethods;
 
   let reuseCount = 0;
   let createCount = 0;

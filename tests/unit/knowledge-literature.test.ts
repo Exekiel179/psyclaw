@@ -7,7 +7,9 @@ import {
   buildGraphDelta,
   compileBundles,
   literaturePromptBlock,
+  literatureSearchLinks,
   literatureTip,
+  renderKnowledgeMapMarkdown,
   loadKnowledgeGraph,
   loadLiteratureRegistry,
   lookupLiterature,
@@ -18,10 +20,11 @@ import {
 } from "../../src/knowledge-map/index.js";
 import { atMarkSuggestions } from "../../src/adapters/pi/at-mark-completion.js";
 
-const paper = (id: string, year: number, slots: DocumentBundle["slots"]): DocumentBundle => ({
+const paper = (id: string, year: number, slots: DocumentBundle["slots"], methods?: DocumentBundle["methods"]): DocumentBundle => ({
   source: { id, title: `Paper ${id}`, year, authors: ["A"], locator: `papers/${id}.pdf` },
   wikiSummary: "s",
   slots,
+  ...(methods ? { methods } : {}),
 });
 
 describe("extensible predicates (12-04)", () => {
@@ -77,11 +80,27 @@ describe("literature lookup during analysis (12-04)", () => {
       { subject: "subjective status", predicate: "predicts", object: "self-esteem", evidenceLocator: "Table 2", quote: "status was related to self-esteem", qualifiers: { direction: "positive" } },
       { subject: "subjective status", predicate: "measures", object: "MacArthur ladder", evidenceLocator: "p. 4" },
       { subject: "subjective status", predicate: "controls_for", object: "household income", evidenceLocator: "p. 5" },
+    ], [
+      { aspect: "scoring", practice: "self-esteem items 2, 5 and 6 reverse-scored; mean of 10 items", routine: true, evidenceLocator: "p. 4", quote: "items 2, 5 and 6 were reverse-scored" },
+      { aspect: "missing_data", practice: "listwise deletion", routine: true, evidenceLocator: "p. 5" },
     ]),
     paper("p2", 2021, [
       { subject: "sleep quality", predicate: "challenges", object: "caffeine model", evidenceLocator: "p. 9" },
     ]),
-  ], { sourceTexts: { p1: "In study 1, status was related to self-esteem (r = .30)." } });
+  ], { sourceTexts: { p1: "In study 1, status was related to self-esteem (r = .30). Then items 2, 5 and 6 were reverse-scored." } });
+
+  it("records each paper's methods, routine steps included, with the quote check", () => {
+    expect(state.methodsBySourceId?.p1?.map((m) => [m.aspect, m.routine, m.quoteCheck])).toEqual([["scoring", true, "quote-found"], ["missing_data", true, "no-quote"]]);
+    const bad = buildGraphDelta(paper("p9", 2020, [], [
+      { aspect: "vibes" as never, practice: "x", evidenceLocator: "p. 1" },
+      { aspect: "model", practice: "", evidenceLocator: "p. 1" },
+      { aspect: "model", practice: "OLS", evidenceLocator: "p. 1", quote: "we used OLS" },
+    ]), { sourceText: "We fit a regression." });
+    expect(bad.rejectedMethods.map((r) => r.reason)).toEqual(["unknown_aspect:vibes", "empty_practice", "quote_not_in_source"]);
+    const md = renderKnowledgeMapMarkdown(state);
+    expect(md).toContain("研究方法记录");
+    expect(md).toContain("**缺失值处理**：listwise deletion（常规做法，原文未说明理由）（p. 5，未核对原文）");
+  });
 
   it("returns cited relations, filters by kind, and keeps unrelated conflicts out", () => {
     const all = lookupLiterature(state, "subjective status");
@@ -92,6 +111,9 @@ describe("literature lookup during analysis (12-04)", () => {
     const text = renderLiteratureResult(all, { tipShown: false });
     expect(text).toContain("Paper p1 (2019), Table 2 direction=positive \"status was related to self-esteem\"");
     expect(text).toContain("(no quote)");
+    expect(all.methods.map((m) => m.aspect)).toEqual(expect.arrayContaining(["scoring", "missing_data"]));
+    expect(text).toContain("[missing_data] listwise deletion (routine) — Paper p1 (2019), p. 5");
+    expect(lookupLiterature(state, "subjective status", { focus: ["empirical"] }).methods).toEqual([]);
     expect(navigateKnowledgeGraph(state, "subjective status").conflicts).toEqual([]);
   });
 
@@ -102,13 +124,21 @@ describe("literature lookup during analysis (12-04)", () => {
     expect(miss.status).toBe("no_match");
     for (const r of [none, miss]) {
       const tip = literatureTip(r);
-      expect(tip).toContain("@c 文件夹名");
+      expect(tip).toContain("@c papers");
+      expect(tip).toContain("不替你下载");
+      expect(renderLiteratureResult(r, { tipShown: true })).toContain("Do not download papers yourself");
       expect(tip).toContain("@数据文件:s");
       expect(tip).toContain("↑↓");
       expect(renderLiteratureResult(r, { tipShown: false })).toContain(tip);
       expect(renderLiteratureResult(r, { tipShown: true })).toContain("do not repeat it");
     }
     expect(literatureTip(miss)).toContain("「zzqq」");
+    expect(literatureSearchLinks("social status & self-esteem").map((l) => l.url)).toEqual([
+      "https://scholar.google.com/scholar?q=social%20status%20%26%20self-esteem",
+      "https://www.semanticscholar.org/search?q=social%20status%20%26%20self-esteem",
+      "https://pubmed.ncbi.nlm.nih.gov/?term=social%20status%20%26%20self-esteem",
+    ]);
+    expect(literatureTip(miss)).toContain("https://scholar.google.com/scholar?q=zzqq");
   });
 
   it("finds the graph in the project and names it in the research prompt", async () => {
