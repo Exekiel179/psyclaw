@@ -8,7 +8,7 @@
  */
 import { readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { extname, join, resolve } from "node:path";
+import { basename, extname, join, resolve } from "node:path";
 import type { CompilationState } from "./compiler-contracts.js";
 
 const SUFFIX_MARK = /(^|[\s(（,，;；])@([^\s@]+?):c(?=$|[\s,，。;；:：)）!?！？])/g;
@@ -49,6 +49,10 @@ export interface DirectoryScanResult {
   newPapers: string[];
   alreadyCompiledCount: number;
   error?: string;
+  /** True when the researcher picked newPapers out of a larger set: compile exactly these. */
+  picked?: boolean;
+  /** New papers in the folder before picking. */
+  availableNew?: number;
 }
 
 async function listPapersInDir(dir: string, depth = 0): Promise<string[]> {
@@ -131,6 +135,33 @@ export async function scanCompileDirectories(
   return results;
 }
 
+/** Above this many new papers, the researcher picks which ones to compile first. */
+export const PAPER_PICK_THRESHOLD = 20;
+
+/**
+ * Papers whose file name holds every word of the query (case-insensitive). Zotero names files
+ * "Author 等 - Year - Title.pdf", so this matches authors, years and title words. Plain text match only.
+ */
+export function filterPapersByWords(paths: readonly string[], query: string): string[] {
+  const words = query.toLowerCase().split(/[\s,，、]+/).filter(Boolean);
+  if (!words.length) return [];
+  return paths.filter((p) => {
+    const name = basename(p).toLowerCase();
+    return words.every((w) => name.includes(w));
+  });
+}
+
+/** The n papers added most recently (file modification time). */
+export async function mostRecentPapers(paths: readonly string[], n: number): Promise<string[]> {
+  const withTime = await Promise.all(paths.map(async (p) => ({ p, t: (await stat(p).catch(() => undefined))?.mtimeMs ?? 0 })));
+  return withTime.sort((a, b) => b.t - a.t).slice(0, n).map((x) => x.p);
+}
+
+/** A scan narrowed to the papers the researcher picked. */
+export function narrowScan(scan: DirectoryScanResult, picked: readonly string[]): DirectoryScanResult {
+  return { ...scan, newPapers: [...picked], picked: true, availableNew: scan.newPapers.length };
+}
+
 export function compileNote(scans: readonly DirectoryScanResult[]): string {
   const lines = [
     "[PsyClaw] The researcher triggered `@c` scientific knowledge compilation. Load and follow the `knowledge-compile` skill.",
@@ -141,9 +172,11 @@ export function compileNote(scans: readonly DirectoryScanResult[]): string {
       continue;
     }
     lines.push(
-      `- Target directory \`${s.resolvedDir}\`: ${s.totalPapers} papers found (${s.alreadyCompiledCount} already compiled, ${s.newPapers.length} new).`,
+      `- Target directory \`${s.resolvedDir}\`: ${s.totalPapers} papers found (${s.alreadyCompiledCount} already compiled, ${s.availableNew ?? s.newPapers.length} new).`,
     );
-    if (s.newPapers.length > 0) {
+    if (s.picked) {
+      lines.push(`  The researcher picked ${s.newPapers.length} of them. Compile exactly these and no others (do not scan the folder again): ${s.newPapers.map((p) => `\`${p}\``).join(", ")}`);
+    } else if (s.newPapers.length > 0) {
       lines.push(`  New papers to compile (first 15): ${s.newPapers.slice(0, 15).map((p) => `\`${p}\``).join(", ")}`);
     }
   }

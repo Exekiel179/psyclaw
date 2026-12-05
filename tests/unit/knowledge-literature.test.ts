@@ -207,3 +207,28 @@ describe("@c / @s lists and the papers/ offer (12-05)", () => {
     expect((await newPapersInDefaultDir(root))?.newPapers).toHaveLength(1);
   });
 });
+
+describe("picking papers out of a large folder (12-05)", () => {
+  it("filters by words in the file name, takes the most recent, and compiles exactly the pick", async () => {
+    const { filterPapersByWords, mostRecentPapers, narrowScan, compileNote, PAPER_PICK_THRESHOLD } = await import("../../src/knowledge-map/compile-marks.js");
+    expect(PAPER_PICK_THRESHOLD).toBe(20);
+    const files = [
+      "/z/A1/Cheng 等 - 2021 - Dominance is necessary.pdf",
+      "/z/A2/Kakkar 和 Sivanathan - 2017 - When the appeal of a dominant leader.pdf",
+      "/z/A3/Ryff - 1989 - Happiness is everything.pdf",
+    ];
+    expect(filterPapersByWords(files, "dominan")).toHaveLength(2);
+    expect(filterPapersByWords(files, "DOMINANCE 2021")).toEqual([files[0]]);
+    expect(filterPapersByWords(files, "  ")).toEqual([]);
+    const { utimes } = await import("node:fs/promises");
+    const root = await mkdtemp(join(tmpdir(), "psyclaw-recent-"));
+    const paths = ["old.pdf", "mid.pdf", "new.pdf"].map((f) => join(root, f));
+    for (const [i, p] of paths.entries()) { await writeFile(p, ""); await utimes(p, 1000 + i, 1000 + i); }
+    expect(await mostRecentPapers(paths, 2)).toEqual([paths[2], paths[1]]);
+    const scan = { requested: "~/Zotero/storage", resolvedDir: "/z", exists: true, totalPapers: 448, newPapers: files, alreadyCompiledCount: 0 };
+    const note = compileNote([narrowScan(scan, [files[0]!])]);
+    expect(note).toContain("3 new");
+    expect(note).toContain("The researcher picked 1 of them. Compile exactly these and no others");
+    expect(note).not.toContain("Ryff");
+  });
+});

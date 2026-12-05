@@ -18,7 +18,7 @@ import { formatDataAccess, loadDataAccess, redactScriptOnlyOutput, scriptOnlyBlo
 import { Type } from "typebox";
 import { isUserSkillFile, skillCommandName, withResearchSkillNote } from "../../session/skill-reference.js";
 import { markScriptOnly, parseSecretMarks, secretNote } from "../../safety/secret-marks.js";
-import { DEFAULT_PAPERS_DIR, compileNote, newPapersInDefaultDir, newPapersQuestion, parseCompileMarks, scanCompileDirectories } from "../../knowledge-map/compile-marks.js";
+import { DEFAULT_PAPERS_DIR, PAPER_PICK_THRESHOLD, compileNote, filterPapersByWords, mostRecentPapers, narrowScan, newPapersInDefaultDir, newPapersQuestion, parseCompileMarks, scanCompileDirectories, type DirectoryScanResult } from "../../knowledge-map/compile-marks.js";
 import { atMarkSuggestions } from "./at-mark-completion.js";
 import { literaturePromptBlock, literatureTip, loadKnowledgeGraph, loadLiteratureRegistry, lookupLiterature, renderLiteratureResult } from "../../knowledge-map/literature.js";
 import { appendApproval, approvalInputDigest, bootstrapProject, ensureProjectBinding, hasCanonicalWorkspace, runInstitutionalFulltext, runLiteratureReview, runExpertReview, runAnalysisDelegation, runWritingReview, runMetaAnalysis, createStageRunner, exportAcademicDocument, recordCitationUse } from "../../index.js";
@@ -2266,16 +2266,56 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     if (event.source === "extension") return;
     const marks = parseCompileMarks(event.text);
     if (!marks.dirs.length) return;
-    const scans = await scanCompileDirectories(ctx.cwd, marks.dirs);
-    for (const s of scans) {
-      if (s.exists) {
-        ctx.ui.notify(`知识编译目录 ${s.requested}：共 ${s.totalPapers} 篇文献（已编译 ${s.alreadyCompiledCount} 篇，新增 ${s.newPapers.length} 篇）`, "info");
-      } else {
+    const scanned = await scanCompileDirectories(ctx.cwd, marks.dirs);
+    const scans: DirectoryScanResult[] = [];
+    const cancelled: string[] = [];
+    for (const s of scanned) {
+      if (!s.exists) {
         ctx.ui.notify(`无法扫描编译目录 ${s.requested}：${s.error ?? "目录不存在"}`, "warning");
+        scans.push(s);
+        continue;
       }
+      const chosen = await pickPapers(ctx, s, s.requested);
+      if (!chosen) { cancelled.push(s.requested); continue; }
+      scans.push(chosen);
+      ctx.ui.notify(`整理 ${s.requested}：共 ${s.totalPapers} 篇（已整理 ${s.alreadyCompiledCount} 篇），这次整理 ${chosen.newPapers.length} 篇。`, "info");
+    }
+    if (!scans.length) {
+      ctx.ui.notify(`已取消整理 ${cancelled.join("、")}。`, "info");
+      // Nothing else in the message: do not send it.
+      if (!marks.text.replace(/@\S+/g, "").trim()) return { action: "handled" };
+      return { action: "transform", text: `${marks.text}\n\n[PsyClaw] The researcher chose not to compile ${cancelled.join(", ")} now; do not compile it.` };
     }
     return { action: "transform", text: `${marks.text}\n\n${compileNote(scans)}` };
   });
+  /**
+   * Many new papers in one folder (user, 12-05: a 448-paper Zotero library): the researcher picks which to
+   * compile first — by words in the file name, the most recently added, or all. Undefined = not now.
+   * Code only matches file names and dates.
+   */
+  async function pickPapers(ctx: ExtensionContext, scan: DirectoryScanResult, label: string): Promise<DirectoryScanResult | undefined> {
+    const n = scan.newPapers.length;
+    if (n <= PAPER_PICK_THRESHOLD || !ctx.hasUI || typeof ctx.ui?.select !== "function") return scan;
+    const byWords = "按关键词挑（作者、年份或标题里的词）";
+    const recent = `最近添加的 ${PAPER_PICK_THRESHOLD} 篇`;
+    const all = `全部 ${n} 篇（会很久）`;
+    const notNow = "先不整理";
+    for (;;) {
+      const choice = await ctx.ui.select(`${label} 里有 ${n} 篇还没整理的论文，一次全部整理会很久。先整理哪些？`, [byWords, recent, all, notNow]);
+      if (choice === all) return scan;
+      if (choice === recent) return narrowScan(scan, await mostRecentPapers(scan.newPapers, PAPER_PICK_THRESHOLD));
+      if (choice !== byWords) return undefined;
+      const query = typeof ctx.ui.input === "function" ? ((await ctx.ui.input("输入关键词，用空格分开，文件名要包含全部关键词（例如：dominance 2021）")) ?? "").trim() : "";
+      if (!query) continue;
+      const hits = filterPapersByWords(scan.newPapers, query);
+      if (!hits.length) { ctx.ui.notify(`没有文件名包含「${query}」的论文，换个关键词试试。`, "info"); continue; }
+      const sample = hits.slice(0, 5).map((p) => `· ${p.split("/").pop()}`).join("\n");
+      const take = `整理这 ${hits.length} 篇`;
+      const again = await ctx.ui.select(`找到 ${hits.length} 篇：\n${sample}${hits.length > 5 ? `\n……还有 ${hits.length - 5} 篇` : ""}`, [take, "换个关键词", notNow]);
+      if (again === take) return narrowScan(scan, hits);
+      if (again === notNow) return undefined;
+    }
+  }
   // New papers in papers/ (user, 12-05): at the start of a session and after each turn, ask once whether to
   // compile them. "先不" covers those papers for this session; papers added later are asked about again.
   const offeredPapers = new Set<string>();
@@ -2289,10 +2329,12 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     try {
       for (const p of scan.newPapers) offeredPapers.add(p);
       const yes = "整理";
-      const picked = await ctx.ui.select(newPapersQuestion(scan), [yes, "先不"]);
-      if (picked !== yes) return;
-      ctx.ui.notify(`开始整理 ${DEFAULT_PAPERS_DIR}/ 里的 ${scan.newPapers.length} 篇新论文。`, "info");
-      const task = `整理 ${DEFAULT_PAPERS_DIR}/ 里的新论文。\n\n${compileNote([scan])}`;
+      const answer = await ctx.ui.select(newPapersQuestion(scan), [yes, "先不"]);
+      if (answer !== yes) return;
+      const chosen = await pickPapers(ctx, scan, `${DEFAULT_PAPERS_DIR}/`);
+      if (!chosen) return;
+      ctx.ui.notify(`开始整理 ${DEFAULT_PAPERS_DIR}/ 里的 ${chosen.newPapers.length} 篇新论文。`, "info");
+      const task = `整理 ${DEFAULT_PAPERS_DIR}/ 里的新论文。\n\n${compileNote([chosen])}`;
       if (typeof pi.sendMessage === "function") {
         pi.sendMessage({ customType: "psyclaw-compile-task", content: task, display: false }, ctx.isIdle() ? { triggerTurn: true } : { deliverAs: "followUp" });
       } else {
