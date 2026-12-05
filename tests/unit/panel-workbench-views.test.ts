@@ -146,4 +146,22 @@ describe("panel workbench views (ecosystem, crosscheck details, brain)", () => {
     expect(html).toContain('data-view="brain"');
     expect(html).toContain('id="view-brain"');
   });
+
+  it("serves CSV and TSV files with their format so the panel can render a table", async () => {
+    const root = await mkdtemp(join(tmpdir(), "psyclaw-panel-csv-"));
+    await mkdir(join(root, "analysis", "results"), { recursive: true });
+    await writeFile(join(root, "analysis", "results", "coef.csv"), "term,estimate\nx,0.42\n", "utf8");
+    await writeFile(join(root, "analysis", "results", "coef.tsv"), "term\testimate\nx\t0.42\n", "utf8");
+    await withPanelServer(root, {}, async (base) => {
+      for (const [file, format] of [["coef.csv", "csv"], ["coef.tsv", "tsv"]]) {
+        const res = await fetch(`${base}/api/project-file?path=${encodeURIComponent(`analysis/results/${file}`)}`);
+        expect(res.status).toBe(200);
+        expect(((await res.json()) as { format: string }).format).toBe(format);
+      }
+    });
+    const html = await readFile(resolve("apps/panel/index.html"), "utf8");
+    expect(html).toContain('id="console-refs"');
+    expect(html).toContain("function renderDataTable(");
+    expect(html).toContain("columnRefsPrefix() + typed");
+  });
 });

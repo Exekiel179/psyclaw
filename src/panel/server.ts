@@ -484,7 +484,7 @@ async function panelStats(root: string): Promise<unknown> {
 }
 
 const PANEL_FILE_ROOTS = ["notes/", "paper/", "docs/", "outputs/", "logs/", "analysis/results/"] as const;
-const PANEL_FILE_EXTENSIONS = /\.(md|markdown|txt|json|csv)$/i;
+const PANEL_FILE_EXTENSIONS = /\.(md|markdown|txt|json|csv|tsv)$/i;
 
 function panelFileAllowed(relative: string): boolean {
   const normalized = relative.replaceAll("\\", "/");
@@ -508,6 +508,7 @@ async function readPanelProjectFile(root: string, relative: string): Promise<{ p
   if (stat.size > 2 * 1024 * 1024) throw new Error("project file is too large for Panel preview");
   const format = normalized.toLowerCase().endsWith(".json") ? "json"
     : normalized.toLowerCase().endsWith(".csv") ? "csv"
+    : normalized.toLowerCase().endsWith(".tsv") ? "tsv"
       : /\.(md|markdown)$/i.test(normalized) ? "markdown" : "text";
   return { path: normalized, content: await readFile(target, "utf8"), format };
 }
