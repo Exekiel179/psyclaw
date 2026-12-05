@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.35.0-preview.6 - 2026-12-05（预览版，npm install -g psyclaw@preview）
+
+- Panel 里 CSV/TSV 显示成表格，点表头把这一列标注到对话框
+- Panel 换成黑白简洁样式
+
 ## 0.35.0-preview.5 - 2026-12-05（预览版，npm install -g psyclaw@preview）
 
 - @c 待整理论文超过 20 篇时可以挑着整理（关键词 / 最近 20 篇 / 全部）
