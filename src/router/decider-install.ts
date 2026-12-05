@@ -98,6 +98,9 @@ export async function installDecider(step: (text: string) => void, dir = decider
   await writeFile(log, `install ${new Date().toISOString()}\n`);
   const uv = await hasUv();
   step("1/3 建立 Python 环境…");
+  // A venv left by an earlier, unfinished install makes `uv venv` stop ("already exists"); start it afresh.
+  // The model files (models/) are kept, so a retry does not download them again.
+  await rm(join(dir, "venv"), { recursive: true, force: true });
   if (uv) await run("uv", ["venv", "--python", "3.12", join(dir, "venv")], log);
   else await run("python3", ["-m", "venv", join(dir, "venv")], log);
   step("2/3 安装 startlux-decide（从 GitHub，几分钟）…");

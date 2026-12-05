@@ -50,4 +50,31 @@ describe("local decision model install (12-02)", () => {
     expect(existsSync(deciderOptOutPath(home))).toBe(true);
     expect(await shouldAutoInstallDecider("0.35.0", home)).toBe(false); // removed: no automatic install again
   });
+
+  it.skipIf(!deciderSupported())("retries over a venv left by an unfinished install (uv refuses an existing venv)", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "psyclaw-decider-"));
+    const bin = await mkdtemp(join(tmpdir(), "psyclaw-fake-uv-"));
+    // Fake uv: like uv >= 0.8, `uv venv` fails when the folder exists; creates a python that always succeeds.
+    await writeFile(join(bin, "uv"), [
+      "#!/bin/sh",
+      'if [ "$1" = "venv" ]; then',
+      '  for last; do :; done',
+      '  if [ -e "$last" ]; then echo "A virtual environment already exists at: $last" >&2; exit 2; fi',
+      '  mkdir -p "$last/bin" && printf "#!/bin/sh\\nexit 0\\n" > "$last/bin/python" && chmod +x "$last/bin/python"',
+      "fi",
+      "exit 0",
+    ].join("\n"), { mode: 0o755 });
+    await mkdir(join(dir, "venv", "lib"), { recursive: true });
+    await writeFile(join(dir, "venv", "half-installed"), "");
+    await mkdir(join(dir, "models", "kept"), { recursive: true });
+    const path = process.env.PATH;
+    process.env.PATH = `${bin}:${path}`;
+    try {
+      await installDecider(() => undefined, dir);
+    } finally {
+      process.env.PATH = path;
+    }
+    expect(existsSync(join(dir, "venv", "half-installed"))).toBe(false);
+    expect(existsSync(join(dir, "models", "kept"))).toBe(true);
+  });
 });
