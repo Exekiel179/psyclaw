@@ -124,11 +124,10 @@ describe("literature lookup during analysis (12-04)", () => {
     expect(miss.status).toBe("no_match");
     for (const r of [none, miss]) {
       const tip = literatureTip(r);
-      expect(tip).toContain("@c papers");
+      expect(tip).toContain("输入 @c 从列表里选");
       expect(tip).toContain("不替你下载");
       expect(renderLiteratureResult(r, { tipShown: true })).toContain("Do not download papers yourself");
-      expect(tip).toContain("@数据文件:s");
-      expect(tip).toContain("↑↓");
+      expect(tip).toContain("输入 @s");
       expect(renderLiteratureResult(r, { tipShown: false })).toContain(tip);
       expect(renderLiteratureResult(r, { tipShown: true })).toContain("do not repeat it");
     }
@@ -162,5 +161,49 @@ describe("@path: offers :s and :c (12-04)", () => {
     expect(await atMarkSuggestions("看 @survey.csv:s", "/p", kind)).toBeUndefined();
     expect(await atMarkSuggestions("看 @missing.txt:", "/p", kind)).toBeUndefined();
     expect(await atMarkSuggestions("a@survey.csv:", "/p", kind)).toBeUndefined();
+  });
+});
+
+describe("@c / @s lists and the papers/ offer (12-05)", () => {
+  it("@c lists folders that hold papers; @s lists data files as @file:s", async () => {
+    const { paperFolderItems, dataFileItems } = await import("../../src/adapters/pi/at-mark-completion.js");
+    const root = await mkdtemp(join(tmpdir(), "psyclaw-at-"));
+    await mkdir(join(root, "papers", "sub"), { recursive: true });
+    await mkdir(join(root, "data"), { recursive: true });
+    await mkdir(join(root, "node_modules", "x"), { recursive: true });
+    for (const f of ["papers/a.pdf", "papers/b.pdf", "papers/sub/c.md", "data/survey.csv", "data/raw.sav", "node_modules/x/n.pdf", "notes.docx"]) await writeFile(join(root, f), "");
+    const home = await mkdtemp(join(tmpdir(), "psyclaw-home-"));
+    const folders = await paperFolderItems(root, "@c", home);
+    expect(folders.map((i) => [i.value, i.description])).toEqual([
+      ["@c papers", "3 篇论文 · 整理成文献图谱"],
+      ["@c papers/sub", "1 篇论文 · 整理成文献图谱"],
+    ]);
+    await mkdir(join(home, "Zotero", "storage"), { recursive: true });
+    expect((await paperFolderItems(root, "@c", home)).at(-1)?.value).toBe("@c ~/Zotero/storage");
+    expect((await dataFileItems(root)).map((i) => i.value)).toEqual(["@data/raw.sav:s", "@data/survey.csv:s"]);
+    const viaToken = await atMarkSuggestions("看 @s", root);
+    expect(viaToken?.prefix).toBe("@s");
+    expect(await atMarkSuggestions("看 @sx", root, async () => undefined)).toBeUndefined();
+    const empty = await mkdtemp(join(tmpdir(), "psyclaw-empty-"));
+    expect((await paperFolderItems(empty, "@c", home)).map((i) => i.label)).toContain("~/Zotero/storage/");
+  });
+
+  it("@c <folder> from the list is a compile mark", async () => {
+    const { parseCompileMarks } = await import("../../src/knowledge-map/compile-marks.js");
+    expect(parseCompileMarks("请 @c papers/sub").dirs).toEqual(["papers/sub"]);
+  });
+
+  it("finds new papers in papers/ and words the question", async () => {
+    const { newPapersInDefaultDir, newPapersQuestion } = await import("../../src/knowledge-map/compile-marks.js");
+    const root = await mkdtemp(join(tmpdir(), "psyclaw-new-"));
+    expect(await newPapersInDefaultDir(root)).toBeUndefined();
+    await mkdir(join(root, "papers"));
+    expect(await newPapersInDefaultDir(root)).toBeUndefined();
+    for (const f of ["a.pdf", "b.pdf", "c.txt"]) await writeFile(join(root, "papers", f), "");
+    const scan = await newPapersInDefaultDir(root);
+    expect(newPapersQuestion(scan!)).toBe("papers/ 里有 3 篇新论文还没整理，现在整理吗？（整理成文献图谱，并记下每篇的研究方法）");
+    await mkdir(join(root, "psyclaw-knowledge"));
+    await writeFile(join(root, "psyclaw-knowledge", "knowledge-graph.json"), JSON.stringify({ sources: [{ locator: join(root, "papers", "a.pdf") }, { locator: join(root, "papers", "b.pdf") }] }));
+    expect((await newPapersInDefaultDir(root))?.newPapers).toHaveLength(1);
   });
 });

@@ -150,9 +150,8 @@ export function literatureTip(result: Pick<LiteratureResult, "status" | "query">
     head,
     `· 找文献：用你自己的账号和权限打开下面的检索页，下载 PDF 存到项目的 ${PAPERS_DIR}/ 文件夹（PsyClaw 不替你下载）：`,
     ...literatureSearchLinks(result.query).map((l) => `    ${l.name}：${l.url}`),
-    `· 整理：在消息里写 @c ${PAPERS_DIR}（或 @${PAPERS_DIR}:c），PsyClaw 会把论文整理成文献图谱，并记下每篇的研究方法，分析时拿来参考。`,
-    "· 保护数据：写 @数据文件:s，这个文件只让分析脚本读，模型看不到内容。",
-    "· 选文件：输入 @ 会弹出文件列表，用 ↑↓ 选、回车确认；选好后接着输入 : 可以选 :s 或 :c。",
+    `· 整理：论文放进 ${PAPERS_DIR}/ 后，PsyClaw 会问你要不要整理；放在别处的，输入 @c 从列表里选文件夹。整理时会生成文献图谱，并记下每篇的研究方法，分析时拿来参考。`,
+    "· 保护数据：输入 @s 从列表里选数据文件，这个文件只让分析脚本读，模型看不到内容。",
   ].join("\n");
 }
 
@@ -163,7 +162,7 @@ export function renderLiteratureResult(result: LiteratureResult, opts: { tipShow
     const tip = opts.tipShown
       ? "The researcher has been shown a tip on adding papers with @c; do not repeat it."
       : `Tell the researcher in one short paragraph, in your reply:\n${literatureTip(result)}`;
-    return `${why} Base this choice on field conventions and say so in the plan (no literature support). Do not download papers yourself or search for them on the researcher's behalf: they download with their own access into ${PAPERS_DIR}/ and run @c ${PAPERS_DIR}. You may add links to specific papers you are sure of (https://doi.org/<DOI>); never invent a DOI.\n${tip}`;
+    return `${why} Base this choice on field conventions and say so in the plan (no literature support). Do not download papers yourself or search for them on the researcher's behalf: they download with their own access into ${PAPERS_DIR}/ and PsyClaw then offers to compile them (or they type @c). You may add links to specific papers you are sure of (https://doi.org/<DOI>); never invent a DOI.\n${tip}`;
   }
   const lines = [`${result.hits.length} relation(s) and ${result.methods.length} method note(s) from ${result.papers} compiled paper(s) for "${result.query}". Decide yourself which bear on the analysis; ignore the rest.`];
   for (const h of result.hits) {
@@ -183,7 +182,7 @@ export function renderLiteratureResult(result: LiteratureResult, opts: { tipShow
   }
   lines.push(
     "When a plan point rests on one of these, cite it as (title, year, page). A quote marked 未核对原文 was not found in the paper's text: say so. " +
-    `If none of them bear on the question, tell the researcher in one line that the compiled papers do not cover it, and give them these search pages to download papers with their own access into ${PAPERS_DIR}/, then @c ${PAPERS_DIR}: ${literatureSearchLinks(result.query).map((l) => l.url).join(" , ")}. Do not download papers yourself.`,
+    `If none of them bear on the question, tell the researcher in one line that the compiled papers do not cover it, and give them these search pages to download papers with their own access into ${PAPERS_DIR}/ (PsyClaw then offers to compile them): ${literatureSearchLinks(result.query).map((l) => l.url).join(" , ")}. Do not download papers yourself.`,
   );
   return lines.join("\n");
 }

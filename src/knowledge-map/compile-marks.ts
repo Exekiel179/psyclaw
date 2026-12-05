@@ -148,7 +148,21 @@ export function compileNote(scans: readonly DirectoryScanResult[]): string {
     }
   }
   lines.push(
-    "Every slot needs a `quote` copied word for word from the paper (code checks it against the paper's text and rejects quotes it cannot find). Focus on extracting: (1) core empirical Subject-Predicate-Object triples, (2) theory critiques/limitations (`critiques_theory`, `challenges`, `rebuts_methodologically`, `limited_by`), and (3) common statistical practices (`uses_statistical_practice`, `uses_method`, `measures`). Run `psyclaw compile --bundle <file> --append --out ./psyclaw-knowledge` and then `psyclaw compile --view` so the result is visible in both terminal and the Panel's 知识图谱 tab.",
+    "Every slot needs a `quote` copied word for word from the paper (code checks it against the paper's text and rejects quotes it cannot find). Focus on extracting: (1) core empirical Subject-Predicate-Object triples, (2) theory critiques/limitations (`critiques_theory`, `challenges`, `rebuts_methodologically`, `limited_by`), (3) common statistical practices (`uses_statistical_practice`, `uses_method`, `measures`, `controls_for`), and (4) each paper's `methods` record: every analytic step it reports, including the ones it treats as obvious (`routine: true`). Never download papers. Run `psyclaw compile --bundle <file> --append --out ./psyclaw-knowledge` and then `psyclaw compile --view` so the result is visible in both terminal and the Panel's 知识图谱 tab.",
   );
   return lines.join("\n");
+}
+
+/** Default folder for papers the researcher downloads (the no-literature tip points here). */
+export const DEFAULT_PAPERS_DIR = "papers";
+
+/** New (not yet compiled) papers in the project's papers/ folder; empty when there is no such folder. */
+export async function newPapersInDefaultDir(cwd: string): Promise<DirectoryScanResult | undefined> {
+  const [scan] = await scanCompileDirectories(cwd, [DEFAULT_PAPERS_DIR]);
+  return scan?.exists && scan.newPapers.length > 0 ? scan : undefined;
+}
+
+/** The question the researcher sees; code only counts files. */
+export function newPapersQuestion(scan: DirectoryScanResult): string {
+  return `${DEFAULT_PAPERS_DIR}/ 里有 ${scan.newPapers.length} 篇新论文还没整理，现在整理吗？（整理成文献图谱，并记下每篇的研究方法）`;
 }

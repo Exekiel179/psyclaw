@@ -18,7 +18,7 @@ import { formatDataAccess, loadDataAccess, redactScriptOnlyOutput, scriptOnlyBlo
 import { Type } from "typebox";
 import { isUserSkillFile, skillCommandName, withResearchSkillNote } from "../../session/skill-reference.js";
 import { markScriptOnly, parseSecretMarks, secretNote } from "../../safety/secret-marks.js";
-import { compileNote, parseCompileMarks, scanCompileDirectories } from "../../knowledge-map/compile-marks.js";
+import { DEFAULT_PAPERS_DIR, compileNote, newPapersInDefaultDir, newPapersQuestion, parseCompileMarks, scanCompileDirectories } from "../../knowledge-map/compile-marks.js";
 import { atMarkSuggestions } from "./at-mark-completion.js";
 import { literaturePromptBlock, literatureTip, loadKnowledgeGraph, loadLiteratureRegistry, lookupLiterature, renderLiteratureResult } from "../../knowledge-map/literature.js";
 import { appendApproval, approvalInputDigest, bootstrapProject, ensureProjectBinding, hasCanonicalWorkspace, runInstitutionalFulltext, runLiteratureReview, runExpertReview, runAnalysisDelegation, runWritingReview, runMetaAnalysis, createStageRunner, exportAcademicDocument, recordCitationUse } from "../../index.js";
@@ -1489,6 +1489,8 @@ const WORKFLOW_RUNNERS = {
 } as const;
 
 export default function psyclawExtension(pi: ExtensionAPI): void {
+  // Set further down, where the papers/ offer is defined; called from session_start and agent_end.
+  let offerPapersSoon: (ctx: ExtensionContext, delayMs: number) => void = () => undefined;
   void initNodeObservability();
   const developerCommands = process.env.PSYCLAW_DEVELOPER_COMMANDS === "1";
   const legacyTestApi = typeof pi.registerTool !== "function";
@@ -1941,6 +1943,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     pi.on("tool_execution_end", (event) => { if (!event.parentToolCallId) workTimer.toolEnded(); });
     pi.on("agent_end", async (_event, ctx) => {
       workTimer.stop(ctx?.hasUI ? ctx.ui : undefined);
+      offerPapersSoon(ctx, 300);
       // Verified in the Panel or on a card since the last turn: hand the analysis over now.
       if (ctx?.hasUI && typeof ctx.cwd === "string" && existsSync(join(ctx.cwd, ".psyclaw", "project.json"))) {
         const handed = await handOffAnalysis(ctx.cwd).catch(() => undefined);
@@ -2130,6 +2133,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     });
   }
   if (!legacyTestApi && typeof pi.on === "function") pi.on("session_start", async (_event, ctx) => {
+    offerPapersSoon(ctx, 1500);
     arsUiContext = ctx;
     workspaceUiContext = ctx;
     // Start the local decision model if PsyClaw installed it (/settings, 12-02), then warm it (not awaited), so
@@ -2272,6 +2276,34 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     }
     return { action: "transform", text: `${marks.text}\n\n${compileNote(scans)}` };
   });
+  // New papers in papers/ (user, 12-05): at the start of a session and after each turn, ask once whether to
+  // compile them. "先不" covers those papers for this session; papers added later are asked about again.
+  const offeredPapers = new Set<string>();
+  let offeringPapers = false;
+  const offerNewPapers = async (ctx: ExtensionContext) => {
+    if (offeringPapers || !ctx?.hasUI || typeof ctx.cwd !== "string" || typeof ctx.ui?.select !== "function") return;
+    if (process.env.PSYCLAW_PAPERS_OFFER === "0") return;
+    const scan = await newPapersInDefaultDir(ctx.cwd).catch(() => undefined);
+    if (!scan || scan.newPapers.every((p) => offeredPapers.has(p))) return;
+    offeringPapers = true;
+    try {
+      for (const p of scan.newPapers) offeredPapers.add(p);
+      const yes = "整理";
+      const picked = await ctx.ui.select(newPapersQuestion(scan), [yes, "先不"]);
+      if (picked !== yes) return;
+      ctx.ui.notify(`开始整理 ${DEFAULT_PAPERS_DIR}/ 里的 ${scan.newPapers.length} 篇新论文。`, "info");
+      const task = `整理 ${DEFAULT_PAPERS_DIR}/ 里的新论文。\n\n${compileNote([scan])}`;
+      if (typeof pi.sendMessage === "function") {
+        pi.sendMessage({ customType: "psyclaw-compile-task", content: task, display: false }, ctx.isIdle() ? { triggerTurn: true } : { deliverAs: "followUp" });
+      } else {
+        pi.sendUserMessage(task, ctx.isIdle() ? {} : { deliverAs: "followUp" });
+      }
+    } finally {
+      offeringPapers = false;
+    }
+  };
+  // Called from the existing session_start and agent_end handlers (one handler per event is relied on).
+  offerPapersSoon = (ctx, delayMs) => { setTimeout(() => void offerNewPapers(ctx).catch(() => undefined), delayMs); };
   if (!legacyTestApi && typeof pi.on === "function") pi.on("input", hideTurnNotes(async (event, ctx) => {
     // /init is no longer a listed command (the workspace is set up on its own, 11-30); the typed or scripted
     // "/init [goal]" still works for old run scripts.
