@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.35.0-preview.5 - 2026-12-05（预览版，npm install -g psyclaw@preview）
+
+- @c 待整理论文超过 20 篇时可以挑着整理（关键词 / 最近 20 篇 / 全部）
+- Panel 新样式：深色侧栏、纸色页面、衬线标题，强调色跟随配色
+
 ## 0.35.0-preview.4 - 2026-12-05（预览版，npm install -g psyclaw@preview）
 
 - 输入 @c 选文件夹整理文献、@s 选数据文件设为只让脚本读
