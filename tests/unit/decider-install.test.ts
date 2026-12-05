@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DECIDER_MODEL, deciderConsentText, deciderInstalled, deciderOptOutPath, deciderRunning, deciderSupported, installDecider, recordAutoInstallAttempt, removeDecider, shouldAutoInstallDecider, startDecider } from "../../src/router/decider-install.js";
+import { DECIDER_MODEL, deciderConsentText, deciderInstalled, deciderOptOutPath, deciderRunning, deciderSupported, installDecider, DECIDER_INSTALL_BUSY, recordAutoInstallAttempt, removeDecider, shouldAutoInstallDecider, startDecider } from "../../src/router/decider-install.js";
 
 describe("local decision model install (12-02)", () => {
   it("offers one-step install on Apple Silicon Macs only", () => {
@@ -76,5 +76,21 @@ describe("local decision model install (12-02)", () => {
     }
     expect(existsSync(join(dir, "venv", "half-installed"))).toBe(false);
     expect(existsSync(join(dir, "models", "kept"))).toBe(true);
+  });
+
+  it.skipIf(!deciderSupported())("never runs two installs at once, and clears a lock left by a dead one", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "psyclaw-decider-"));
+    await mkdir(join(dir, "venv"), { recursive: true });
+    await writeFile(join(dir, "venv", "in-use"), "");
+    await writeFile(join(dir, "install.lock"), String(process.pid)); // this process: alive
+    await expect(installDecider(() => undefined, dir)).rejects.toThrow(DECIDER_INSTALL_BUSY);
+    expect(existsSync(join(dir, "venv", "in-use"))).toBe(true);
+    await writeFile(join(dir, "install.lock"), "999999"); // no such process
+    const bin = await mkdtemp(join(tmpdir(), "psyclaw-fake-uv-"));
+    await writeFile(join(bin, "uv"), '#!/bin/sh\nif [ "$1" = "venv" ]; then for last; do :; done; mkdir -p "$last/bin" && printf "#!/bin/sh\\nexit 0\\n" > "$last/bin/python" && chmod +x "$last/bin/python"; fi\nexit 0\n', { mode: 0o755 });
+    const path = process.env.PATH;
+    process.env.PATH = `${bin}:${path}`;
+    try { await installDecider(() => undefined, dir); } finally { process.env.PATH = path; }
+    expect(existsSync(join(dir, "install.lock"))).toBe(false);
   });
 });

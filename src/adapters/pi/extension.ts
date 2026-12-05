@@ -166,7 +166,7 @@ import { openResearchWorkbench } from "../../panel/workbench.js";
 import { breakToolGroup, quietToolRenderer, whatsNewBanner, WorkTimer } from "../../tui/quiet-work.js";
 import { activeLang, installCommandTexts, LANGS, saveLang, type Lang } from "../../i18n.js";
 import { writePack } from "../../project/pack.js";
-import { clearDeciderOptOut, deciderConsentText, deciderInfo, deciderState, deciderRunning, installDecider, recordAutoInstallAttempt, removeDecider, shouldAutoInstallDecider, startDecider, stopDecider, DECIDER_LICENSE, DECIDER_MODEL, DECIDER_ENV_MB } from "../../router/decider-install.js";
+import { clearDeciderOptOut, deciderConsentText, deciderInfo, deciderState, deciderRunning, installDecider, recordAutoInstallAttempt, removeDecider, DECIDER_INSTALL_BUSY, shouldAutoInstallDecider, startDecider, stopDecider, DECIDER_LICENSE, DECIDER_MODEL, DECIDER_ENV_MB } from "../../router/decider-install.js";
 /** Tests, CI and benchmark runs (PSYCLAW_DECIDER_AUTOSTART=0) never install or start the local model by themselves. */
 const PSYCLAW_DECIDER_AUTOSTART = process.env.PSYCLAW_DECIDER_AUTOSTART !== "0" && !process.env.VITEST && process.env.CI !== "true";
 import { activePalette, savePalette } from "../../branding.js";
@@ -2144,6 +2144,8 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           await recordAutoInstallAttempt(PSYCLAW_VERSION, true);
           ctx.ui.notify("本机小模型已装好，正在启动。", "info");
         } catch (error) {
+          // Another PsyClaw window is installing it already: that one reports.
+          if (error instanceof Error && error.message === DECIDER_INSTALL_BUSY) return;
           await recordAutoInstallAttempt(PSYCLAW_VERSION, false).catch(() => undefined);
           ctx.ui.notify(`本机小模型这次没装好（${error instanceof Error ? error.message.split("，")[0] : String(error)}），PsyClaw 照常使用你选的模型；可以在 /settings → 本机小模型 重试。`, "warning");
         }
@@ -3549,6 +3551,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         await startDecider();
         ctx.ui.notify(`本机小模型已安装并启动（许可：${DECIDER_LICENSE}）。以后 PsyClaw 启动时会自动打开它。`, "info");
       } catch (error) {
+        if (error instanceof Error && error.message === DECIDER_INSTALL_BUSY) { ctx.ui.notify(DECIDER_INSTALL_BUSY, "info"); return; }
         ctx.ui.notify(`本机小模型没有装好：${error instanceof Error ? error.message : String(error)}。PsyClaw 仍可正常使用。`, "warning");
       }
       return;

@@ -91,24 +91,54 @@ function hasUv(): Promise<boolean> {
  * Installs the environment, the package and the model under ~/.psyclaw/decider/. `step` is told what is
  * happening (for the researcher). Throws with the log path on failure; a partial install is left for a retry.
  */
+/** Thrown when another PsyClaw process is installing right now. */
+export const DECIDER_INSTALL_BUSY = "本机小模型正在安装中（后台或另一个 PsyClaw 窗口），装好后会自动启用，不用再点。";
+
+function alive(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
+}
+
+/** One install at a time across PsyClaw processes: install.lock holds the installing process id. */
+async function takeInstallLock(dir: string): Promise<() => Promise<void>> {
+  const lock = join(dir, "install.lock");
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await writeFile(lock, String(process.pid), { flag: "wx" });
+      return () => rm(lock, { force: true });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      const pid = Number((await readFile(lock, "utf8").catch(() => "")).trim());
+      if (Number.isInteger(pid) && pid > 0 && alive(pid)) throw new Error(DECIDER_INSTALL_BUSY);
+      await rm(lock, { force: true }); // left by an install that died
+    }
+  }
+  throw new Error(DECIDER_INSTALL_BUSY);
+}
+
 export async function installDecider(step: (text: string) => void, dir = deciderDir()): Promise<void> {
   if (!deciderSupported()) throw new Error("这台电脑暂不支持一键安装（需要 Apple 芯片的 Mac）。PsyClaw 会继续用你选的模型做这些判断。");
   await mkdir(join(dir, "models"), { recursive: true });
-  const log = join(dir, "install.log");
-  await writeFile(log, `install ${new Date().toISOString()}\n`);
-  const uv = await hasUv();
-  step("1/3 建立 Python 环境…");
-  // A venv left by an earlier, unfinished install makes `uv venv` stop ("already exists"); start it afresh.
-  // The model files (models/) are kept, so a retry does not download them again.
-  await rm(join(dir, "venv"), { recursive: true, force: true });
-  if (uv) await run("uv", ["venv", "--python", "3.12", join(dir, "venv")], log);
-  else await run("python3", ["-m", "venv", join(dir, "venv")], log);
-  step("2/3 安装 startlux-decide（从 GitHub，几分钟）…");
-  if (uv) await run("uv", ["pip", "install", "--python", pythonIn(dir), DECIDER_PACKAGE, "huggingface_hub"], log);
-  else await run(pythonIn(dir), ["-m", "pip", "install", DECIDER_PACKAGE, "huggingface_hub"], log);
-  step(`3/3 下载模型（约 ${DECIDER_MODEL.sizeMB} MB，从 Hugging Face）…`);
-  await run(pythonIn(dir), ["-c", `from huggingface_hub import snapshot_download; snapshot_download(${JSON.stringify(DECIDER_MODEL.repo)}, local_dir=${JSON.stringify(modelIn(dir))})`], log);
-  await writeFile(markerPath(dir), `${JSON.stringify({ installedAt: new Date().toISOString(), model: DECIDER_MODEL.repo, package: DECIDER_PACKAGE }, null, 2)}\n`);
+  const release = await takeInstallLock(dir);
+  try {
+    const log = join(dir, "install.log");
+    await writeFile(log, `install ${new Date().toISOString()}\n`);
+    const uv = await hasUv();
+    step("1/3 建立 Python 环境…");
+    // No other install runs now, so a venv here was left by one that did not finish; `uv venv` refuses an existing
+    // folder ("already exists"), so start it afresh.
+    // The model files (models/) are kept, so a retry does not download them again.
+    await rm(join(dir, "venv"), { recursive: true, force: true });
+    if (uv) await run("uv", ["venv", "--python", "3.12", join(dir, "venv")], log);
+    else await run("python3", ["-m", "venv", join(dir, "venv")], log);
+    step("2/3 安装 startlux-decide（从 GitHub，几分钟）…");
+    if (uv) await run("uv", ["pip", "install", "--python", pythonIn(dir), DECIDER_PACKAGE, "huggingface_hub"], log);
+    else await run(pythonIn(dir), ["-m", "pip", "install", DECIDER_PACKAGE, "huggingface_hub"], log);
+    step(`3/3 下载模型（约 ${DECIDER_MODEL.sizeMB} MB，从 Hugging Face）…`);
+    await run(pythonIn(dir), ["-c", `from huggingface_hub import snapshot_download; snapshot_download(${JSON.stringify(DECIDER_MODEL.repo)}, local_dir=${JSON.stringify(modelIn(dir))})`], log);
+    await writeFile(markerPath(dir), `${JSON.stringify({ installedAt: new Date().toISOString(), model: DECIDER_MODEL.repo, package: DECIDER_PACKAGE }, null, 2)}\n`);
+  } finally {
+    await release();
+  }
 }
 
 let started: ChildProcess | undefined;
