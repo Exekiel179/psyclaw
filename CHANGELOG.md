@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.35.0-preview.4 - 2026-12-05（预览版，npm install -g psyclaw@preview）
+
+- 输入 @c 选文件夹整理文献、@s 选数据文件设为只让脚本读
+- papers/ 有新论文时询问是否整理
+- 本机小模型安装不再并发冲突，未装完的会重来
+- Panel 工作台新增核对详情、知识库与记忆视图
+
 ## 0.35.0-preview.3 - 2026-12-04（预览版，npm install -g psyclaw@preview）
 
 - 整理文献时同时记下每篇论文的研究方法（含常规做法）

@@ -11,6 +11,12 @@ import { dirname } from "node:path";
  * (0.34.0-preview.6) shows its own entry if it has one, else the entry of the release it previews (0.34.0).
  */
 export const WHATS_NEW: Record<string, readonly string[]> = {
+  "0.35.0-preview.4": [
+    "输入 @c 弹出有论文的文件夹列表（含 Zotero 文献库），选中即整理；输入 @s 弹出数据文件列表，选中后这个文件只让分析脚本读",
+    "把下载的论文放进项目的 papers/ 文件夹，PsyClaw 会问你要不要整理；选“先不”这次对话里不再为这几篇问",
+    "本机小模型：同一时间只装一个，不会再因为重复点安装而失败；上次没装完的会重新开始，已下载的模型保留",
+    "Panel 工作台：可以查看核对详情、知识库、学到的规则和记忆，也能删掉学到的规则",
+  ],
   "0.35.0-preview.3": [
     "整理文献：写 @c 文件夹（或 @文件夹:c），把你自己下载的论文整理成文献图谱，同时记下每篇论文的研究方法，连原文当作常规、不说理由的做法也记下",
     "研究模式分析时，模型会先查整理好的文献和方法记录，再定假设方向、测量、协变量和检验；项目里没有相关文献时给出 Google Scholar 等检索链接，由你用自己的权限下载，PsyClaw 不替你下载",
