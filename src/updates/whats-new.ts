@@ -11,6 +11,10 @@ import { dirname } from "node:path";
  * (0.34.0-preview.6) shows its own entry if it has one, else the entry of the release it previews (0.34.0).
  */
 export const WHATS_NEW: Record<string, readonly string[]> = {
+  "0.35.0-preview.6": [
+    "Panel 里的 CSV / TSV 文件显示成表格；点表头选中一列，会作为标签放到对话框上方，发送时写明是哪个文件的哪一列",
+    "Panel 换成黑白简洁样式：浅灰侧栏、白底、黑色主按钮，颜色只留给状态提示",
+  ],
   "0.35.0-preview.5": [
     "@c 文件夹里待整理的论文超过 20 篇时，先让你挑：按关键词（作者、年份或标题里的词）、最近添加的 20 篇、全部，或先不整理",
     "Panel 换了新样式：深色侧栏、纸色页面、衬线标题，强调色跟随你的配色；表格空着时的提示不再挤在第一列",
