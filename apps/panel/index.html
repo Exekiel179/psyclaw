@@ -1948,6 +1948,28 @@
     .kg-code { font-family: var(--font-mono); font-size: 11px; color: #474747; display: block; margin-top: 2px; word-break: break-all; }
     .kg-wiki-item { padding: 10px 0; border-bottom: 1px solid rgba(0, 0, 0, 0.08); }
     .kg-wiki-item:last-child { border-bottom: 0; }
+    /* Checklist detail & Brain views (Astryx minimal white/gray) */
+    .checklist-row { cursor: pointer; transition: background 0.12s ease; }
+    .checklist-row:hover { background: #f8f9fa; }
+    .checklist-row.selected { background: #f1f5f9; }
+    .detail-grid { display: grid; gap: 14px; margin-top: 14px; }
+    .detail-kv { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 12.5px; color: #474747; }
+    .detail-kv strong { color: #000; font-weight: 600; }
+    .detail-section { border-top: 1px solid rgba(0, 0, 0, 0.08); padding-top: 12px; margin-top: 12px; }
+    .detail-section h3 { font-size: 13px; font-weight: 600; color: #000; margin: 0 0 8px 0; }
+    .detail-item { background: #f8f9fa; border: 1px solid rgba(0, 0, 0, 0.06); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; font-size: 12.5px; line-height: 1.5; }
+    .detail-item:last-child { margin-bottom: 0; }
+    .detail-notes-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+    .detail-notes-row input { flex: 1; min-width: 220px; }
+    .brain-card { background: #ffffff; border: 1px solid rgba(0, 0, 0, 0.08); border-radius: 12px; padding: 14px 16px; margin-bottom: 10px; }
+    .brain-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 6px; }
+    .brain-card-title { font-size: 14px; font-weight: 600; color: #000; }
+    .brain-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; color: #474747; margin-bottom: 6px; }
+    .brain-body { font-size: 13px; color: #1b1b1b; line-height: 1.6; margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(0, 0, 0, 0.06); }
+    .brain-body pre { background: #f1f1f1; padding: 10px 12px; border-radius: 8px; overflow-x: auto; font-size: 12px; }
+    .brain-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
+    .brain-details summary { cursor: pointer; font-size: 12.5px; color: #474747; user-select: none; }
+    .brain-details summary:hover { color: #000; }
   </style>
 </head>
 <body>
@@ -1997,6 +2019,10 @@
         <button data-view="knowledge" title="知识图谱与检索">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           <span class="nav-btn-text">知识图谱</span>
+        </button>
+        <button data-view="brain" title="大脑与长期记忆">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.96.44 2.5 2.5 0 0 1-2.96-3.08 3 3 0 0 1-.34-5.58 2.5 2.5 0 0 1 1.32-4.24 2.5 2.5 0 0 1 1.98-3A2.5 2.5 0 0 1 9.5 2Z"/><path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.96.44 2.5 2.5 0 0 0 2.96-3.08 3 3 0 0 0 .34-5.58 2.5 2.5 0 0 0-1.32-4.24 2.5 2.5 0 0 0-1.98-3A2.5 2.5 0 0 0 14.5 2Z"/></svg>
+          <span class="nav-btn-text">大脑与记忆</span>
         </button>
         <button data-view="ecosystem" title="能力生态">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
@@ -2282,12 +2308,14 @@
         <div class="page-head">
           <div>
             <h1>交叉核验清单</h1>
+            <p>点击任意核验项即可查看对应的分析方案、研究决策、论断证据、引文与产物细节，并可补充核验备注。</p>
           </div>
           <div style="display:flex;gap:8px">
             <button id="refresh-checklist" class="button">刷新</button>
             <button id="skip-checklist" class="button" title="标为跳过；不解除 analysis/academic 人审门禁">跳过未核项</button>
           </div>
         </div>
+        <div id="checklist-stats" class="kg-stats" style="margin-bottom:14px"></div>
         <div class="panel section">
           <table>
             <thead>
@@ -2297,6 +2325,50 @@
               <tr><td colspan="6" class="empty">正在读取核对清单...</td></tr>
             </tbody>
           </table>
+        </div>
+        <div id="checklist-detail" class="kg-card" style="margin-top:14px">
+          <div class="kg-helper" style="margin:0">点击上方任意核验项查看具体核验依据与项目细节。</div>
+        </div>
+        <div id="checklist-context" class="kg-card" style="margin-top:14px">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+            <div class="kg-card-title" style="margin:0">项目核验资料总览</div>
+            <div class="segmented" id="checklist-context-tabs">
+              <button class="active" data-ctx-tab="plan">方案与决策</button>
+              <button data-ctx-tab="ledger">论断与证据</button>
+              <button data-ctx-tab="citations">引文与参考</button>
+              <button data-ctx-tab="files">产物文件</button>
+            </div>
+          </div>
+          <div id="checklist-context-body" class="kg-helper" style="margin:0">正在加载项目核验资料...</div>
+        </div>
+      </section>
+
+      <!-- 视图 7：大脑与长期记忆 -->
+      <section id="view-brain" class="view">
+        <div class="kg-wrap">
+          <div class="page-head" style="margin-bottom:0">
+            <div>
+              <div class="kg-head-meta">
+                <span class="kg-badge">Brain</span>
+                <span class="kg-cat">长期记忆与规则</span>
+              </div>
+              <h1>大脑与长期记忆</h1>
+              <p>集中查看 <code>/learn</code> 持久规则、对话捕捉的偏好候选、分层 Brain 知识页与项目记忆。</p>
+            </div>
+            <button id="refresh-brain" class="button">刷新大脑</button>
+          </div>
+          <div id="brain-stats" class="kg-stats"></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+            <div class="segmented" id="brain-tabs" aria-label="大脑分区">
+              <button class="active" data-brain-tab="rules">/learn 持久规则</button>
+              <button data-brain-tab="candidates">偏好候选</button>
+              <button data-brain-tab="pages">Brain 知识页</button>
+              <button data-brain-tab="memories">项目记忆</button>
+            </div>
+          </div>
+          <div id="brain-content" class="kg-card">
+            <div class="kg-helper" style="margin:0">正在读取大脑与记忆数据...</div>
+          </div>
         </div>
       </section>
 
@@ -2441,6 +2513,7 @@ function setView(view) {
   if (view === "checklist") loadChecklist();
   if (view === "help") loadHelp();
   if (view === "knowledge") loadKnowledgeGraph();
+  if (view === "brain") loadBrainMemory();
 }
 
 let kgData = null;
@@ -2646,6 +2719,208 @@ async function loadHelp() {
   }
 }
 
+let checklistState = { items: [], details: null, selectedId: null, ctxTab: "plan" };
+
+function checklistStatusMeta(status, approvedBy) {
+  if (status === "verified") return { label: approvedBy === "ai" ? "AI 已核" : "已人审核实", cls: "ok" };
+  if (status === "ai-checked") return { label: "AI 已快查", cls: "info" };
+  if (status === "flagged") return { label: "存疑", cls: "bad" };
+  if (status === "skipped") return { label: "已跳过", cls: "warn" };
+  return { label: "待核验", cls: "" };
+}
+
+function renderChecklistContext() {
+  const host = $("checklist-context-body");
+  if (!host) return;
+  const d = checklistState.details;
+  if (!d) {
+    host.innerHTML = `<div class="kg-helper" style="margin:0">暂无项目核验上下文。</div>`;
+    return;
+  }
+  const tab = checklistState.ctxTab;
+  document.querySelectorAll("#checklist-context-tabs button").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.ctxTab === tab);
+  });
+  if (tab === "plan") {
+    const plan = d.activePlan;
+    const decisions = d.decisions || [];
+    const planHtml = plan ? `
+      <div class="detail-item">
+        <div class="detail-kv">
+          <span><strong>方案 ID：</strong><code>${esc(plan.id)}</code></span>
+          <span><strong>状态：</strong>${esc(plan.status)}</span>
+          <span><strong>阶段：</strong>${esc(plan.stage)}</span>
+          <span><strong>审批模式：</strong>${esc(plan.approvalMode)}</span>
+        </div>
+        ${plan.goal ? `<div style="margin-top:6px"><strong>目标：</strong>${esc(plan.goal)}</div>` : ""}
+        <div style="margin-top:4px"><strong>已确认方法：</strong>${plan.confirmedMethod ? esc(plan.confirmedMethod) : '<span style="color:var(--text-muted)">尚未确认</span>'}</div>
+        ${plan.proposedMethods?.length ? `<div style="margin-top:4px"><strong>候选方法：</strong>${plan.proposedMethods.map(m => esc(m)).join(" / ")}</div>` : ""}
+        ${plan.scriptEntrypoint ? `<div style="margin-top:4px"><strong>脚本入口：</strong><code>${esc(plan.scriptEntrypoint)}</code></div>` : ""}
+        ${plan.dataPaths?.length ? `<div style="margin-top:4px"><strong>数据路径：</strong>${plan.dataPaths.map(p => `<code>${esc(p)}</code>`).join("、")}</div>` : ""}
+        ${plan.reviewFindings?.length ? `<div style="margin-top:6px"><strong>审阅发现：</strong><ul style="margin:4px 0 0 18px">${plan.reviewFindings.map(f => `<li>${esc(f)}</li>`).join("")}</ul></div>` : ""}
+      </div>` : `<div class="kg-helper">当前项目尚未建立活跃分析方案（可先查看 <code>notes/goal.md</code> 或在对话中启动 <code>/plan</code>）。</div>`;
+    const decHtml = decisions.length ? decisions.map(dec => `
+      <div class="detail-item">
+        <div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
+          <strong>${esc(dec.question)}</strong>
+          <span class="tag ${dec.deviation ? "bad" : dec.status === "settled" ? "ok" : "warn"}">${dec.deviation ? "已偏离" : dec.status === "settled" ? "已定案" : "待定"} · ${esc(dec.by)}</span>
+        </div>
+        ${dec.choice ? `<div style="margin-top:4px"><strong>结论：</strong>${esc(dec.choice)}</div>` : ""}
+        ${dec.reason ? `<div style="color:var(--text-muted);margin-top:2px">理由：${esc(dec.reason)}</div>` : ""}
+        ${dec.deviation ? `<div style="color:#991b1b;margin-top:4px">偏离记录：原决定「${esc(dec.deviation.from)}」→ 改为「${esc(dec.deviation.to)}」（${esc(dec.deviation.reason)}）</div>` : ""}
+      </div>`).join("") : `<div class="kg-helper">暂无研究决策记录（<code>.psyclaw/decisions.jsonl</code> 为空）。</div>`;
+    host.innerHTML = `${d.project?.goal ? `<div class="detail-item"><strong>项目目标：</strong>${esc(d.project.goal)}${d.project.paradigm ? ` <span class="kg-badge">${esc(d.project.paradigm)}</span>` : ""}</div>` : ""}${planHtml}<div class="detail-section"><h3>研究决策（${decisions.length}）</h3>${decHtml}</div>`;
+    return;
+  }
+  if (tab === "ledger") {
+    const claims = d.ledger?.claims || [];
+    if (!claims.length) {
+      host.innerHTML = `<div class="kg-helper" style="margin:0">当前项目暂无已登记的 Claim 论断（<code>.psyclaw/claims.jsonl</code> 为空）。</div>`;
+      return;
+    }
+    host.innerHTML = claims.map(c => `
+      <div class="detail-item">
+        <div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
+          <strong>${esc(c.text)}</strong>
+          <span class="tag ${c.status === "supported" ? "ok" : c.status === "unsupported" ? "bad" : "warn"}">${esc(c.kind)} · ${esc(c.status)}</span>
+        </div>
+        ${c.uncertainty ? `<div style="color:var(--text-muted);margin-top:4px">不确定性：${esc(c.uncertainty)}</div>` : ""}
+        <div style="margin-top:6px;font-size:12px;color:#474747">关联证据（${c.evidence.length}）：${c.evidence.length ? c.evidence.map(e => `<span class="kg-chip">${esc(e.title)} (${esc(e.level)}/${esc(e.accessStatus)})</span>`).join("") : "尚未关联证据"}</div>
+      </div>`).join("");
+    return;
+  }
+  if (tab === "citations") {
+    const refs = d.references || [];
+    const cites = d.citations || [];
+    const refsHtml = refs.length ? refs.map(r => `
+      <div class="detail-item">
+        <strong>${esc(r.title)}</strong> ${r.year ? `(${esc(r.year)})` : ""}
+        <div style="color:var(--text-muted);font-size:12px;margin-top:2px">${esc((r.authors || []).slice(0, 4).join(", "))}${r.venue ? ` · ${esc(r.venue)}` : ""} · <code>${esc(r.doi)}</code></div>
+      </div>`).join("") : `<div class="kg-helper">暂无已核验的参考文献记录。</div>`;
+    const citesHtml = cites.length ? cites.map(c => `
+      <div class="detail-item">
+        <code>${esc(c.doi)}</code>${c.section ? ` · <span class="kg-badge">${esc(c.section)}</span>` : ""}
+        <div style="margin-top:4px">${esc(c.reason)}</div>
+        ${c.context ? `<div style="color:var(--text-muted);font-size:12px;margin-top:2px">语境：${esc(c.context)}</div>` : ""}
+      </div>`).join("") : `<div class="kg-helper">暂无正文引用使用记录。</div>`;
+    host.innerHTML = `<div class="detail-section" style="border-top:0;padding-top:0;margin-top:0"><h3>已核验参考文献（${refs.length}）</h3>${refsHtml}</div><div class="detail-section"><h3>正文引用记录（${cites.length}）</h3>${citesHtml}</div>`;
+    return;
+  }
+  const files = d.files || [];
+  if (!files.length) {
+    host.innerHTML = `<div class="kg-helper" style="margin:0">当前项目暂无可浏览的产物或文稿文件。</div>`;
+    return;
+  }
+  host.innerHTML = `<div style="display:flex;flex-wrap:wrap;gap:6px">${files.map(f => renderFileJumpPill(f)).join("")}</div>`;
+}
+
+function renderChecklistDetail() {
+  const host = $("checklist-detail");
+  if (!host) return;
+  const item = checklistState.items.find(i => i.id === checklistState.selectedId) || checklistState.items[0];
+  if (!item) {
+    host.innerHTML = `<div class="kg-helper" style="margin:0">暂无核验项。</div>`;
+    return;
+  }
+  checklistState.selectedId = item.id;
+  const meta = checklistStatusMeta(item.status || "unverified", item.approvedBy);
+  const d = checklistState.details || {};
+  const files = d.files || [];
+  const plan = d.activePlan;
+  const decisions = d.decisions || [];
+  const claims = d.ledger?.claims || [];
+  const refs = d.references || [];
+  const cites = d.citations || [];
+
+  const matchedBlocks = [];
+  if (["design-estimand", "method-choice", "missing-exclusion"].includes(item.id)) {
+    if (d.project?.goal) {
+      matchedBlocks.push(`<div class="detail-item"><strong>研究目标：</strong>${esc(d.project.goal)}${d.project.paradigm ? `（范式：${esc(d.project.paradigm)}）` : ""}</div>`);
+    }
+    if (plan) {
+      matchedBlocks.push(`<div class="detail-item"><strong>分析方案（${esc(plan.id)}）：</strong>阶段=${esc(plan.stage)} · 状态=${esc(plan.status)} · 确认方法=${esc(plan.confirmedMethod || "未确认")} · 审批=${esc(plan.approvalMode)}${plan.dataPaths?.length ? `<div style="margin-top:4px">数据：${plan.dataPaths.map(p => `<code>${esc(p)}</code>`).join("、")}</div>` : ""}</div>`);
+    }
+    if (decisions.length) {
+      matchedBlocks.push(...decisions.slice(0, 6).map(dec => `<div class="detail-item"><strong>决策：</strong>${esc(dec.question)} → ${esc(dec.choice || "待定")} <span class="kg-badge">${esc(dec.by)}</span>${dec.reason ? `<div style="color:var(--text-muted);margin-top:2px">${esc(dec.reason)}</div>` : ""}</div>`));
+    }
+  } else if (["n", "primary-effect", "method-match"].includes(item.id)) {
+    if (plan) {
+      matchedBlocks.push(`<div class="detail-item"><strong>分析方案：</strong>确认方法=${esc(plan.confirmedMethod || "未确认")}${plan.scriptEntrypoint ? ` · 脚本=<code>${esc(plan.scriptEntrypoint)}</code>` : ""}${plan.reviewFindings?.length ? `<div style="margin-top:4px">审阅发现：${plan.reviewFindings.map(f => esc(f)).join("；")}</div>` : ""}</div>`);
+    }
+    const statClaims = claims.filter(c => c.kind === "result" || c.kind === "method");
+    if (statClaims.length) {
+      matchedBlocks.push(...statClaims.slice(0, 6).map(c => `<div class="detail-item"><strong>[${esc(c.kind)}/${esc(c.status)}]</strong> ${esc(c.text)}${c.uncertainty ? `<div style="color:var(--text-muted);margin-top:2px">不确定性：${esc(c.uncertainty)}</div>` : ""}</div>`));
+    }
+    const analysisFiles = files.filter(f => f.startsWith("analysis/") || f.startsWith("outputs/"));
+    if (analysisFiles.length) {
+      matchedBlocks.push(`<div class="detail-item"><strong>相关分析与输出文件：</strong><div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px">${analysisFiles.map(f => renderFileJumpPill(f)).join("")}</div></div>`);
+    }
+  } else if (item.id === "table-text") {
+    const docFiles = files.filter(f => f.startsWith("paper/") || f.startsWith("outputs/") || f.startsWith("analysis/"));
+    if (docFiles.length) {
+      matchedBlocks.push(`<div class="detail-item"><strong>文稿与表格输出文件（点击跳转阅读对照）：</strong><div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px">${docFiles.map(f => renderFileJumpPill(f)).join("")}</div></div>`);
+    }
+  } else if (item.id === "key-claim") {
+    if (claims.length) {
+      matchedBlocks.push(...claims.slice(0, 8).map(c => `<div class="detail-item"><strong>[${esc(c.kind)}/${esc(c.status)}]</strong> ${esc(c.text)}<div style="color:var(--text-muted);margin-top:2px">关联证据 ${c.evidence.length} 条${c.uncertainty ? ` · 不确定性：${esc(c.uncertainty)}` : ""}</div></div>`));
+    }
+  } else if (item.id === "citations" || item.kind === "citations") {
+    if (refs.length) {
+      matchedBlocks.push(`<div class="detail-item"><strong>已核验参考文献（${refs.length} 篇）：</strong>${refs.slice(0, 6).map(r => `<div style="margin-top:4px">${esc(r.title)} ${r.year ? `(${esc(r.year)})` : ""} · <code>${esc(r.doi)}</code></div>`).join("")}</div>`);
+    }
+    if (cites.length) {
+      matchedBlocks.push(`<div class="detail-item"><strong>正文引用记录（${cites.length} 条）：</strong>${cites.slice(0, 6).map(c => `<div style="margin-top:4px"><code>${esc(c.doi)}</code> ${c.section ? `[${esc(c.section)}]` : ""} — ${esc(c.reason)}</div>`).join("")}</div>`);
+    }
+  }
+  if (!matchedBlocks.length && files.length) {
+    matchedBlocks.push(`<div class="detail-item"><strong>项目相关文件：</strong><div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px">${files.slice(0, 12).map(f => renderFileJumpPill(f)).join("")}</div></div>`);
+  }
+
+  host.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+      <div>
+        <div class="kg-head-meta">
+          <span class="tag ${meta.cls}">${esc(meta.label)}</span>
+          <span class="kg-badge">${esc(item.kind || "general")}</span>
+          <span class="kg-badge">${esc(item.phase || "general")}</span>
+          <code>${esc(item.id)}</code>
+        </div>
+        <div class="kg-card-title" style="font-size:15px;margin-top:4px">${esc(item.label)}</div>
+      </div>
+      <div class="detail-kv">
+        <span><strong>核验来源：</strong>${item.approvedBy === "human" ? "人工核实" : item.approvedBy === "ai" ? "AI 快查/全查" : "尚未核验"}</span>
+        <span><strong>更新时间：</strong>${item.updatedAt ? esc(item.updatedAt.replace("T", " ").slice(0, 19)) : "—"}</span>
+      </div>
+    </div>
+    ${item.notes ? `<div class="detail-item" style="margin-top:10px"><strong>当前核验备注：</strong>${esc(item.notes)}</div>` : ""}
+    <div class="detail-notes-row">
+      <input id="checklist-note-input" class="kg-input" placeholder="输入核验说明或存疑理由（可选），点击右侧按钮保存…" value="${esc(item.notes || "")}">
+      <button class="button primary" data-detail-status="verified">核实</button>
+      <button class="button" data-detail-status="flagged">存疑</button>
+      <button class="button" data-detail-status="skipped">跳过</button>
+    </div>
+    <div class="detail-section">
+      <h3>关联的项目核验依据</h3>
+      ${matchedBlocks.length ? matchedBlocks.join("") : `<div class="kg-helper" style="margin:0">当前项目暂无该项对应的结构化记录（可在对话中运行分析、登记证据或执行 <code>/check quick</code> 后刷新查看）。</div>`}
+    </div>
+  `;
+  host.querySelectorAll("[data-detail-status]").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      const notes = $("checklist-note-input")?.value?.trim();
+      await json("/api/crosscheck", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          id: item.id,
+          status: btn.dataset.detailStatus,
+          ...(notes ? { notes } : {}),
+        }),
+      });
+      await loadChecklist();
+    });
+  });
+}
+
 async function loadChecklist() {
   const body = $("checklist-body");
   if (!body) return;
@@ -2653,23 +2928,57 @@ async function loadChecklist() {
   try {
     const data = await json("/api/crosscheck");
     const items = data.checklist?.items || [];
+    checklistState.items = items;
+    checklistState.details = data.details || null;
+    if (!checklistState.selectedId || !items.some(i => i.id === checklistState.selectedId)) {
+      checklistState.selectedId = items[0]?.id || null;
+    }
+
+    const statsEl = $("checklist-stats");
+    if (statsEl) {
+      const verified = items.filter(i => i.status === "verified" && i.approvedBy !== "ai").length;
+      const aiChecked = items.filter(i => i.status === "ai-checked").length;
+      const flagged = items.filter(i => i.status === "flagged").length;
+      const pending = items.filter(i => i.status === "unverified" || !i.status).length;
+      statsEl.innerHTML = `
+        <div class="kg-stat"><div class="kg-stat-num">${items.length}</div><div class="kg-stat-lbl">总核验项</div></div>
+        <div class="kg-stat"><div class="kg-stat-num">${verified}</div><div class="kg-stat-lbl">已人审核实</div></div>
+        <div class="kg-stat"><div class="kg-stat-num">${aiChecked}</div><div class="kg-stat-lbl">AI 已快查</div></div>
+        <div class="kg-stat"><div class="kg-stat-num">${flagged}</div><div class="kg-stat-lbl">存疑项</div></div>
+        <div class="kg-stat"><div class="kg-stat-num">${pending}</div><div class="kg-stat-lbl">待核验</div></div>
+      `;
+    }
+
     body.innerHTML = items.map(item => {
       const status = item.status || "unverified";
-      return `<tr>
-        <td>${esc(status)}</td>
+      const meta = checklistStatusMeta(status, item.approvedBy);
+      const selected = item.id === checklistState.selectedId;
+      return `<tr class="checklist-row ${selected ? "selected" : ""}" data-select-check="${esc(item.id)}">
+        <td><span class="tag ${meta.cls}">${esc(meta.label)}</span></td>
         <td><code>${esc(item.id)}</code></td>
         <td>${esc(item.kind || "general")}</td>
         <td>${esc(item.phase || "general")}</td>
-        <td>${esc(item.label)}${item.notes ? `<div style="color:var(--text-muted);font-size:11px">${esc(item.notes)}</div>` : ""}</td>
+        <td>${esc(item.label)}${item.notes ? `<div style="color:var(--text-muted);font-size:11px;margin-top:2px">${esc(item.notes)}</div>` : ""}</td>
         <td style="white-space:nowrap">
-          <button class="button" data-check-id="${esc(item.id)}" data-check-status="verified">核实</button>
-          <button class="button" data-check-id="${esc(item.id)}" data-check-status="flagged">存疑</button>
-          <button class="button" data-check-id="${esc(item.id)}" data-check-status="skipped">跳过</button>
+          <button class="button small" data-inspect-id="${esc(item.id)}">细节</button>
+          <button class="button small" data-check-id="${esc(item.id)}" data-check-status="verified">核实</button>
+          <button class="button small" data-check-id="${esc(item.id)}" data-check-status="flagged">存疑</button>
+          <button class="button small" data-check-id="${esc(item.id)}" data-check-status="skipped">跳过</button>
         </td>
       </tr>`;
     }).join("") || `<tr><td colspan="6"><div class="checklist-empty"><strong>清单为空</strong><span>暂无交叉核验项；可在对话中发起 /check quick</span></div></td></tr>`;
+
+    body.querySelectorAll("tr[data-select-check]").forEach(row => {
+      row.addEventListener("click", (e) => {
+        if (e.target.closest("[data-check-id]")) return;
+        checklistState.selectedId = row.dataset.selectCheck;
+        body.querySelectorAll("tr[data-select-check]").forEach(r => r.classList.toggle("selected", r.dataset.selectCheck === checklistState.selectedId));
+        renderChecklistDetail();
+      });
+    });
     body.querySelectorAll("[data-check-id]").forEach(btn => {
-      btn.addEventListener("click", async () => {
+      btn.addEventListener("click", async (e) => {
+        e.stopPropagation();
         await json("/api/crosscheck", {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -2678,10 +2987,189 @@ async function loadChecklist() {
         await loadChecklist();
       });
     });
+
+    renderChecklistDetail();
+    renderChecklistContext();
   } catch (error) {
     body.innerHTML = `<tr><td colspan="6"><div class="checklist-empty" style="color:var(--bad-text)">加载失败: ${esc(error.message)}</div></td></tr>`;
   }
 }
+
+document.querySelectorAll("#checklist-context-tabs button").forEach(btn => {
+  btn.addEventListener("click", () => {
+    checklistState.ctxTab = btn.dataset.ctxTab;
+    renderChecklistContext();
+  });
+});
+
+let brainState = { data: null, tab: "rules", pageLayer: "all", pageArea: "all", query: "" };
+
+async function loadBrainMemory() {
+  const host = $("brain-content");
+  if (!host) return;
+  host.innerHTML = `<div class="kg-helper" style="margin:0">正在读取大脑与记忆数据...</div>`;
+  try {
+    brainState.data = await json("/api/brain-memory");
+    renderBrainMemory();
+  } catch (error) {
+    host.innerHTML = `<div style="color:var(--bad-text);font-size:13px">加载大脑与记忆失败：${esc(error.message)}</div>`;
+  }
+}
+
+async function removeBrainRule(slug, scope) {
+  if (!confirm(`确定删除 ${scope === "project" ? "项目" : "全局"} 规则 "${slug}" 吗？`)) return;
+  try {
+    await json("/api/brain-memory/remove-rule", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ slug, scope }),
+    });
+    await loadBrainMemory();
+  } catch (error) {
+    alert(`删除失败：${error.message}`);
+  }
+}
+
+function renderBrainMemory() {
+  const data = brainState.data;
+  const host = $("brain-content");
+  if (!data || !host) return;
+  const sum = data.summary || {};
+  const statsEl = $("brain-stats");
+  if (statsEl) {
+    statsEl.innerHTML = `
+      <div class="kg-stat"><div class="kg-stat-num">${sum.rules ?? 0}</div><div class="kg-stat-lbl">/learn 持久规则</div></div>
+      <div class="kg-stat"><div class="kg-stat-num">${sum.candidates ?? 0}</div><div class="kg-stat-lbl">偏好候选（待确认 ${sum.pendingCandidates ?? 0}）</div></div>
+      <div class="kg-stat"><div class="kg-stat-num">${sum.pages ?? 0}</div><div class="kg-stat-lbl">Brain 知识页</div></div>
+      <div class="kg-stat"><div class="kg-stat-num">${sum.memories ?? 0}</div><div class="kg-stat-lbl">项目记忆条目</div></div>
+    `;
+  }
+  document.querySelectorAll("#brain-tabs button").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.brainTab === brainState.tab);
+  });
+
+  if (brainState.tab === "rules") {
+    const rules = data.rules || [];
+    if (!rules.length) {
+      host.innerHTML = `<div class="kg-banner"><div><div class="kg-banner-title">暂无 /learn 持久规则</div><div class="kg-banner-body">在对话中输入 <code>/learn 你的规则或工作流要求</code>，即可把长期偏好与操作流程沉淀到大脑中，跨会话自动生效。</div></div></div>`;
+      return;
+    }
+    host.innerHTML = rules.map(r => `
+      <div class="brain-card">
+        <div class="brain-card-head">
+          <div>
+            <div class="brain-card-title">${esc(r.title)}</div>
+            <div class="brain-meta">
+              <span class="tag ${r.scope === "project" ? "info" : "ok"}">${r.scope === "project" ? "项目规则" : "全局规则"}</span>
+              <code>${esc(r.filename)}</code>
+              ${r.when ? `<span>适用时机：${esc(r.when)}</span>` : ""}
+              ${r.updatedAt ? `<span>更新：${esc(r.updatedAt)}</span>` : ""}
+            </div>
+          </div>
+          <button class="button small" data-remove-rule="${esc(r.slug)}" data-rule-scope="${esc(r.scope)}">删除</button>
+        </div>
+        <div class="brain-body">${renderMarkdown(r.body || "")}</div>
+      </div>`).join("");
+    host.querySelectorAll("[data-remove-rule]").forEach(btn => {
+      btn.addEventListener("click", () => removeBrainRule(btn.dataset.removeRule, btn.dataset.ruleScope));
+    });
+    return;
+  }
+
+  if (brainState.tab === "candidates") {
+    const candidates = data.candidates || [];
+    if (!candidates.length) {
+      host.innerHTML = `<div class="kg-banner"><div><div class="kg-banner-title">暂无偏好候选</div><div class="kg-banner-body">当你对 PsyClaw 说出「以后…」「不要…」「统一用…」等长期习惯时，系统会自动捕捉候选，供你在终端用 <code>/brain review</code> 确认沉淀。</div></div></div>`;
+      return;
+    }
+    host.innerHTML = `<div class="kg-helper">在终端执行 <code>/brain review</code> 可将待确认候选转为正式偏好页。</div>` + candidates.map(c => `
+      <div class="brain-card">
+        <div class="brain-meta">
+          <span class="tag ${c.state === "confirmed" ? "ok" : c.state === "discarded" ? "" : "warn"}">${c.state === "confirmed" ? "已确认" : c.state === "discarded" ? "已忽略" : "待确认"}</span>
+          <span class="kg-badge">${esc(c.area || "general")}</span>
+          ${c.at ? `<span>${esc(String(c.at).replace("T", " ").slice(0, 19))}</span>` : ""}
+          ${c.where ? `<span>来源：${esc(c.where)}</span>` : ""}
+        </div>
+        <div style="font-size:13.5px;color:#000">“${esc(c.said)}”</div>
+      </div>`).join("");
+    return;
+  }
+
+  if (brainState.tab === "pages") {
+    const allPages = data.pages || [];
+    const areas = [...new Set(allPages.map(p => p.area).filter(Boolean))].sort();
+    const q = brainState.query.trim().toLowerCase();
+    const filtered = allPages.filter(p =>
+      (brainState.pageLayer === "all" || p.layer === brainState.pageLayer) &&
+      (brainState.pageArea === "all" || p.area === brainState.pageArea) &&
+      (!q || `${p.id} ${p.title} ${p.body || ""}`.toLowerCase().includes(q))
+    );
+    const layerLabel = l => l === "project" ? "项目层" : l === "user" ? "用户层" : "内置层";
+    host.innerHTML = `
+      <div class="brain-filters">
+        <input id="brain-page-search" class="kg-input" style="max-width:260px" placeholder="搜索 Brain 知识页标题或正文…" value="${esc(brainState.query)}">
+        <select id="brain-layer-filter" aria-label="按层级筛选">
+          <option value="all" ${brainState.pageLayer === "all" ? "selected" : ""}>全部层级 (${allPages.length})</option>
+          <option value="project" ${brainState.pageLayer === "project" ? "selected" : ""}>项目层 (${sum.layers?.project ?? 0})</option>
+          <option value="user" ${brainState.pageLayer === "user" ? "selected" : ""}>用户层 (${sum.layers?.user ?? 0})</option>
+          <option value="bundled" ${brainState.pageLayer === "bundled" ? "selected" : ""}>内置层 (${sum.layers?.bundled ?? 0})</option>
+        </select>
+        <select id="brain-area-filter" aria-label="按领域筛选">
+          <option value="all" ${brainState.pageArea === "all" ? "selected" : ""}>全部领域</option>
+          ${areas.map(a => `<option value="${esc(a)}" ${brainState.pageArea === a ? "selected" : ""}>${esc(a)}</option>`).join("")}
+        </select>
+      </div>
+      ${filtered.length ? filtered.map(p => `
+        <div class="brain-card">
+          <div class="brain-card-title">${esc(p.title)}</div>
+          <div class="brain-meta" style="margin-top:4px">
+            <span class="tag ${p.layer === "project" ? "info" : p.layer === "user" ? "ok" : ""}">${layerLabel(p.layer)}</span>
+            <span class="kg-badge">${esc(p.area || "general")}</span>
+            <span class="kg-badge">${esc(p.type)}</span>
+            <code>${esc(p.id)}</code>
+            ${p.status === "draft" ? '<span class="tag warn">草稿</span>' : ""}
+          </div>
+          <details class="brain-details">
+            <summary>展开阅读正文</summary>
+            <div class="brain-body">${renderMarkdown(p.body || "")}</div>
+          </details>
+        </div>`).join("") : `<div class="kg-helper" style="margin:0">当前筛选条件下无匹配的 Brain 知识页。</div>`}
+    `;
+    $("brain-page-search")?.addEventListener("input", e => { brainState.query = e.target.value; renderBrainMemory(); });
+    $("brain-layer-filter")?.addEventListener("change", e => { brainState.pageLayer = e.target.value; renderBrainMemory(); });
+    $("brain-area-filter")?.addEventListener("change", e => { brainState.pageArea = e.target.value; renderBrainMemory(); });
+    return;
+  }
+
+  const memories = data.memories || [];
+  const mq = brainState.query.trim().toLowerCase();
+  const filteredMem = memories.filter(m => !mq || JSON.stringify(m).toLowerCase().includes(mq));
+  host.innerHTML = `
+    <div class="brain-filters">
+      <input id="brain-mem-search" class="kg-input" style="max-width:320px" placeholder="搜索项目记忆内容…" value="${esc(brainState.query)}">
+    </div>
+    ${filteredMem.length ? filteredMem.map(m => `
+      <div class="brain-card">
+        <div class="brain-meta">
+          <span class="kg-badge">${esc(m.scope || "project")}</span>
+          <code>${esc(m.id)}</code>
+          ${typeof m.confidence === "number" ? `<span>置信度：${Math.round(m.confidence * 100)}%</span>` : ""}
+          ${m.updatedAt ? `<span>${esc(String(m.updatedAt).replace("T", " ").slice(0, 19))}</span>` : ""}
+        </div>
+        <div style="font-size:13px;color:#000;white-space:pre-wrap">${esc(typeof m.content === "string" ? m.content : JSON.stringify(m.content, null, 2))}</div>
+      </div>`).join("") : `<div class="kg-helper" style="margin:0">暂无活跃的项目记忆条目。</div>`}
+  `;
+  $("brain-mem-search")?.addEventListener("input", e => { brainState.query = e.target.value; renderBrainMemory(); });
+}
+
+$("refresh-brain")?.addEventListener("click", loadBrainMemory);
+document.querySelectorAll("#brain-tabs button").forEach(btn => {
+  btn.addEventListener("click", () => {
+    brainState.tab = btn.dataset.brainTab;
+    brainState.query = "";
+    renderBrainMemory();
+  });
+});
 
 $("refresh-checklist")?.addEventListener("click", loadChecklist);
 $("skip-checklist")?.addEventListener("click", async () => {
@@ -2939,7 +3427,6 @@ async function loadEcosystem() {
     const skillStatus = new Map((enabled.skills || []).map(item => [item.id, item]));
     const mcpStatus = new Map((enabled.mcp || []).map(item => [item.id, item]));
     state.eco = [
-      ...(enabled.coreSkills || []).map(item => ({ ...item, kind: "core", description: item.description || "PsyClaw 内置科研核心 Skill", sourceRef: "bundled", enabled: item.enabled, installed: true })),
       ...(skills.items || []).map(item => {
         const status = skillStatus.get(item.id) || {};
         return { ...item, kind: "skill", enabled: Boolean(status.enabled), installed: Boolean(status.installed) };
@@ -3953,6 +4440,7 @@ document.addEventListener("click", (e) => {
   const targetPath = pill.dataset.jumpFile;
   if (targetPath) {
     e.preventDefault();
+    if (state.view !== "project") setView("project");
     openFile(targetPath);
   }
 });

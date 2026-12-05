@@ -55,6 +55,11 @@ import {
 import { readMcpServers } from "../integrations/mcp-config.js";
 import { defaultVerifyChecklist, loadVerifyChecklist, markVerifyItem, skipUnverifiedItems, type CrosscheckKind, type VerifyStatus } from "../verify/checklist.js";
 import { readActiveAnalysisPlan } from "../analysis/plan.js";
+import { readDecisions } from "../research/decisions.js";
+import { areaOf, brainRoots, loadBrain } from "../brain/brain.js";
+import { listLearnedRules, removeLearnedRule, userBrainRoot, type LearnScope } from "../brain/learn.js";
+import { readCandidates } from "../brain/preferences.js";
+import { JsonlMemoryStore } from "../memory/store.js";
 import { browserConfigForPreference, injectBrowserObservabilityConfig } from "../observability/config.js";
 import { readTelemetryPreference, telemetryPreferenceOptions, writeTelemetryPreference } from "../observability/preference.js";
 
@@ -589,6 +594,8 @@ export interface PanelServerOptions {
   listPlugins?: () => PanelPluginRecord[];
   /** Override `~/.psyclaw/agent/psyclaw-settings.json` (tests). */
   telemetrySettingsPath?: string;
+  /** Override home directory for user brain lookups (tests). */
+  brainHome?: string;
 }
 
 function pluginSourceIdentity(source: string): string {
@@ -1102,6 +1109,7 @@ export function createPanelServer(root: string, options: PanelServerOptions = {}
       "/api/crosscheck",
       "/api/wake-options/respond",
       "/api/telemetry",
+      "/api/brain-memory/remove-rule",
     ];
     if (request.method !== "GET" && request.method !== "HEAD" && !(request.method === "POST" && panelWriteRoutes.includes(url.pathname))) {
       response.writeHead(405, { "content-type": "application/json", allow: "GET, HEAD" });
@@ -1424,8 +1432,96 @@ export function createPanelServer(root: string, options: PanelServerOptions = {}
               ...defaults.items.filter((item) => !existing.items.some((row) => row.id === item.id)),
             ],
           };
+          const [projectJson, goalMd, activePlan, decisions, ledger, references, citations, files] = await Promise.all([
+            readFile(join(root, ".psyclaw", "project.json"), "utf8").then((raw) => JSON.parse(raw) as Record<string, unknown>).catch(() => null),
+            readFile(join(root, "notes", "goal.md"), "utf8").catch(() => null),
+            readActiveAnalysisPlan(root).catch(() => null),
+            readDecisions(root).catch(() => []),
+            loadLedger(root).catch(() => ({ claims: [], evidence: [], links: [] })),
+            listReferences(root).catch(() => []),
+            listCitationUses(root).catch(() => []),
+            panelProjectFiles(root).catch(() => []),
+          ]);
+          const details = {
+            project: {
+              paradigm: typeof projectJson?.paradigm === "string" ? projectJson.paradigm : null,
+              goal: typeof projectJson?.goal === "string"
+                ? projectJson.goal
+                : (goalMd ? goalMd.slice(0, 500).trim() : null),
+            },
+            activePlan: activePlan ? {
+              id: activePlan.id,
+              status: activePlan.status,
+              stage: activePlan.stage,
+              goal: activePlan.goal,
+              dataPaths: activePlan.dataPaths ?? [],
+              confirmedMethod: activePlan.confirmedMethod ?? null,
+              proposedMethods: activePlan.proposedMethods ?? [],
+              approvalMode: activePlan.approvalMode,
+              scriptEntrypoint: activePlan.scriptEntrypoint ?? null,
+              reviewFindings: activePlan.reviewFindings ?? [],
+              updatedAt: activePlan.updatedAt,
+              notes: activePlan.notes ?? null,
+            } : null,
+            decisions: decisions.map((d) => ({
+              id: d.id,
+              question: d.question,
+              status: d.status,
+              by: d.by,
+              choice: d.choice ?? null,
+              reason: d.reason ?? null,
+              quote: d.quote ?? null,
+              rq: d.rq ?? null,
+              settledAt: d.settledAt ?? null,
+              deviation: d.deviation ?? null,
+            })),
+            ledger: {
+              claims: ledger.claims.map((c) => {
+                const linkedEvidence = ledger.links
+                  .filter((l) => l.claimId === c.id)
+                  .map((l) => {
+                    const ev = ledger.evidence.find((e) => e.id === l.evidenceId);
+                    return ev ? {
+                      id: ev.id,
+                      relation: l.relation,
+                      title: ev.source.title ?? ev.source.locator,
+                      kind: ev.source.kind,
+                      level: ev.level,
+                      accessStatus: ev.accessStatus,
+                    } : null;
+                  })
+                  .filter((item): item is NonNullable<typeof item> => item !== null);
+                return {
+                  id: c.id,
+                  text: c.text,
+                  kind: c.kind,
+                  status: c.status,
+                  uncertainty: c.uncertainty ?? null,
+                  evidence: linkedEvidence,
+                };
+              }),
+              evidenceCount: ledger.evidence.length,
+              linkCount: ledger.links.length,
+            },
+            references: references.map((r) => ({
+              doi: r.doi,
+              title: r.title,
+              authors: r.authors,
+              year: r.year ?? null,
+              venue: r.venue ?? null,
+              verified: r.verified,
+            })),
+            citations: citations.map((c) => ({
+              doi: c.doi,
+              section: c.section ?? null,
+              reason: c.reason,
+              context: c.context,
+              claimId: c.claimId ?? null,
+            })),
+            files,
+          };
           response.writeHead(200, { "content-type": "application/json" });
-          response.end(JSON.stringify({ schemaVersion: "psyclaw/crosscheck/v1", checklist }));
+          response.end(JSON.stringify({ schemaVersion: "psyclaw/crosscheck/v1", checklist, details }));
           return;
         }
         if (request.method !== "POST") throw new Error("method not allowed");
@@ -1454,6 +1550,91 @@ export function createPanelServer(root: string, options: PanelServerOptions = {}
         const checklist = await markVerifyItem(root, id, status, notes, kind, { source: "human" });
         response.writeHead(200, { "content-type": "application/json" });
         response.end(JSON.stringify({ schemaVersion: "psyclaw/crosscheck/v1", checklist }));
+        return;
+      }
+      if (url.pathname === "/api/brain-memory") {
+        const home = options.brainHome ?? homedir();
+        const [rules, candidates, pages, memories] = await Promise.all([
+          listLearnedRules(root, home).catch(() => []),
+          readCandidates(userBrainRoot(home)).catch(() => []),
+          loadBrain(root, brainRoots(root, home)).catch(() => []),
+          new JsonlMemoryStore(root).search("", { topK: 100 }).catch(() => []),
+        ]);
+        const publicRules = rules.map((r) => ({
+          id: r.id,
+          slug: r.slug,
+          filename: r.filename,
+          title: r.title,
+          when: r.when ?? null,
+          scope: r.scope,
+          body: r.body,
+          updatedAt: r.updatedAt,
+        }));
+        const publicPages = pages.map((p) => ({
+          id: p.id,
+          area: areaOf(p.id),
+          layer: p.layer,
+          type: p.type,
+          title: p.title,
+          when: p.when ?? null,
+          applies_to: p.applies_to,
+          sources: p.sources,
+          status: p.status,
+          updated_at: p.updated_at,
+          body: p.body,
+        }));
+        const pendingCandidates = candidates.filter((c) => c.state === "new").length;
+        const layers = {
+          bundled: publicPages.filter((p) => p.layer === "bundled").length,
+          user: publicPages.filter((p) => p.layer === "user").length,
+          project: publicPages.filter((p) => p.layer === "project").length,
+        };
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify({
+          schemaVersion: "psyclaw/brain-memory/v1",
+          rules: publicRules,
+          candidates,
+          pages: publicPages,
+          memories,
+          summary: {
+            rules: publicRules.length,
+            candidates: candidates.length,
+            pendingCandidates,
+            pages: publicPages.length,
+            layers,
+            memories: memories.length,
+          },
+        }));
+        return;
+      }
+      if (url.pathname === "/api/brain-memory/remove-rule") {
+        if (request.method !== "POST") {
+          response.writeHead(405, { "content-type": "application/json", allow: "POST" });
+          response.end(JSON.stringify({ error: "method not allowed" }));
+          return;
+        }
+        await runPanelWrite(response, async () => {
+          const body = await readJsonBody(request);
+          const slug = String(body.slug ?? "").trim();
+          const scopeRaw = body.scope === "global" || body.scope === "project" ? body.scope as LearnScope : "any";
+          if (!slug) throw new Error("slug is required");
+          const removed = await removeLearnedRule(slug, {
+            cwd: root,
+            ...(options.brainHome ? { home: options.brainHome } : {}),
+            scope: scopeRaw,
+          });
+          if (!removed) {
+            response.writeHead(404, { "content-type": "application/json" });
+            response.end(JSON.stringify({ error: `未找到规则: ${slug}` }));
+            return;
+          }
+          response.writeHead(200, { "content-type": "application/json" });
+          response.end(JSON.stringify({
+            schemaVersion: "psyclaw/brain-rule-remove/v1",
+            ok: true,
+            removed: { id: removed.id, slug: removed.slug, filename: removed.filename, scope: removed.scope },
+          }));
+        });
         return;
       }
       if (url.pathname === "/api/active-provider") {
