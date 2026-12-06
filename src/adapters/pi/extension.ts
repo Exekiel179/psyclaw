@@ -68,7 +68,7 @@ import { formatDecisionsBrief, openDecisions, readDecisions, recordAsked, record
 import { askedRows, checkProblems, PRACTICE_PATH, renderPractice, rowFor, type PracticeCheck } from "../../research/practice.js";
 import { confirmIntent, INTENT_FIELDS, intentBrief, quoted, readIntent, recordSaid, renderIntent, restateIntent } from "../../research/intent.js";
 import { decisionMark, MARK_LEGEND, shownQuestion } from "../../research/marks.js";
-import { isPlanPointId, numberPoints, pointLabel, renderPlanMessage, settleFromReply, type NumberedPoint, type PlanPoint } from "../../research/plan-message.js";
+import { isPlanPointId, isSharedRq, numberPoints, pointLabel, renderPlanMessage, settleFromReply, stripRecommendTag, type NumberedPoint, type PlanPoint } from "../../research/plan-message.js";
 import type { WakeOptionsAnswer } from "../../panel/hub.js";
 import {
   enabledLocalSkillPaths,
@@ -2396,16 +2396,37 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
 
     const mode = arsModeEditor?.getMode() ?? restoreSessionMode(ctx.sessionManager);
     const trimmed = event.text.trim();
+    // Show immediate subtle feedback if routing/judging takes >120ms so pressing Enter never looks frozen.
+    const SUBMIT_WIDGET = "psyclaw-submitting";
+    const canShowSubmitHint = Boolean(ctx.hasUI && trimmed && !trimmed.startsWith("/") && typeof ctx.ui?.setWidget === "function");
+    let submitHintShown = false;
+    const submitHintTimer = canShowSubmitHint
+      ? setTimeout(() => {
+        submitHintShown = true;
+        try {
+          ctx.ui.setWidget(SUBMIT_WIDGET, (_tui, theme) => ({
+            render: () => [theme.fg("dim", "· 正在理解消息…")],
+            invalidate() {},
+          }));
+        } catch { /* ignore */ }
+      }, 120)
+      : undefined;
+    (submitHintTimer as { unref?: () => void } | undefined)?.unref?.();
+    try {
     // Background skill pick on the first task message of a session, while the researcher has not chosen.
     if (!pickedThisSession && trimmed && !trimmed.startsWith("/") && existsSync(join(ctx.cwd, ".psyclaw"))) {
       pickedThisSession = true;
-      try {
-        const state = await readUserSkillState(ctx.cwd);
-        if (!state.chosen) {
-          // Silent (user, 11-30): the pick is recorded in .psyclaw/skill-pick.jsonl; /skill shows and changes it.
-          await pickSkillsFor(ctx, event.text);
-        }
-      } catch { /* the pick never blocks the message */ }
+      const runSkillPick = async () => {
+        try {
+          const state = await readUserSkillState(ctx.cwd);
+          if (!state.chosen) {
+            // Silent (user, 11-30): the pick is recorded in .psyclaw/skill-pick.jsonl; /skill shows and changes it.
+            await pickSkillsFor(ctx, event.text);
+          }
+        } catch { /* the pick never blocks the message */ }
+      };
+      if (ctx.hasUI) void runSkillPick();
+      else await runSkillPick();
     }
     // Brain: lasting instructions in the researcher's words become candidates; nothing is learned until /brain review.
     if (trimmed && !trimmed.startsWith("/")) {
@@ -2448,17 +2469,8 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       return { action: "handled" };
     }
 
-    // Plan confirmations (0.34): each card settles its own choice; once every choice is settled, a plain yes
-    // (「可以」「批准」) or the old approval sentence approves the whole plan. No typed ritual is required.
-    // The typed ritual is a command (exact text); any other reply is judged for its meaning, never by a pattern.
-    let approves = isPlanRitualConfirm(trimmed);
-    if (!approves && mode === "research" && trimmed.length <= 400) {
-      const pending = await readActiveAnalysisPlan(ctx.cwd).catch(() => null);
-      if (pending && ["awaiting-confirm", "ready", "reviewing", "clarifying", "drafting"].includes(pending.status)) {
-        approves = (await judge(ctx, "plan-approval", { reply: trimmed }, APPROVAL_QUESTION, APPROVAL_QUESTION_B)) === "approve";
-      }
-    }
     // A reply while the restated intent waits for the researcher: confirm it or restate again.
+    // Check this before plan-approval judging so an unconfirmed-intent reply never pays a wasted judge() call.
     if (mode === "research" && !trimmed.startsWith("/") && existsSync(join(ctx.cwd, ".psyclaw"))) {
       const intent = await readIntent(ctx.cwd).catch(() => undefined);
       if (intent?.current && !intent.current.confirmed) {
@@ -2470,6 +2482,17 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
             `[psyclaw] This is the researcher's reply to the restated intent (v${intent.current.version}). If it confirms it, call psyclaw_intent action=confirm with quote = the reply unchanged (and corrections = their corrections, if any, in their words). If it corrects or adds something substantial, restate again with psyclaw_intent action=restate, post the new message and wait. Do not submit the plan before the intent is confirmed.`,
           ].join("\n"),
         };
+      }
+    }
+
+    // Plan confirmations (0.34): each card settles its own choice; once every choice is settled, a plain yes
+    // (「可以」「批准」) or the old approval sentence approves the whole plan. No typed ritual is required.
+    // The typed ritual is a command (exact text); any other reply is judged for its meaning, never by a pattern.
+    let approves = isPlanRitualConfirm(trimmed);
+    if (!approves && mode === "research" && trimmed.length <= 400) {
+      const pending = await readActiveAnalysisPlan(ctx.cwd).catch(() => null);
+      if (pending && ["awaiting-confirm", "ready", "reviewing", "clarifying", "drafting"].includes(pending.status)) {
+        approves = (await judge(ctx, "plan-approval", { reply: trimmed }, APPROVAL_QUESTION, APPROVAL_QUESTION_B)) === "approve";
       }
     }
     // The researcher's reply to the numbered plan message settles every point at once (plan-message.ts).
@@ -2700,6 +2723,12 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       if (block) return { action: "transform", text: `${event.text.trim()}\n\n${block}` };
       return;
     }
+    } finally {
+      if (submitHintTimer) clearTimeout(submitHintTimer);
+      if (submitHintShown) {
+        try { ctx.ui.setWidget(SUBMIT_WIDGET, undefined); } catch { /* ignore */ }
+      }
+    }
   }));
   if (!legacyTestApi && typeof pi.on === "function") pi.on("context", (event) => {
     const messages = maskHeavyParts(maskToolObservationsStable(event.messages));
@@ -2795,7 +2824,10 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       const point = byId.get(q.id)!;
       const { at, total } = pacer.progress();
       const items = [
-        ...q.options.map((o) => ({ id: o.key, label: `${o.key}. ${o.label}${o.key === q!.recommended ? "（推荐）" : ""}` })),
+        ...q.options.map((o) => {
+          const clean = stripRecommendTag(o.label);
+          return { id: o.key, label: `${o.key}. ${clean}${o.key === q!.recommended ? "（推荐）" : ""}` };
+        }),
         { id: REST, label: "这题和剩下的都按推荐" },
         ...(pacer.canGoBack() ? [{ id: BACK, label: "回到上一题" }] : []),
         { id: OWN, label: "别的做法（我来写）" },
@@ -3151,11 +3183,16 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   const CHECK_BRIEF: Record<"quick" | "full", string[]> = {
     quick: [
       "过程性交叉核对（AI 快查）。范围重点：",
-      "1) 数据与表：字段、N、表内数值与脚本/输出是否过程一致；",
-      "2) 引文真实性：DOI/题录能否解析，是否指向真实文献（存在性，不在此阶段裁决引用是否“该不该引”）；",
-      "3) 格式与报告要求：APA/三线表/必备报告字段、清单项是否齐；",
+      "1) 数据与表：字段、N、表内数值与脚本/输出是否一致；",
+      "2) 引文真实性：DOI/题录能否解析，是否指向真实文献（存在性，不在此阶段裁决是否该引）；",
+      "3) 格式与报告要求：APA/三线表/必备报告字段是否齐全；",
       "4) 过程产物：脚本入口、中间文件、可复现痕迹是否齐全。",
-      "执行方式：从至少两个独立审查视角（例如：数据一致性；引文存在性；格式/报告合同）各自给出发现，再合并为一份报告；标出一致项与冲突项。",
+      "执行与汇报要求：",
+      "- 完成核查后，用通顺、克制、面向研究者的中文分三小段汇报，不要堆砌内部术语（禁止出现“你发来的核对表”“两份决定记录”“做法对照将Dx列为我改的”等让研究者摸不着头脑的内部词）：",
+      "  1. **核查结论**：一句话说明通过了还是发现并修正了几处问题；",
+      "  2. **具体情况**：分条列出核对一致的项，以及发现并已修正的具体问题（写清楚原做法、改为何做法、对结论有无影响）；",
+      "  3. **下一步**：给出明确的一步建议（例如“如无异议，我直接生成正式报告”）。",
+      "- **不要反复弹选择框追问审核**：一次快查结束后直接给出上述文字汇报；除非存在必须研究者拍板的实质性分歧，否则不要再额外弹出“核实快速核查结果”等重复确认框。",
     ],
     full: [
       "整体性实质验证（AI 全查）。范围重点：",
@@ -3163,7 +3200,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       "2) 引文是否合理：是否支撑该主张、有无断章取义或装饰性引用（不仅是 DOI 能否解析）；",
       "3) 方法是否合理：设计、估计目标、检验/模型选择与研究问题是否匹配；",
       "4) 解释边界：相关≠因果、探索/确证区分、过度声称。",
-      "给出可核对的判断（成立 / 存疑 / 不成立）及依据。",
+      "汇报要求：分条给出可核对的判断（成立 / 存疑 / 不成立）与简明依据，语言通顺自然，避免内部系统术语；不要连续弹出多个重复审核选择框。",
     ],
   };
   if (typeof pi.registerTool === "function") pi.registerTool({
@@ -4317,16 +4354,16 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       action: Type.Union([Type.Literal("submit"), Type.Literal("answers"), Type.Literal("status"), Type.Literal("compare")]),
       goal: Type.Optional(Type.String({ description: "Research goal; used when no plan exists yet" })),
       decisions: Type.Optional(Type.Array(Type.Object({
-        rq: Type.Optional(Type.String({ description: "Research-question label, e.g. RQ2" })),
-        question: Type.String(),
-        options: Type.Optional(Type.Array(Type.String({ description: "open points: 2-3 options; by analyst: the option followed plus 1-2 alternatives used in the field, so the researcher can switch in the review panel" }))),
+        rq: Type.Optional(Type.String({ description: "Research-question label (e.g. RQ2), or '全部' for study-wide decisions shared across sub-RQs (do NOT duplicate the same decision under each sub-RQ)" })),
+        question: Type.String({ description: "Concise, natural Chinese academic phrasing as a methodologist would ask a collaborator (e.g. '结果变量如何编码？', '用什么效应量呈现性别差异？'); avoid stiff translationese or pseudo-academic jargon (such as '主要汇总量', '暂停并核实定义')" }),
+        options: Type.Optional(Type.Array(Type.String({ description: "open points: 2-3 concise options highlighting the methodological difference; do NOT append '(推荐)' / '（推荐）' to option text (code adds it automatically); by analyst: the option followed plus 1-2 alternatives used in the field" }))),
         recommended: Type.Optional(Type.Number({ description: "1-based index of your recommended option (by analyst: the one followed)" })),
         by: Type.Optional(Type.Union([Type.Literal("open"), Type.Literal("brief"), Type.Literal("researcher"), Type.Literal("analyst")], { description: "open (default): the researcher decides; brief: the materials settle it (quote them); researcher: the researcher already said it (quote their words); analyst: a convention settles it (reason: the convention and its source; options: the one followed and its alternatives)" })),
         quote: Type.Optional(Type.String()),
         reason: Type.Optional(Type.String()),
         impact: Type.Optional(Type.Union([Type.Literal("key"), Type.Literal("intent"), Type.Literal("convention")], { description: "key: the choice changes the answer to a research question or the conclusion (at most 4 shown in full); intent: depends on what the researcher wants; convention: the field settles it" })),
-        why: Type.Optional(Type.String({ description: "key points: one line on what changes in the result depending on the choice" })),
-      }), { description: "submit: every decision point of the plan, per research question (sample and exclusions, outcome coding, contrast, summary measure, model, covariates and reference groups, missing data, intervals and multiplicity, what to report)" })),
+        why: Type.Optional(Type.String({ description: "key points: one plain line on what changes in the conclusion depending on the choice" })),
+      }), { description: "submit: every decision point of the plan, ordered coherently (variable coding → sample/missing data → model & covariates → contrast/effect size → inference & reporting). Put shared decisions once with rq='全部' instead of repeating them across sub-RQs." })),
       answers: Type.Optional(Type.Array(Type.Object({
         d: Type.String({ description: "The point, e.g. D3" }),
         option: Type.Optional(Type.Number({ description: "1-based option number the researcher picked" })),
@@ -4526,7 +4563,10 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           const recorded = await readDecisions(ctx.cwd).catch(() => []);
           const text = (d: unknown) => JSON.stringify(d).toUpperCase().replace(/\s+/g, "");
           const all = [...recorded.filter((d) => !isPlanPointId(d.id)), ...numbered.points];
-          const thin = labels.filter((label) => all.filter((d) => text(d).includes(label) || /ALLRQ|EVERYRQ|所有研究问题|全部研究问题/.test(text(d))).length < 3);
+          const thin = labels.filter((label) => all.filter((d) => {
+            const rq = (d as { rq?: string }).rq;
+            return isSharedRq(rq) || text(d).includes(label) || /ALLRQ|EVERYRQ|所有研究问题|全部研究问题/.test(text(d));
+          }).length < 3);
           planSubmitTries += 1;
           if (thin.length > 0 && planSubmitTries <= 2) {
             return { content: [{ type: "text", text: [
@@ -4780,6 +4820,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         }
 
         const panelPromise = waitForPanelWakeAnswer(wakePrompt, timeoutMs).then((answer) => ({ ...answer, raced: "panel" as const }));
+        let dismissCli: (() => void) | undefined;
 
         const cliPromise = (async (): Promise<WakeOptionsAnswer & { raced: "cli" }> => {
           if (!ctx.hasUI || typeof ctx.ui.custom !== "function") {
@@ -4792,21 +4833,25 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
             });
             return { promptId: wakePrompt.id, selectedIds: [], source: "cancel", raced: "cli" };
           }
-          const uiResult = await ctx.ui.custom((tui, theme, keybindings, done) => new WakeOptionsComponent(
-            wakePrompt.title,
-            wakePrompt.prompt,
-            wakePrompt.mode,
-            wakePrompt.options,
-            Boolean(wakePrompt.allowMultiple),
-            wakePrompt.minSelections ?? 0,
-            tui,
-            theme,
-            keybindings,
-            done,
-            // Start on the recommended option, so Enter takes the recommendation.
-            recommendedOptionIndex(wakePrompt.options, params.recommendation),
-          // In place of the input box (user, 11-30), not floating over the conversation.
-          ));
+          const uiResult = await ctx.ui.custom((tui, theme, keybindings, done) => {
+            dismissCli = () => done({ type: "cancel" });
+            return new WakeOptionsComponent(
+              wakePrompt.title,
+              wakePrompt.prompt,
+              wakePrompt.mode,
+              wakePrompt.options,
+              Boolean(wakePrompt.allowMultiple),
+              wakePrompt.minSelections ?? 0,
+              tui,
+              theme,
+              keybindings,
+              done,
+              // Start on the recommended option, so Enter takes the recommendation.
+              recommendedOptionIndex(wakePrompt.options, params.recommendation),
+            // In place of the input box (user, 11-30), not floating over the conversation.
+            );
+          });
+          dismissCli = undefined;
           if (!uiResult || (uiResult as { type?: string }).type === "cancel") {
             return { promptId: wakePrompt.id, selectedIds: [], source: "cancel", raced: "cli" };
           }
@@ -4815,13 +4860,17 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         })();
 
         const winner = await Promise.race([panelPromise, cliPromise]);
-        // If CLI answered first, close the Panel waiter so the SSE prompt dismisses.
+        // Sync both ends: if CLI answered first, dismiss the Panel card; if Panel answered first,
+        // immediately close the CLI WakeOptionsComponent so the terminal does not stay stuck waiting for Enter.
         if (winner.raced === "cli") {
           panelHub.resolveWake({
             promptId: wakePrompt.id,
             selectedIds: winner.selectedIds,
             source: winner.source === "cancel" ? "cancel" : "cli",
           });
+        } else {
+          dismissCli?.();
+          dismissCli = undefined;
         }
 
         if (signal?.aborted) {

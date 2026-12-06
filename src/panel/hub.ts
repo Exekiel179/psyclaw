@@ -31,7 +31,14 @@ export interface WakeOptionsAnswer {
   notes?: string;
 }
 
+export interface ChatHistoryEntry {
+  role: "user" | "assistant";
+  text: string;
+  messageId?: string;
+}
+
 export type PanelHubEvent =
+  | { type: "chat_history"; messages: ChatHistoryEntry[] }
   | { type: "assistant_start"; messageId: string }
   | { type: "assistant_delta"; messageId: string; delta: string; text: string }
   | { type: "assistant_end"; messageId: string; text: string }
@@ -55,6 +62,30 @@ export class PanelHub {
   private readonly clients = new Set<ServerResponse>();
   private readonly wakeWaiters = new Map<string, WakeWaiter>();
   private pendingWake: WakeOptionsPrompt | undefined;
+  private chatHistory: ChatHistoryEntry[] = [];
+
+  recordChat(role: "user" | "assistant", text: string, messageId?: string): void {
+    const clean = text.trim();
+    if (!clean) return;
+    if (messageId) {
+      const idx = this.chatHistory.findIndex((m) => m.messageId === messageId);
+      if (idx >= 0) {
+        this.chatHistory[idx] = { role, text: clean, messageId };
+        return;
+      }
+    }
+    this.chatHistory.push({ role, text: clean, ...(messageId ? { messageId } : {}) });
+    if (this.chatHistory.length > 200) this.chatHistory.splice(0, this.chatHistory.length - 200);
+  }
+
+  seedHistory(entries: ChatHistoryEntry[]): void {
+    const filtered = entries.filter((e) => e.text.trim().length > 0).map((e) => ({ ...e, text: e.text.trim() }));
+    if (filtered.length > 0) this.chatHistory = filtered.slice(-200);
+  }
+
+  getHistory(): ChatHistoryEntry[] {
+    return [...this.chatHistory];
+  }
 
   subscriberCount(): number {
     return this.clients.size;
@@ -72,6 +103,9 @@ export class PanelHub {
   subscribe(response: ServerResponse): () => void {
     this.clients.add(response);
     response.write(`event: ready\ndata: ${JSON.stringify({ ok: true, at: new Date().toISOString() })}\n\n`);
+    if (this.chatHistory.length > 0) {
+      response.write(`event: chat_history\ndata: ${JSON.stringify({ type: "chat_history", messages: this.chatHistory })}\n\n`);
+    }
     if (this.pendingWake) {
       response.write(`event: wake_options\ndata: ${JSON.stringify({ type: "wake_options", prompt: this.pendingWake })}\n\n`);
     }

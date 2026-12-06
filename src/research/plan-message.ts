@@ -44,6 +44,22 @@ export const pointId = (planId: string, n: number): string => `${planId}:D${n}`;
 export const isPlanPointId = (id: string): boolean => /:D\d+$/.test(id);
 export const pointLabel = (id: string): string => id.replace(/^.*:(D\d+)$/, "$1");
 
+/** Strip any trailing "(推荐)" / "（推荐）" / "(recommended)" the model wrote into an option, so UI never prints it twice. */
+export function stripRecommendTag(text: string): string {
+  return text.replace(/(?:\s*[（(]\s*(?:推荐|recommended)\s*[）)])+\s*$/iu, "").trim();
+}
+
+const SHARED_RQ_RE = /^(?:全部|共用|共同|通用|all|all\s*rqs?|every\s*rq|shared|common|global|所有研究问题|全部研究问题)$/iu;
+export const isSharedRq = (rq?: string): boolean => Boolean(rq && SHARED_RQ_RE.test(rq.trim()));
+
+/** Normalize a question for cross-RQ deduplication (ignore leading RQ label, whitespace, and punctuation). */
+function dedupeQuestionKey(question: string): string {
+  return question
+    .replace(/^(?:RQ\d+[a-z]?|H\d+[a-z]?)(?:\s*[（(][^）)]*[）)])?\s*[:：\-—]\s*/iu, "")
+    .replace(/[\s？?。！!，,、：:；;（）()\[\]「」"'`]/g, "")
+    .toLowerCase();
+}
+
 /** Key decisions shown in full at once: working memory holds about four chunks (Cowan, 2001). */
 export const MAX_KEY = 4;
 /** Options per open decision: decision time grows with the number of options (Hick–Hyman). */
@@ -74,7 +90,7 @@ export function numberPoints(planId: string, points: PlanPoint[], promote: Reado
     const at = `point ${i + 1}`;
     const question = String(p.question ?? "").trim();
     if (!question) { problems.push(`${at}: no question.`); return; }
-    let options = (p.options ?? []).map((o) => String(o).trim()).filter(Boolean);
+    let options = (p.options ?? []).map((o) => stripRecommendTag(String(o).trim())).filter(Boolean);
     let recommended = Number.isInteger(p.recommended) && p.recommended! >= 1 && p.recommended! <= options.length ? p.recommended! : 1;
     // Settled by words already on record: the materials' (brief) or the researcher's own (researcher).
     const brief = (p.by === "brief" || p.by === "researcher") && !!p.quote?.trim();
@@ -98,7 +114,46 @@ export function numberPoints(planId: string, points: PlanPoint[], promote: Reado
     if (impact === "key" && !p.why?.trim()) problems.push(`${at} (${question}): a key point needs why: one line on what changes in the result depending on the choice.`);
     staged.push({ ...p, question, options, recommended, open, impact, ...(p.why?.trim() ? { why: p.why.trim() } : {}), ...(promoted ? { promoted: true } : {}) });
   });
-  const ordered = staged.map((x, i) => ({ x, i })).sort((a, b) => TIER[a.x.impact] - TIER[b.x.impact] || a.i - b.i).map(({ x }) => x);
+  // Deduplicate identical questions repeated across sub-RQs (e.g. same outcome-coding question under RQ1a/RQ1b/RQ1c):
+  // merge them into a single shared ("全部") point so the researcher is never asked the same question twice.
+  const deduped: Array<Omit<NumberedPoint, "n" | "id">> = [];
+  const byKey = new Map<string, number>();
+  for (const item of staged) {
+    const key = dedupeQuestionKey(item.question);
+    const prevIdx = key ? byKey.get(key) : undefined;
+    if (prevIdx !== undefined) {
+      const prev = deduped[prevIdx]!;
+      if (prev.rq && item.rq && prev.rq !== item.rq) {
+        prev.rq = "全部";
+        // Strip sub-RQ prefix if the merged question had one
+        prev.question = prev.question.replace(/^(?:RQ\d+[a-z]?|H\d+[a-z]?)(?:\s*[（(][^）)]*[）)])?\s*[:：\-—]\s*/iu, "").trim() || prev.question;
+      }
+      if (TIER[item.impact] < TIER[prev.impact]) {
+        prev.impact = item.impact;
+        if (item.why && !prev.why) prev.why = item.why;
+      }
+      if (item.open && !prev.open && item.options && item.options.length >= 2) {
+        prev.open = true;
+        prev.options = item.options;
+        if (item.recommended !== undefined) prev.recommended = item.recommended;
+      }
+      continue;
+    }
+    if (key) byKey.set(key, deduped.length);
+    deduped.push({ ...item });
+  }
+  const rqOrder = new Map<string, number>();
+  for (const item of deduped) {
+    const g = item.rq?.trim() ?? "";
+    if (!rqOrder.has(g)) rqOrder.set(g, isSharedRq(g) || !g ? -1 : rqOrder.size);
+  }
+  const ordered = deduped
+    .map((x, i) => ({ x, i }))
+    .sort((a, b) =>
+      TIER[a.x.impact] - TIER[b.x.impact]
+      || (rqOrder.get(a.x.rq?.trim() ?? "") ?? 0) - (rqOrder.get(b.x.rq?.trim() ?? "") ?? 0)
+      || a.i - b.i)
+    .map(({ x }) => x);
   const out: NumberedPoint[] = ordered.map((x, k) => ({ ...x, n: k + 1, id: pointId(planId, k + 1) }));
   return { points: out, problems, promoted: out.filter((x) => x.promoted).map((x) => `D${x.n}`) };
 }

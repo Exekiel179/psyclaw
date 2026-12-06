@@ -10,8 +10,8 @@ import { Container, Text, truncateToWidth, visibleWidth, wrapTextWithAnsi } from
 
 type Renderers = ToolRenderers;
 
-/** Tools whose rows carry the researcher's own answers or the plan: never folded. */
-const KEEP_FULL = /(^|_)(ask|intent)$/;
+/** Tools whose rows carry interactive prompts for the researcher: never folded. */
+const KEEP_FULL = /(^|_)ask$/;
 
 function str(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
@@ -56,8 +56,22 @@ export function toolActivity(toolName: string, args: any): string {
     case "grep":
     case "find":
     case "ls": return "找文件";
-    case "psyclaw_plan": return "整理分析方案";
+    case "psyclaw_intent": {
+      const action = str(args?.action);
+      if (action === "confirm") return "确认研究意图";
+      if (action === "status") return "查看研究意图";
+      return "整理研究意图";
+    }
+    case "psyclaw_plan": {
+      const action = str(args?.action);
+      if (action === "answers") return "记录方案决定";
+      if (action === "compare") return "核对做法对照";
+      if (action === "status") return "查看分析方案";
+      return "整理分析方案";
+    }
+    case "psyclaw_ask": return "等你作答";
     case "psyclaw_decide": return "记录决定";
+    case "read_results": return "读结果";
     case "psyclaw_learn": {
       const action = str(args?.action);
       if (action === "list") return "查看已学规则";
@@ -66,6 +80,9 @@ export function toolActivity(toolName: string, args: any): string {
       return "写入学习规则";
     }
     case "psyclaw_skill": return "查方法说明";
+    case "psyclaw_check": return "核查分析结果";
+    case "psyclaw_verify": return "记录核验状态";
+    case "recall_output": return "回看前面输出";
     case "tool_search": return "找工具";
     default:
       if (/^mcp__mne__|^mne_/.test(toolName)) return "处理脑电数据";
@@ -103,13 +120,18 @@ export function breakToolGroup(): void {
   openGroup = undefined;
 }
 
+function isSoftRetry(result: any): boolean {
+  const line = firstLine(result);
+  return /^(?:方案还没提交|研究意图还没记下|研究意图还没复述|做法对照还没生成)/.test(line);
+}
+
 function groupLine(group: LookGroup, theme: Theme): string {
   const labels = [...new Set(group.ids.map((id) => group.labels.get(id)).filter((x): x is string => !!x))];
   const shown = labels.slice(0, 6).join("、") + (labels.length > 6 ? ` 等 ${labels.length} 个` : "");
   const text = group.reads
     ? labels.length <= 1 ? `读 ${labels[0] ?? "文件"}` : `读了 ${labels.length} 个文件：${shown}`
     : group.ids.length <= 1 ? "找文件" : `找了 ${group.ids.length} 次文件`;
-  return `${theme.fg("dim", "·")} ${theme.fg("dim", text)}`;
+  return `  ${theme.fg("dim", "·")} ${theme.fg("dim", text)}`;
 }
 
 /**
@@ -150,8 +172,8 @@ export function quietToolRenderer(toolName: string, next: () => Renderers | unde
       }
       if (!LOOK_ONLY.has(toolName)) breakToolGroup();
       const took = typeof context?.durationMs === "number" && context.durationMs >= 1000 ? `  ${formatDuration(context.durationMs)}` : "";
-      const mark = context?.isError ? theme.fg("error", "✗") : theme.fg("dim", "·");
-      return new Text(`${mark} ${theme.fg("dim", `${toolActivity(toolName, args)}${took}`)}`, 0, 0);
+      const mark = context?.isError ? theme.fg("warning", "·") : theme.fg("dim", "·");
+      return new Text(`  ${mark} ${theme.fg("dim", `${toolActivity(toolName, args)}${took}`)}`, 0, 0);
     },
     renderResult(result: any, options: any, theme: Theme, context: any) {
       if (options?.expanded) {
@@ -159,7 +181,12 @@ export function quietToolRenderer(toolName: string, next: () => Renderers | unde
         const content = Array.isArray(result?.content) ? result.content : [];
         return new Text(content.map((part: any) => (typeof part?.text === "string" ? part.text : "")).join("\n"), 0, 0);
       }
-      if (context?.isError) return new Text(theme.fg("error", `  ${firstLine(result)}`), 0, 0);
+      if (context?.isError) {
+        const line = firstLine(result);
+        if (!line) return new Container();
+        if (isSoftRetry(result)) return new Text(theme.fg("dim", `    提示：${line}`), 0, 0);
+        return new Text(theme.fg("warning", `    提醒：${line}`), 0, 0);
+      }
       return new Container();
     },
   };
@@ -168,12 +195,27 @@ export function quietToolRenderer(toolName: string, next: () => Renderers | unde
 /** Phrases for the stretches with no tool running (the model is thinking or writing). */
 const IDLE_PHRASES = ["琢磨中", "理一理思路", "翻翻笔记", "斟酌措辞", "想一想下一步"];
 
+/** Rough expected duration hint for heavier stages so long waits feel predictable. */
+function stageEstimate(toolName: string, args: unknown): string | undefined {
+  const file = fileOf(args) ?? "";
+  if (toolName === "psyclaw_check") return "通常约 1–2 分钟";
+  if (toolName === "psyclaw_plan" || toolName === "psyclaw_intent") return "通常约 30–90 秒";
+  if ((toolName === "write" || toolName === "edit") && /report|handoff|table|manuscript/i.test(file)) return "写作通常约 1–3 分钟";
+  if (toolName === "bash" || toolName === "powershell") {
+    const cmd = str((args as { command?: unknown })?.command) ?? "";
+    if (/\.(?:py|r|R|jl)\b/.test(cmd)) return "视数据量约 10–60 秒";
+  }
+  return undefined;
+}
+
 type WorkUi = { setWorkingMessage?: (message?: string) => void; setStatus?: (key: string, text: string | undefined) => void };
 
 /** The working row: "<activity> · <elapsed>", ticking each second; the last turn's time stays in the footer. */
 export class WorkTimer {
   private startedAt: number | undefined;
   private activity: string | undefined;
+  private lastActivity: string | undefined;
+  private estimate: string | undefined;
   private timer: ReturnType<typeof setInterval> | undefined;
   private ui: WorkUi | undefined;
   private idle = 0;
@@ -185,6 +227,8 @@ export class WorkTimer {
     this.ui = ui;
     this.startedAt = this.now();
     this.activity = undefined;
+    this.lastActivity = undefined;
+    this.estimate = undefined;
     this.idle = 0;
     this.ui?.setStatus?.("psyclaw-work", undefined);
     this.render();
@@ -195,6 +239,8 @@ export class WorkTimer {
   toolStarted(toolName: string, args: unknown): void {
     if (this.startedAt === undefined) return;
     this.activity = toolActivity(toolName, args);
+    this.lastActivity = this.activity;
+    this.estimate = stageEstimate(toolName, args) ?? this.estimate;
     this.render();
   }
 
@@ -219,8 +265,10 @@ export class WorkTimer {
   /** The text the working row shows now (exported for tests). */
   message(): string | undefined {
     if (this.startedAt === undefined) return undefined;
-    const phrase = this.activity ?? IDLE_PHRASES[this.idle % IDLE_PHRASES.length];
-    return `${phrase} · ${formatDuration(this.now() - this.startedAt)}`;
+    const elapsed = formatDuration(this.now() - this.startedAt);
+    const phrase = this.activity
+      ?? (this.lastActivity ? `刚完成「${this.lastActivity}」，整理下一步` : IDLE_PHRASES[this.idle % IDLE_PHRASES.length]);
+    return this.estimate ? `${phrase} · ${elapsed}（${this.estimate}）` : `${phrase} · ${elapsed}`;
   }
 
   private render(): void {

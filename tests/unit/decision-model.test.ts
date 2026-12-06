@@ -75,6 +75,13 @@ describe("decision model client", () => {
     // other judgments keep 0.5 for every answer; an explicit min still overrides
     expect((await both("analysis", 0.5, 0.36).check("route", {}, q, q)).value).toBeUndefined();
     expect((await both("approve", 0.5, 0.36).check("plan-approval", {}, q, q, 0.3)).value).toBe("approve");
+    // route: concept / named_skill / other are all non-routed; agreeing it is neither analysis nor writing avoids a 2s LLM fallback
+    const pair = (ca: string, pa: number, cb: string, pb: number) => new DecisionModel("http://127.0.0.1:8090", async () => ({
+      answers: { a: { type: "choice", choice: ca, confidence: pa }, b: { type: "choice", choice: cb, confidence: pb } },
+    }));
+    expect((await pair("concept", 0.458, "other", 0.859).check("route", {}, q, q)).value).toBe("other");
+    expect((await pair("concept", 0.303, "other", 0.524).check("route", {}, q, q)).value).toBe("other");
+    expect((await pair("analysis", 0.7, "other", 0.7).check("route", {}, q, q)).value).toBeUndefined();
     const yn = (pa: number, pb: number) => new DecisionModel("http://127.0.0.1:8090", async () => ({
       answers: { a: { type: "noul", noul: pa }, b: { type: "noul", noul: pb } },
     }));

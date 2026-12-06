@@ -24,12 +24,18 @@ describe("quiet work display", () => {
     expect(render(r.renderCall!({ path: "a/plan.md" }, theme, folded as any))).toBe("· 改 plan.md  2秒");
     expect(render(r.renderResult!({ content: [{ type: "text", text: "diff…" }] } as any, { expanded: false, isPartial: false }, theme, folded as any))).toBe("");
     const failed = { expanded: false, isError: true };
-    expect(render(r.renderResult!({ content: [{ type: "text", text: "\nNo such file\nmore" }] } as any, { expanded: false, isPartial: false }, theme, failed as any))).toBe("No such file");
+    expect(render(r.renderResult!({ content: [{ type: "text", text: "\nNo such file\nmore" }] } as any, { expanded: false, isPartial: false }, theme, failed as any))).toBe("提醒：No such file");
+    expect(render(r.renderResult!({ content: [{ type: "text", text: "方案还没提交：这些研究问题的决定点少于 3 项：RQ1A。" }] } as any, { expanded: false, isPartial: false }, theme, failed as any))).toBe("提示：方案还没提交：这些研究问题的决定点少于 3 项：RQ1A。");
     const open = { expanded: true };
     expect(render(r.renderCall!({}, theme, open as any))).toBe("FULL CALL");
     expect(render(r.renderResult!({ content: [] } as any, { expanded: true, isPartial: false }, theme, open as any))).toBe("FULL DIFF");
-    // The researcher's own answers are never folded.
+    // Interactive ask prompts are never folded; psyclaw_intent folds like psyclaw_plan so internal instructions stay hidden.
     expect(quietToolRenderer("psyclaw_ask", () => base)).toBe(base);
+    const intent = quietToolRenderer("psyclaw_intent", () => base)!;
+    expect(intent).not.toBe(base);
+    expect(render(intent.renderCall!({ action: "restate", items: [] }, theme, { expanded: false, isError: false } as any))).toBe("· 整理研究意图");
+    expect(render(intent.renderCall!({ action: "confirm", quote: "对" }, theme, { expanded: false, isError: false } as any))).toBe("· 确认研究意图");
+    expect(render(intent.renderResult!({ content: [{ type: "text", text: "研究意图 v1 已记下。Post the message below to the researcher..." }] } as any, { expanded: false, isPartial: false }, theme, { expanded: false, isError: false } as any))).toBe("");
   });
 
   it("merges look-only calls in a row into one line, keeps writes and errors apart, hides sub-second times (12-02)", () => {
@@ -49,8 +55,9 @@ describe("quiet work display", () => {
     const write = quietToolRenderer("write", () => undefined)!;
     expect(render(write.renderCall!({ path: "analysis/scripts/02_model.py" }, theme, ctx("w1", { durationMs: 300 })))).toBe("· 写 02_model.py");
     expect(render(read.renderCall!({ path: "a/data.csv" }, theme, ctx("r5")))).toBe("· 读 data.csv"); // a new run
-    // An error is shown on its own line.
-    expect(render(read.renderCall!({ path: "a/missing.md" }, theme, ctx("r6", { isError: true })))).toBe("✗ 读 missing.md");
+    // An error stays calm (muted dot, no scary red cross) and keeps its own line.
+    expect(render(read.renderCall!({ path: "a/missing.md" }, theme, ctx("r6", { isError: true })))).toBe("· 读 missing.md");
+    expect(toolActivity("recall_output", {})).toBe("回看前面输出");
     breakToolGroup();
   });
 
@@ -63,9 +70,9 @@ describe("quiet work display", () => {
     expect(timer.message()).toBe("琢磨中 · 0秒");
     now = 65_000;
     timer.toolStarted("bash", { command: "python 03_plot_task2.py" });
-    expect(shown.at(-1)).toBe("画图中（03_plot_task2.py） · 1分05秒");
+    expect(shown.at(-1)).toBe("画图中（03_plot_task2.py） · 1分05秒（视数据量约 10–60 秒）");
     timer.toolEnded();
-    expect(timer.message()).toBe("理一理思路 · 1分05秒");
+    expect(timer.message()).toBe("刚完成「画图中（03_plot_task2.py）」，整理下一步 · 1分05秒（视数据量约 10–60 秒）");
     now = 90_000;
     timer.stop(undefined);
     expect(status["psyclaw-work"]).toBe("上一轮用时 1分30秒");

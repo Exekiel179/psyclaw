@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { INTENT_PATTERN, numberPoints, oneLine, pointLabel, renderPlanMessage, settleFromReply } from "../../src/research/plan-message.js";
+import { INTENT_PATTERN, numberPoints, oneLine, pointLabel, renderPlanMessage, settleFromReply, stripRecommendTag } from "../../src/research/plan-message.js";
 
 describe("plan message", () => {
   const points = [
@@ -109,5 +109,24 @@ describe("plan message", () => {
     expect(strict.problems[0]).toContain("D2");
     expect(strict.left).toEqual(["ap_1:D1", "ap_1:D2", "ap_1:D3"]);
     expect(pointLabel("ap_1:D12")).toBe("D12");
+  });
+
+  it("strips duplicate recommendation tags and merges identical questions repeated across sub-RQs", () => {
+    expect(stripRecommendTag("按舱位标准化（推荐）")).toBe("按舱位标准化");
+    expect(stripRecommendTag("按舱位标准化 (推荐)（推荐）")).toBe("按舱位标准化");
+    const r = numberPoints("ap_1", [
+      { rq: "RQ1a", question: "RQ1a（性别关联）：如何核验并编码 survived？", options: ["1=生还、0=未生还（推荐）", "1=未生还、0=生还"], recommended: 1 },
+      { rq: "RQ1a", question: "性别差异用什么效应量？", options: ["预测概率差（推荐）", "条件赔率比"], recommended: 1 },
+      { rq: "RQ1b", question: "RQ1b（舱位关联）：如何核验并编码 survived？", options: ["1=生还、0=未生还（推荐）", "1=未生还、0=生还"], recommended: 1 },
+      { rq: "RQ1c", question: "RQ1c（交互）：如何核验并编码 survived？", options: ["1=生还、0=未生还", "1=未生还、0=生还"], recommended: 1 },
+    ]);
+    expect(r.problems).toEqual([]);
+    expect(r.points).toHaveLength(2);
+    expect(r.points[0]!.rq).toBe("全部");
+    expect(r.points[0]!.question).toBe("如何核验并编码 survived？");
+    expect(r.points[0]!.options).toEqual(["1=生还、0=未生还", "1=未生还、0=生还"]);
+    expect(r.points[1]!.options).toEqual(["预测概率差", "条件赔率比"]);
+    const msg = renderPlanMessage({}, r.points);
+    expect(msg).not.toContain("（推荐）（推荐）");
   });
 });

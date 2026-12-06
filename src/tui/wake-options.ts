@@ -1,5 +1,5 @@
 import type { KeybindingsManager, TUI } from "@earendil-works/pi-tui";
-import { matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
+import { matchesKey, truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import type { WakeOptionItem, WakeOptionsMode } from "../panel/hub.js";
 
@@ -55,7 +55,16 @@ export class WakeOptionsComponent {
       "",
     ];
     if (this.prompt) {
-      lines.push(truncateToWidth(this.prompt, contentWidth), "");
+      for (const paragraph of this.prompt.split(/\r?\n/)) {
+        if (!paragraph.trim()) {
+          lines.push("");
+          continue;
+        }
+        for (const wrapped of wrapTextWithAnsi(paragraph, contentWidth)) {
+          lines.push(wrapped);
+        }
+      }
+      lines.push("");
     }
     for (const [offset, item] of visible.entries()) {
       const index = start + offset;
@@ -65,10 +74,17 @@ export class WakeOptionsComponent {
         ? (on ? "[x]" : "[ ]")
         : (on ? "(•)" : "( )");
       const pointer = focused ? this.theme.fg("accent", ">") : " ";
-      const label = `${pointer} ${marker} ${item.label}`;
-      lines.push(focused ? this.theme.bold(truncateToWidth(label, contentWidth)) : truncateToWidth(label, contentWidth));
+      const prefix = `${pointer} ${marker} `;
+      const contIndent = "      ";
+      const wrappedLabel = wrapTextWithAnsi(item.label, Math.max(16, contentWidth - 6));
+      wrappedLabel.forEach((seg, segIdx) => {
+        const line = `${segIdx === 0 ? prefix : contIndent}${seg}`;
+        lines.push(focused ? this.theme.bold(line) : line);
+      });
       if (item.description && focused) {
-        lines.push(this.theme.fg("dim", truncateToWidth(`    ${item.description}`, contentWidth)));
+        for (const descLine of wrapTextWithAnsi(item.description, Math.max(16, contentWidth - 6))) {
+          lines.push(this.theme.fg("dim", `${contIndent}${descLine}`));
+        }
       }
     }
     if (this.items.length > MAX_VISIBLE) {

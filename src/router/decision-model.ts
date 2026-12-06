@@ -61,7 +61,11 @@ export const DECIDER_GATE = 0.5;
 export const DECIDER_GATES: Record<string, { byValue: Record<string, number> }> = {
   "plan-approval": { byValue: { revise: 0.4, other: 0.4 } },
   "has-question": { byValue: { true: 0.4 } },
+  route: { byValue: { other: 0.4, concept: 0.4, named_skill: 0.4 } },
 };
+
+/** Route options that all mean "not analysis and not writing" (no special skill routing). */
+const ROUTE_NON_ROUTED = new Set(["concept", "named_skill", "other"]);
 
 /** The gate for one answer of one judgment: its own entry in DECIDER_GATES, else DECIDER_GATE. */
 export function gateFor(purpose: string, value: string | boolean): number {
@@ -194,7 +198,21 @@ export class DecisionModel {
       : x.type === "choice" ? { value: x.choice, confidence: round(x.confidence) }
         : { value: x.noul > 0.5, p_yes: round(x.noul), confidence: round(Math.abs(x.noul - 0.5) * 2) };
     const gate = min ?? ((v: string | boolean) => gateFor(purpose, v));
-    return { value: DecisionModel.agreed(answers.a, answers.b, gate), status: "answered", ms, a: read(answers.a), b: read(answers.b) };
+    let value = DecisionModel.agreed(answers.a, answers.b, gate);
+    // For route, concept / named_skill / other are all non-routed (no-op). When both wordings agree
+    // it is neither analysis nor writing, skip the 2+ s large-model fallback and return "other".
+    if (
+      value === undefined
+      && purpose === "route"
+      && answers.a?.type === "choice"
+      && answers.b?.type === "choice"
+      && ROUTE_NON_ROUTED.has(answers.a.choice)
+      && ROUTE_NON_ROUTED.has(answers.b.choice)
+    ) {
+      const nonRoutedGate = typeof gate === "function" ? gate("other") : gate;
+      if ((answers.a.confidence + answers.b.confidence) / 2 > nonRoutedGate) value = "other";
+    }
+    return { value, status: "answered", ms, a: read(answers.a), b: read(answers.b) };
   }
 
   /**

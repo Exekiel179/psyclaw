@@ -1,7 +1,8 @@
 import type { KeybindingsManager, TUI } from "@earendil-works/pi-tui";
-import { matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
+import { matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { decisionMark, MARK_CONVENTION, MARK_PSYCLAW, MARK_YOU } from "../research/marks.js";
+import { stripRecommendTag } from "../research/plan-message.js";
 
 /**
  * Plan review panel (12-01): every decided point of the plan, conventions included, read from the decision
@@ -49,7 +50,7 @@ export class PlanReviewComponent {
     private readonly keybindings: KeybindingsManager,
     private readonly done: (result: PlanReviewResult) => void,
   ) {
-    this.current = items.map((item) => item.options.findIndex((o) => o.trim() === item.choice.trim()));
+    this.current = items.map((item) => item.options.findIndex((o) => stripRecommendTag(o) === stripRecommendTag(item.choice)));
   }
 
   invalidate(): void {}
@@ -89,15 +90,33 @@ export class PlanReviewComponent {
       const focused = i === this.selected;
       const pointer = focused ? this.theme.fg("accent", ">") : " ";
       const n = this.changed.get(item.id);
-      const shown = n !== undefined ? item.options[n - 1]! : item.choice;
-      const head = `${pointer} ${this.markColor(item.by, decisionMark(item.by))} ${item.label} ${item.question}：${shown}`;
+      const shown = stripRecommendTag(n !== undefined ? item.options[n - 1]! : item.choice);
+      const shortQ = item.rq && item.question.startsWith(item.rq)
+        ? item.question.slice(item.rq.length).replace(/^(?:\s*[（(][^）)]*[）)])?\s*[:：\-—]?\s*/, "") || item.question
+        : item.question;
+      const prefix = `${pointer} ${this.markColor(item.by, decisionMark(item.by))} `;
       const state = this.state(item);
-      lines.push(truncateToWidth(focused ? this.theme.bold(head) : head, Math.max(10, w - (state ? 10 : 0))) + (state ? `  ${state}` : ""));
+      const stateW = state ? visibleWidth(state) : 0;
+      const maxLeft = Math.max(10, w - (state ? stateW + 2 : 0));
+      const textBudget = Math.max(6, maxLeft - visibleWidth(prefix));
+      const truncated = truncateToWidth(`${item.label} ${shortQ}：${shown}`, textBudget);
+      const styledText = focused
+        ? this.theme.bold(truncated)
+        : this.agreed.has(item.id)
+          ? this.theme.fg("success", truncated)
+          : truncated;
+      const left = `${prefix}${styledText}`;
+      if (state) {
+        const pad = Math.max(2, w - visibleWidth(left) - stateW);
+        lines.push(`${left}${" ".repeat(pad)}${state}`);
+      } else {
+        lines.push(left);
+      }
       if (!focused) continue;
       if (item.basis) lines.push(this.theme.fg("dim", truncateToWidth(`      依据：${item.basis}`, w)));
       if (item.options.length > 1) {
         const opts = item.options.map((o, k) => {
-          const text = `${k + 1}) ${o}`;
+          const text = `${k + 1}) ${stripRecommendTag(o)}`;
           if (n === k + 1) return this.theme.bold(this.theme.fg("error", text));
           return k === this.current[i] ? this.theme.bold(`${text}（现在）`) : text;
         });

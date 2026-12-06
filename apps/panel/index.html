@@ -4346,6 +4346,10 @@ function updateStreamBubble(messageId, text, done) {
 
   if (done) {
     if (indicator) indicator.remove();
+    if (!text.trim() && !bubble.textContent.trim()) {
+      entry.remove();
+      return;
+    }
     if (pill) pill.textContent = "Answered";
     bubble.style.display = "block";
   } else {
@@ -4370,6 +4374,20 @@ function connectAssistantStream() {
   const es = new EventSource("/api/assistant/stream");
   es.addEventListener("ready", () => setConsoleStatus("已连接", true));
   es.addEventListener("ping", () => setConsoleStatus("已连接", true));
+  let chatHistoryLoaded = false;
+  es.addEventListener("chat_history", (ev) => {
+    if (chatHistoryLoaded) return;
+    try {
+      const data = JSON.parse(ev.data);
+      const msgs = Array.isArray(data.messages) ? data.messages : [];
+      if (!msgs.length) return;
+      chatHistoryLoaded = true;
+      for (const m of msgs) {
+        if (!m || !m.text) continue;
+        appendLog(m.role === "user" ? "user" : "agent", m.text);
+      }
+    } catch { /* ignore */ }
+  });
   es.addEventListener("user_echo", (ev) => {
     try {
       const data = JSON.parse(ev.data);
@@ -4397,7 +4415,12 @@ function connectAssistantStream() {
   });
   es.addEventListener("agent_settled", () => {
     for (const [id, entry] of streamBubbles) {
-      entry.querySelector(".log-agent")?.classList.remove("streaming");
+      const bubble = entry.querySelector(".log-agent");
+      if (!bubble || !bubble.textContent.trim()) {
+        entry.remove();
+      } else {
+        bubble.classList.remove("streaming");
+      }
       streamBubbles.delete(id);
     }
   });

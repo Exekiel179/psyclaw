@@ -775,6 +775,31 @@ async function restoreManagedToolManager(toolsManagerPath) {
   return result.applied;
 }
 
+async function applyMarkdownLinkPatch() {
+  let tuiEntry;
+  try { tuiEntry = import.meta.resolve("@earendil-works/pi-tui"); } catch { return []; }
+  const tuiPkgDir = dirname(dirname(fileURLToPath(tuiEntry)));
+  const mdPath = join(tuiPkgDir, "dist", "components", "markdown.js");
+  let content;
+  try { content = await readFile(mdPath, "utf8"); } catch { return []; }
+  let changed = false;
+  const importOld = 'import { getCapabilities, hyperlink, isImageLine } from "../terminal-image.js";';
+  const importNext = 'import { resolve as _psyclawResolve } from "node:path";\nimport { pathToFileURL as _psyclawFileURL } from "node:url";\nimport { getCapabilities, hyperlink, isImageLine } from "../terminal-image.js";';
+  if (content.includes(importOld) && !content.includes("_psyclawFileURL")) {
+    content = content.replace(importOld, importNext);
+    changed = true;
+  }
+  const linkOld = "result += hyperlink(styledLink, token.href) + stylePrefix;";
+  const linkNext = 'const _psyclawHref = typeof token.href === "string" && !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(token.href) && !token.href.startsWith("#") ? _psyclawFileURL(_psyclawResolve(process.cwd(), token.href)).href : (typeof token.href === "string" && token.href.startsWith("file://") && /[\\s\\u0080-\\uffff]/.test(token.href) ? encodeURI(token.href) : token.href);\n                        result += hyperlink(styledLink, _psyclawHref) + stylePrefix;';
+  if (content.includes(linkOld)) {
+    content = content.replace(linkOld, linkNext);
+    changed = true;
+  }
+  if (!changed) return [];
+  await atomicReplace(mdPath, content, true);
+  return ["markdown: resolve local file links to file:// URLs for OSC 8"];
+}
+
 export async function rebrandPiRuntime(options = {}) {
   const entry = import.meta.resolve("@earendil-works/pi-coding-agent");
   const pkgDir = dirname(dirname(fileURLToPath(entry)));
@@ -795,6 +820,7 @@ export async function rebrandPiRuntime(options = {}) {
   applied.push(...await applyExportPathPatch(join(pkgDir, "dist", "core", "export-html", "index.js")));
   applied.push(...await applyMcpResourceServersPatch(join(pkgDir, "dist", "extensions", "mcp", "index.js")));
   applied.push(...await applyMcpMenuPatches(join(pkgDir, "dist", "extensions", "mcp", "index.js")));
+  applied.push(...await applyMarkdownLinkPatch());
 
   if (!options.quiet) {
     process.stdout.write(
