@@ -9,6 +9,10 @@ PsyClaw's analysis plan already lists every decision point with who settled it
 - settled by the brief (with a quote)  -> settled, decided_by materials;
 - settled by the analyst               -> technique (丙): value = the option followed, alternatives = the
                                           other options the plan listed (these are re-run after the analysis);
+- changed by the analyst after the researcher or the brief settled it (PsyClaw's 我改的, `deviatesFrom`)
+                                       -> technique, changed_from = the earlier choice and its quote; that
+                                          choice is alternative 1 (re-run first). Settled again by the
+                                          researcher -> shown as usual (the last settled event wins);
 - still open                           -> technique, value = the recommendation (as an unanswered 乙);
 - added analyses                       -> left out (an extra analysis adds results, it does not change one).
 
@@ -55,6 +59,15 @@ def _qualified(key: str) -> str:
     return key if "." in key else f"questionnaire.{key}"
 
 
+def _earlier_quote(events: list[dict], pid: str, choice: str) -> str | None:
+    """The quote of the last earlier settled event for this point that chose `choice`."""
+    q = None
+    for e in events:
+        if e.get("id") == pid and e.get("event") == "settled" and (e.get("choice") or "").strip() == choice:
+            q = e.get("quote") or q
+    return q
+
+
 def ledger_from_events(events: list[dict], plan_id: str) -> list[dict]:
     asked: dict[str, dict] = {}
     settled: dict[str, dict] = {}
@@ -96,8 +109,17 @@ def ledger_from_events(events: list[dict], plan_id: str) -> list[dict]:
                 L.add(rows, value=value, route="settled", decided_by="materials", quote=s.get("quote"), **base)
             else:
                 alts = [o for o in options if o.strip() != value.strip()]
+                extra = {}
+                dev = s.get("deviatesFrom") or {}
+                if dev.get("by") in ("researcher", "brief") and dev.get("choice"):
+                    # the analyst changed what the researcher (or the brief) settled: PsyClaw lists it as 我改的
+                    # until the researcher settles it again. Their choice is re-run first, ahead of the other options.
+                    was = dev["choice"].strip()
+                    alts = [was] + [o for o in alts if o.strip() != was]
+                    extra["changed_from"] = {"choice": was, "by": {"researcher": "researcher", "brief": "materials"}[dev["by"]],
+                                             "quote": _earlier_quote(events, pid, was)}
                 L.add(rows, value=value, route="technique", decided_by="analyst", alternatives=alts,
-                      note=s.get("reason"), **base)
+                      note=s.get("reason"), **base, **extra)
             continue
         rec = a.get("recommendation") or (options[0] if options else "")
         L.add(rows, value=rec, route="procedure" if key else "technique", decided_by="analyst",

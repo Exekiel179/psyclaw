@@ -76,8 +76,17 @@ def _go(workspace: Path, scripts: list[str], python: str, records: list[Path], a
         alts = (alts or []) + [dict(p, kind=p.get("kind", "proposed")) for p in proposal.accepted]
     if kinds:
         kinds |= {"proposed", "ledger"}
+    fix = None
+    if rows is not None:  # one fix-up call for ledger options whose edited script failed to run
+        from .translate import repair
+
+        def fix(failures, sources):
+            rep = repair(failures, sources, {r["id"]: r for r in rows}, model=a.propose_model)
+            print(f"修正调用：出错的选项 {rep.n_failed} 个，给出新改动 {len(rep.accepted)} 个"
+                  + (f"；调用失败：{rep.raw_error}" if rep.raw_error else ""), file=sys.stderr)
+            return rep.accepted, rep
     res = run_check(workspace, scripts, python, records, alpha=a.alpha, focus=a.focus, jobs=a.jobs,
-                    alternatives=alts, kinds=kinds, points_rule=a.points, ast_rules=a.ast)
+                    alternatives=alts, kinds=kinds, points_rule=a.points, ast_rules=a.ast, repair=fix)
     res.proposal, res.translation = proposal, translation
     if a.judge_batch:
         from .judge import run_judging_batch

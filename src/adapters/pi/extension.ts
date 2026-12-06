@@ -4379,7 +4379,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         status: Type.Union([Type.Literal("done"), Type.Literal("changed"), Type.Literal("not-done")]),
         where: Type.Optional(Type.String({ description: "done: the script(s) or table(s) that show it, comma-separated, relative paths" })),
         evidence: Type.Optional(Type.String({ description: "done: words copied verbatim from that file that show it was done as decided (the code line, the column, the row)" })),
-        to: Type.Optional(Type.String({ description: "changed: what was done instead" })),
+        to: Type.Optional(Type.String({ description: "changed: what was done instead. If the researcher's own words asked for it, record it first with psyclaw_decide by=researcher (same id, their words as quote) and check it as done" })),
         note: Type.Optional(Type.String({ description: "changed / not-done: why" })),
       }), { description: "compare: one check per item the researcher asked for" })),
       primaryOutcome: Type.Optional(Type.String()),
@@ -4657,7 +4657,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     label: "记录决定",
     description: "Record a research decision in the project's one decision record (.psyclaw/decisions.jsonl; notes/decisions.md is written from it). Use it when the researcher answered in text instead of through psyclaw_ask (by=researcher, quote their words, reuse the id psyclaw_ask gave), when the materials settle a choice (by=brief, quote them), or when you settle it by a stated convention (by=analyst, give the reason). Answers given through psyclaw_ask are recorded by code; do not record them again. Call with action=list to see every decision and which are still open.",
     parameters: Type.Object({
-      action: Type.Optional(Type.Union([Type.Literal("record"), Type.Literal("list"), Type.Literal("add"), Type.Literal("change")], { description: "record (default), list, add (an analysis you add beyond the request: question = the analysis, reason = why), or change (you change a decision the researcher or the brief settled: id, choice = what you do instead, reason = why; tell the researcher in your next message)" })),
+      action: Type.Optional(Type.Union([Type.Literal("record"), Type.Literal("list"), Type.Literal("add"), Type.Literal("change")], { description: "record (default), list, add (an analysis you add beyond the request: question = the analysis, reason = why), or change (you change a decision the researcher or the brief settled: id, choice = what you do instead, reason = why; tell the researcher in your next message). If the researcher's own words asked for the new choice, do not use change: record with by=researcher, the same id and their words as quote, which replaces their earlier answer" })),
       id: Type.Optional(Type.String({ description: "The decision id (from psyclaw_ask, or an earlier record) to settle or change" })),
       question: Type.Optional(Type.String({ description: "What was decided; required for a new decision" })),
       by: Type.Optional(Type.Union([Type.Literal("researcher"), Type.Literal("brief"), Type.Literal("analyst")])),

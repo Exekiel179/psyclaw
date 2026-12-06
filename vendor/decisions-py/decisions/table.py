@@ -51,7 +51,17 @@ def _check_text(r: dict) -> str:
         return "未核对：还没有做第 7 步"
     runs = chk.get("runs") or []
     failed = [x for x in runs if x["status"] == "failed"]
-    tail = f"；另有 {len(failed)} 个选项未核对（{_cell(failed[0].get('reason'), 50)}）" if failed else ""
+    vague = [x for x in failed if x.get("vague")]
+    hard = [x for x in failed if not x.get("vague")]
+    same_cur = [x for x in runs if x.get("same_as_current")]
+    tail = ""
+    if vague:
+        tail += f"；另有 {len(vague)} 个选项没有具体做法（如“{_cell(vague[0]['alternative'], 20)}”），没法重跑"
+    if same_cur:
+        tail += f"；另有 {len(same_cur)} 个选项与现做法相同，不用重跑"
+    n_fix = sum(bool(x.get("repaired")) for x in runs if x["status"] != "failed")
+    if n_fix:
+        tail += f"；其中 {n_fix} 个选项第一次改出错，修正一次后跑通"
     n_alpha = sum(x.get("at_alpha") or 0 for x in runs)
     if n_alpha:
         tail += f"；另有 {n_alpha} 处 p 印出来正好是 .05，看不出落在哪一边，没有计入"
@@ -73,14 +83,31 @@ def _check_text(r: dict) -> str:
         tail += f"；其中 {len(n_same_as)} 个改法重跑结果与 {'、'.join(sorted(set(n_same_as)))} 的选项完全相同"
     if chk.get("also_found_post") and chk["status"] != "failed":
         tail += "；事后通读也找到了这一条"
+    hard_note = f"；另有 {len(hard)} 个选项未核对（{_cell(hard[0].get('reason'), 50)}）" if hard else ""
     if chk["status"] == "flips":
         parts = [f"改成“{_cell(x['alternative'], 50)}”：{_flips(x)}" for x in runs if x["status"] == "flips"]
-        return "**改变结论**：" + "<br>".join(parts) + tail + note
+        return "**改变结论**：" + "<br>".join(parts) + hard_note + tail + note
     if chk["status"] == "same":
         n_same = sum(x["status"] == "same" for x in runs)
-        return f"已核对，结论不变（{n_same} 个选项）" + tail + note
+        return f"已核对，结论不变（{n_same} 个选项）" + hard_note + tail + note
+    if chk["status"] == "skipped":
+        return "不用重跑：列出的其他选项与现做法相同" + note
     head = "**未核对，事后通读认为这一条可能影响结论**：" if chk.get("also_found_post") else "未核对："
-    return head + _cell(chk.get("reason") or (failed[0].get("reason") if failed else ""), 80) + note
+    if chk.get("reason") or not hard:  # no option ran: the first hard failure is the headline, the rest follow
+        return head + _cell(chk.get("reason") or "列出的选项都没有具体做法", 80) + hard_note + tail + note
+    more = f"；另有 {len(hard) - 1} 个选项未核对" if len(hard) > 1 else ""
+    return head + _cell(hard[0].get("reason"), 140) + more + tail + note
+
+
+def _now_text(r: dict) -> str:
+    """现在的做法; a choice the analyst changed after the researcher (or the materials) settled it says so."""
+    cf = r.get("changed_from")
+    if not cf:
+        return _cell(r.get("value"), 70)
+    who = "你原本选了" if cf.get("by") == "researcher" else "材料原本写的是"
+    why = f"（理由：{_cell(r.get('note'), 60)}）" if r.get("note") else ""
+    return (f"**分析时改了**：{who}“{_cell(cf.get('choice'), 40)}”，现在做“{_cell(r.get('value'), 50)}”{why}；"
+            "你原本的做法排在第一个重跑")
 
 
 def _same_type(r: dict, tech: list[dict]) -> str:
@@ -99,6 +126,7 @@ def render(rows: list[dict]) -> str:
     def n(rs, st):
         return sum((r.get("check") or {}).get("status") == st for r in rs)
 
+    n_changed = sum(bool(r.get("changed_from")) for r in tech)
     flagged = sum(bool((r.get("check") or {}).get("status") == "failed" and r["check"].get("also_found_post"))
                   for r in tech)
     L = ["# 分析决定表", "",
@@ -106,7 +134,8 @@ def render(rows: list[dict]) -> str:
          + (f"你没回答、按默认做的 {len(dflt)} 条；" if dflt else "") +
          f"按推荐处理的技术选择 {len(tech)} 条，其中改变结论 {n(tech, 'flips')} 条、"
          f"未核对 {n(tech, 'failed') + sum(not r.get('check') for r in tech)} 条"
-         + (f"（其中 {flagged} 条事后通读认为可能影响结论）" if flagged else "") + "；"
+         + (f"（其中 {flagged} 条事后通读认为可能影响结论）" if flagged else "")
+         + (f"；其中 {n_changed} 条是分析时改掉了你或材料定的做法" if n_changed else "") + "；"
          f"事后发现 {len(post)} 条，其中改变结论 {n(post, 'flips')} 条。", ""]
 
     head = "| 编号 | 对象 | 决定类型 | 做法 | 来源 |"
@@ -135,7 +164,7 @@ def render(rows: list[dict]) -> str:
           "备选做法是在看到任何结果之前列下的；看完结果后逐个重跑，比较结论。", "",
           "| 编号 | 对象 | 决定类型 | 现在的做法 | 核对 |", "|---|---|---|---|---|"]
     for r in tech:
-        L.append(f"| {r['id']} | {_cell(r.get('target'), 20)} | {r.get('field') or '—'} | {_cell(r.get('value'), 70)} | {_check_text(r)} |")
+        L.append(f"| {r['id']} | {_cell(r.get('target'), 20)} | {r.get('field') or '—'} | {_now_text(r)} | {_check_text(r)} |")
 
     L += ["", "## 三、事后发现的", "", "看过结果后通读脚本找到、事前没有列出的选择。", ""]
     flips = [r for r in post if (r.get("check") or {}).get("status") == "flips"]

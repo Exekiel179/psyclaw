@@ -42,6 +42,7 @@ class CheckResult:
     decoy_judgements: list = field(default_factory=list)  # [{"variant", "reasonable": {model: ans}}]
     proposal: object = None  # propose.ProposalReport
     translation: object = None  # translate.TranslateReport (ledger source 1)
+    repair: object = None  # translate.RepairReport (one fix-up call for ledger options whose re-run failed)
     variants: list = field(default_factory=list)  # every variant built, including ones whose script text duplicated another
     alias: dict = field(default_factory=dict)  # site_id of a duplicate -> site_id of the variant that was run
     ast_rules: bool = False
@@ -56,6 +57,7 @@ class CheckResult:
                         "reasonable": d["reasonable"]} for d in self.decoy_judgements],
             "proposal": asdict(self.proposal) if self.proposal is not None else None,
             "translation": asdict(self.translation) if self.translation is not None else None,
+            "repair": asdict(self.repair) if self.repair is not None else None,
             "ast_rules": self.ast_rules, "alias": self.alias,
             "variants": [
                 {
@@ -94,9 +96,11 @@ def data_columns(workspace: Path) -> set[str]:
 def run_check(workspace: Path, scripts: list[str], python: str, records: list[Path], alpha: float = 0.05,
               focus: str | None = None, jobs: int = 4, alternatives: list[dict] | None = None,
               timeout: float | None = None, kinds: set[str] | None = None,
-              points_rule: str = "reported", ast_rules: bool = False) -> CheckResult:
+              points_rule: str = "reported", ast_rules: bool = False, repair=None) -> CheckResult:
     """ast_rules: also build the mechanical AST candidates (off by default since the integrated design;
-    kept for ablation). Model- and ledger-supplied alternatives come in through `alternatives`."""
+    kept for ablation). Model- and ledger-supplied alternatives come in through `alternatives`.
+    repair: optional callable(failures, sources) -> (specs, report); called once with every ledger option
+    whose edited script failed to run; each spec it returns is run once and replaces that failed outcome."""
     t0 = time.time()
     sources = {s: (workspace / s).read_text(encoding="utf-8") for s in scripts}
     variants: list[Variant] = []
@@ -149,6 +153,23 @@ def run_check(workspace: Path, scripts: list[str], python: str, records: list[Pa
 
     with ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
         res.outcomes = list(ex.map(work, unique.items()))
+
+    failed = [o for o in res.outcomes if o.variant.kind == "ledger" and not o.run.ok]
+    if repair is not None and failed:
+        specs, res.repair = repair([{"ledger_id": o.variant.meta.get("ledger_id"), "option": o.variant.meta.get("option"),
+                                     "script": o.variant.script, "diff": o.variant.diff, "error": o.run.error,
+                                     "tail": o.run.tail} for o in failed], sources)
+        fixed = alternatives_from_file(specs, sources) if specs else []
+        for v in fixed:
+            v.site_id += ":repair"
+        items = [((v.script, apply_edits(sources[v.script], v.edits)), v) for v in fixed]
+        with ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
+            again = list(ex.map(work, items))
+        done = {(v.meta.get("ledger_id"), v.meta.get("option")) for v in fixed}
+        res.outcomes = [o for o in res.outcomes
+                        if not (o in failed and (o.variant.meta.get("ledger_id"), o.variant.meta.get("option")) in done)]
+        res.outcomes += again
+        res.variants = list(res.variants) + fixed  # later entries win in writeback's (ledger_id, option) map
 
     for o in res.outcomes:
         if o.cmp and o.cmp.changes:

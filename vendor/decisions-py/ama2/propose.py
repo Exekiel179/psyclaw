@@ -119,6 +119,9 @@ def _parse_list(text: str) -> list[dict]:
     return json.loads(m.group(0))
 
 
+SAME_TEXT = "改后与原文相同"
+
+
 def validate(props: list[dict], script: str, source: str) -> tuple[list[dict], list[dict]]:
     ok, bad = [], []
     for p in props:
@@ -141,7 +144,7 @@ def validate(props: list[dict], script: str, source: str) -> tuple[list[dict], l
             except SyntaxError as err:
                 reason = f"改后语法错误：{err.msg}"
             if text == source:
-                reason = "改后与原文相同"
+                reason = SAME_TEXT
         if reason:
             bad.append({"why": why, "reason": reason})
         else:

@@ -83,7 +83,8 @@ def problems(rows: list[dict], fields: list[str] | None = None) -> list[str]:
             out.append(f"{rid}: decided_by {r.get('decided_by')!r}")
         if r.get("route") == "technique" and not r.get("alternatives"):
             out.append(f"{rid}: technique row without alternatives (cannot be checked)")
-        if fields is not None and r.get("field") not in fields:
+        # field None = not classified (PsyClaw's own plan points carry no field type): allowed, not a problem
+        if fields is not None and r.get("field") is not None and r.get("field") not in fields:
             out.append(f"{rid}: field {r.get('field')!r} not in the vocabulary")
         chk = r.get("check")
         if chk is not None and chk.get("status") not in STATUS:

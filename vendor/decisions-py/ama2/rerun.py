@@ -25,6 +25,7 @@ class RunResult:
     values: dict[str, object] = field(default_factory=dict)  # flattened path -> value
     error: str = ""
     seconds: float = 0.0
+    tail: str = ""  # last lines of stderr when the run failed (for the one repair call)
 
 
 def _flatten_json(obj: object, prefix: str, out: dict[str, object]) -> None:
@@ -99,6 +100,25 @@ def _collect(root: Path, before: dict[str, int]) -> dict[str, object]:
     return out
 
 
+_MARKS = set("^~ ")
+
+
+def error_line(text: str) -> str:
+    """The exception line of a traceback: the last unindented line that is not a caret marker.
+
+    Python prints `    ^^^^` markers under the failing code, and patsy prints its own caret lines after the
+    message; the last line alone can be only carets (task3 12-07 showed "^^^" to the researcher).
+    """
+    lines = [ln.rstrip() for ln in text.splitlines() if ln.strip()]
+    for ln in reversed(lines):
+        if not ln[:1].isspace() and not set(ln) <= _MARKS:
+            return ln.strip()
+    for ln in reversed(lines):
+        if not set(ln) <= _MARKS:
+            return ln.strip()
+    return ""
+
+
 def run_once(workspace: Path, scripts: list[str], python: str, replaced: dict[str, str] | None = None,
              timeout: float | None = None) -> RunResult:
     t0 = time.time()
@@ -116,9 +136,9 @@ def run_once(workspace: Path, scripts: list[str], python: str, replaced: dict[st
         for s in scripts:
             proc = subprocess.run([python, s], cwd=ws, env=env, capture_output=True, text=True, timeout=timeout)
             if proc.returncode != 0:
-                lines = [ln for ln in (proc.stderr or proc.stdout).strip().splitlines() if ln.strip()]
-                return RunResult(ok=False, error=f"{s}: {lines[-1].strip() if lines else proc.returncode}",
-                                 seconds=time.time() - t0)
+                text = (proc.stderr or proc.stdout or "").strip()
+                return RunResult(ok=False, error=f"{s}: {error_line(text) or proc.returncode}",
+                                 seconds=time.time() - t0, tail="\n".join(text.splitlines()[-25:]))
             stdout.append(proc.stdout)
         values = _collect(ws, before)
         _flatten_text("\n".join(stdout), "stdout", values)

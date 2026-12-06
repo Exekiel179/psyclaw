@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -76,7 +76,8 @@ describe("background pick through the extension", () => {
       sessionManager: { getBranch: () => [{ type: "custom", customType: "psyclaw-session-mode", data: { mode: "basic" } }] },
     };
     await handlers.get("input")!({ text: "问卷调查：检验压力通过睡眠影响焦虑的中介效应", source: "interactive" }, ctx);
-    expect(calls).toHaveLength(1);
+    // with a UI the pick runs in the background (preview.8 input-latency change): wait for its one call
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
     expect(calls[0]).toContain("- mne-erp:");
     expect(notes.join("\n")).not.toContain("skill"); // the pick is silent (11-30)
     // A second message does not pick again.

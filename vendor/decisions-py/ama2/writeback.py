@@ -2,7 +2,9 @@
 
 - 甲, 乙 and settled rows: check = skipped (asked or fixed before results; never searched afterwards).
 - 丙 rows: one run per option other than the one the script uses. Status: flips if any option changes a
-  conclusion point; same if no option does and at least one ran; failed if none ran. Options that could
+  conclusion point; same if no option does and at least one ran; failed if none ran. An option whose edit
+  leaves the script unchanged is the script's own method (skipped, same_as_current); an option the
+  translate call says names no concrete method stays failed with vague: true. Options that could
   not be checked stay listed with their reason. An option whose edit the step-7 reader wrote (the translate
   call could not) is marked after_results, with the translate call's reason in first_try.
 - Decision points the step-7 reading found outside the ledger: new rows with origin "post".
@@ -18,12 +20,14 @@ from decisions import ledger as L
 SKIP_REASON = {"procedure": "固定流程，事前已问研究者", "shown": "事前已问研究者", "settled": "材料已定"}
 
 
-def _run(o, alternative: str, extra: dict) -> dict:
+def _run(o, alternative: str, extra: dict, repair_note: str = "") -> dict:
     rec = dict(extra, alternative=alternative)
     if o is None:
         rec.update(status="failed", reason="没有运行（改后与原脚本相同）")
     elif not o.run.ok:
-        rec.update(status="failed", reason=f"改后脚本出错：{o.run.error[:200]}")
+        err = o.run.error.split(": ", 1)[1] if o.run.error.startswith(f"{o.variant.script}: ") else o.run.error
+        head = "修正一次后仍出错" if o.variant.meta.get("repaired") else "改后脚本出错"
+        rec.update(status="failed", reason=f"{head}：{err[:200]}" + (f"；{repair_note}" if repair_note else ""))
     else:
         changes = [{"point": c.path, "p0": c.p0, "p1": c.p1, "kind": c.kind} for c in o.cmp.changes]
         rec.update(status="flips" if changes else "same", changes=changes, numbers_moved=o.cmp.n_numbers_moved,
@@ -36,8 +40,10 @@ def _run(o, alternative: str, extra: dict) -> dict:
 
 
 def _status(runs: list[dict]) -> str:
+    """Options that are the script's own method (status skipped) take no part; only skipped -> skipped."""
     st = {r["status"] for r in runs}
-    return "flips" if "flips" in st else "same" if "same" in st else "failed"
+    return ("flips" if "flips" in st else "same" if "same" in st else "failed" if "failed" in st
+            else "skipped")
 
 
 def _labels(res, site_id: str) -> dict:
@@ -84,10 +90,20 @@ def apply(rows: list[dict], res, translation=None, proposal=None) -> list[dict]:
             if base_fail:
                 runs.append({"option": k, "alternative": opt, "status": "failed", "reason": base_fail})
             elif v is None:
-                reason = translation.failed.get(f"{r['id']}#{k}", "翻译调用没有给出改动")
-                runs.append({"option": k, "alternative": opt, "status": "failed", "reason": reason})
+                key = f"{r['id']}#{k}"
+                reason = translation.failed.get(key, "翻译调用没有给出改动")
+                rec = {"option": k, "alternative": opt, "status": "failed", "reason": reason}
+                if key in getattr(translation, "same", []):
+                    rec.update(status="skipped", same_as_current=True)
+                elif key in getattr(translation, "vague", []):
+                    rec["vague"] = True
+                runs.append(rec)
             else:
-                rec = _run(outcome(v), opt, {"option": k, "site_id": v.site_id})
+                note = (getattr(res, "repair", None).failed.get(f"{r['id']}#{k}", "")
+                        if getattr(res, "repair", None) is not None else "")
+                rec = _run(outcome(v), opt, {"option": k, "site_id": v.site_id}, note)
+                if v.meta.get("repaired"):
+                    rec.update(repaired=True, first_error=v.meta.get("first_error", ""))
                 if v.meta.get("after_results"):
                     rec.update(after_results=True, first_try=translation.failed.get(f"{r['id']}#{k}", ""))
                 if _labels(res, v.site_id):
