@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.35.0-preview.7 - 2026-12-06（预览版，npm install -g psyclaw@preview）
+
+- 决定核对：分析完成后在后台重跑按推荐做的选择，贴出决定表，标明哪些选择会改变结论（研究模式，默认开，/settings 可关）
+- 问卷和行为任务数据的方案先带上固定流程题，没有事先设计时按有来源的默认做法，并报告另一种做法
+- /settings 可给小模型填 API key（默认 TypeSafe Jev），不用下载；决定核对可单独填 OpenAI 兼容模型，不填用当前模型
+- α、单双侧、多重比较由系统内置；参照组问研究者
+
 ## 0.35.0-preview.6 - 2026-12-05（预览版，npm install -g psyclaw@preview）
 
 - Panel 里 CSV/TSV 显示成表格，点表头把这一列标注到对话框
