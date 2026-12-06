@@ -1,0 +1,88 @@
+{
+ "id": "behavioural_task",
+ "zh": "行为任务数据（逐试次的反应时、正确率）",
+ "status": "v0 draft 2026-12-07: the no-design defaults await the user's review. Order follows the usual preprocessing order (brain page methods/behavioural-task-preprocessing). Rule for a study with no planned rule: leave out only what is not data (practice trials, technical failures, impossible responses, participants at chance), keep everything else in the main analysis, and report the common exclusion rule as a supplementary result (Leys et al., 2019: a rule that was not preregistered is reported with and without it). Same rule as the questionnaire template's outliers item.",
+ "items": [
+  {
+   "key": "practice",
+   "field": "trials.selection",
+   "question": "Practice and warm-up trials: which trials or blocks are practice, and are any other trials (for example the first trials of each block, fillers or catch trials) left out of the analysis?",
+   "zh": "练习与热身试次：哪些试次或组块是练习？还有没有别的试次（如每个组块开头几个、填充或探测试次）不进入分析？",
+   "no_design": "Leave out the practice and warm-up trials the task or the codebook marks; keep every experimental trial.",
+   "no_design_zh": "去掉任务或编码手册标为练习、热身的试次；正式试次全部保留。",
+   "basis": "Near-universal convention: practice trials are not data."
+  },
+  {
+   "key": "invalid",
+   "field": "sample.quality_exclusion",
+   "question": "Invalid data: are there technical failures, incomplete sessions, repeated participation or trials with recording errors to exclude, and which variables flag them?",
+   "zh": "无效数据：有没有技术故障、未完成的场次、重复参加或记录出错的试次要排除？用哪些变量标记？",
+   "no_design": "Exclude the sessions and trials the data or the codebook flag as technical failures, incomplete or repeated participation; report how many; the analysis with them kept as a supplementary result.",
+   "no_design_zh": "排除数据或编码手册标出的技术故障、未完成的场次和重复参加，报告人数和试次数；保留它们的分析作为补充结果。",
+   "basis": "Same rule as the questionnaire item 'invalid'."
+  },
+  {
+   "key": "performance",
+   "field": "sample.quality_exclusion",
+   "question": "Task performance: is a participant excluded for low accuracy (for example at or below chance, or below a set percentage) or for not following the instructions? By what rule, computed on which trials?",
+   "zh": "任务表现：正确率太低（如不高于机会水平，或低于某个百分比）或没按指导语做的被试要不要排除？标准是什么？按哪些试次算？",
+   "no_design": "Exclude participants whose accuracy on the experimental trials is not above chance (one-sided binomial test at .05 against the guessing rate set by the number of response options), computed before any response-time trimming; report how many; the analysis with them kept as a supplementary result.",
+   "no_design_zh": "排除正式试次正确率不高于机会水平的被试（按反应选项数定猜测概率，单侧二项检验，α = .05），在剔除任何反应时之前计算；报告人数；保留他们的分析作为补充结果。",
+   "basis": "Chance-level accuracy means the task was not done; a fixed percentage threshold varies by task, so it is asked."
+  },
+  {
+   "key": "responses",
+   "field": "trials.selection",
+   "question": "Error and no-response trials: are response-time analyses on correct trials only? How are trials without a response (time-outs) counted? Are trials right after an error excluded?",
+   "zh": "错误与未作答试次：反应时分析只用正确试次吗？没有作答（超时）的试次怎么算？错误之后的那个试次要不要去掉？",
+   "no_design": "Response times: correct trials only. Trials without a response are left out of both the response-time and the accuracy analyses, with their number reported per condition. Trials after an error are kept.",
+   "no_design_zh": "反应时只用正确试次。没有作答的试次不进入反应时和正确率分析，按条件报告数量。错误之后的试次保留。",
+   "basis": "Correct-trial response times are the common convention; post-error trials are removed only when the design says so."
+  },
+  {
+   "key": "rt_bounds",
+   "field": "trials.rt_trimming",
+   "question": "Fixed response-time bounds: is there a lower bound for anticipations and an upper bound (for example the response deadline)? What values?",
+   "zh": "反应时的固定上下限：有没有剔除抢答的下限、剔除过慢反应的上限（如反应截止时间）？取多少？",
+   "no_design": "Drop responses faster than 200 ms as anticipations (100 ms in simple detection tasks) and, if the task had a response deadline, responses after it; no other fixed upper bound.",
+   "no_design_zh": "把快于 200 毫秒的反应当作抢答剔除（简单探测任务用 100 毫秒）；任务有反应截止时间的，剔除超过截止时间的反应；不另设固定上限。",
+   "basis": "Lower bounds of 100-200 ms are both common; fixed upper bounds bias means of skewed distributions (Ulrich & Miller, 1994), so none is added beyond the task's own deadline."
+  },
+  {
+   "key": "rt_outliers",
+   "field": "trials.rt_trimming",
+   "question": "Relative response-time outliers: is a rule planned (for example mean +/- 2.5 or 3 SD), and is it computed per participant, or per participant and condition?",
+   "zh": "反应时的相对剔除：有没有事先定的规则（如均值 ± 2.5 或 3 个标准差）？按每个被试算，还是按每个被试的每个条件算？",
+   "no_design": "No relative response-time trimming in the main analysis (the fixed bounds above still apply). As a supplementary result, the same analysis after dropping, per participant over all of that participant's remaining correct trials regardless of condition, response times more than 3 SD from the participant's mean, applied once; report the share removed per condition. Do not use MAD- or IQR-based cut-offs on raw response times.",
+   "no_design_zh": "主分析不做反应时的相对剔除（上面的固定上下限照用）。补充结果：按每个被试、不分条件，用该被试余下的全部正确试次算均值和标准差，剔除偏离均值超过 3 个标准差的反应时，只做一次，再做同一分析，并按条件报告剔除比例。原始反应时不用基于 MAD 或四分位距的剔除规则。",
+   "basis": "Across 58 procedures on real response-time data, outlier exclusion generally lowered power and added bias, so it should not be applied automatically (Miller, 2023; Karch, 2023); if a rule is used, SD-based rules biased results least while MAD and Tukey IQR rules inflated Type I errors (Berger & Kiefer, 2021), and a rule blind to condition avoids by-condition exclusion inflating false positives (André, 2022)."
+  },
+  {
+   "key": "trial_loss",
+   "field": "sample.quality_exclusion",
+   "question": "Trial loss: is a participant excluded when too many trials are lost after the exclusions above (for example more than 25%), or when a condition is left with too few trials?",
+   "zh": "试次损失：经过上面的剔除后，丢掉的试次太多（如超过 25%）或某个条件剩下的试次太少的被试，要不要排除？",
+   "no_design": "Exclude no one for trial loss in the main analysis; report the share of trials lost per participant and condition. A participant with no valid trial in a condition drops out only of analyses that need every condition, and this is said.",
+   "no_design_zh": "主分析不因试次损失排除任何人；按被试和条件报告丢掉的试次比例。某个条件没有剩下有效试次的被试，只在需要每个条件都有数据的分析里缺失，并写明。",
+   "basis": "Thresholds (20-30%) vary across studies; none is standard."
+  },
+  {
+   "key": "aggregate",
+   "field": "scoring.aggregate",
+   "question": "Summary per participant: when response times are summarised per participant and condition, is it the mean or the median? Is accuracy the proportion correct, or a signal-detection measure?",
+   "zh": "按被试汇总：反应时按被试和条件汇总时，用均值还是中位数？正确率用正确比例，还是信号检测指标？",
+   "no_design": "Mean of the retained correct-trial response times and proportion correct per participant and condition; when the model is fitted to single trials, no summary.",
+   "no_design_zh": "按被试和条件取保留下来的正确试次反应时的均值、正确比例；模型直接拟合逐试次数据时不汇总。",
+   "basis": "Medians are biased when conditions have different numbers of trials (Miller, 1988), and tests on medians usually have less power than tests on means (Miller, 2020); Rousselet & Wilcox (2020) argue the median's bias can be corrected and that neither summary should be a default."
+  },
+  {
+   "key": "transform",
+   "field": "scoring.transform",
+   "question": "Scale of response times: raw milliseconds, log-transformed, or a model for skewed data (for example a gamma mixed model)?",
+   "zh": "反应时的尺度：原始毫秒、取对数，还是用适合偏态数据的模型（如 gamma 混合模型）？",
+   "no_design": "Raw response times in the main analysis; the same analysis on log response times as a supplementary result, since an interaction can appear or disappear with the scale.",
+   "no_design_zh": "主分析用原始反应时；同一分析用对数反应时作为补充结果，因为交互作用可能随尺度出现或消失。",
+   "basis": "Removable interactions depend on the scale (Loftus, 1978; Wagenmakers et al., 2012); transformation changes what is tested (Lo & Andrews, 2015)."
+  }
+ ]
+}

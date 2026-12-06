@@ -1,0 +1,79 @@
+{
+ "id": "questionnaire",
+ "zh": "问卷数据",
+ "status": "v0 draft: the no-design defaults await the user's review (design doc section 12, item 4); item 'invalid' added 12-06 when the user routed truth 64 excl_technical to 甲",
+ "items": [
+  {
+   "key": "attention",
+   "field": "sample.quality_exclusion",
+   "question": "Attention checks: which items are they, what are the correct answers, and how many failures exclude a participant?",
+   "zh": "注意力题：有哪几道？正确答案是什么？错几道才排除？",
+   "no_design": "Exclude no one in the main analysis; report the analysis with the exclusion as a supplementary result.",
+   "no_design_zh": "主分析不排除任何人；按注意力题排除后的分析作为补充结果报告。"
+  },
+  {
+   "key": "response_time",
+   "field": "sample.quality_exclusion",
+   "question": "Was a minimum completion time set in advance?",
+   "zh": "作答时间：有没有事先定的最短时间？",
+   "no_design": "Exclude no one by completion time.",
+   "no_design_zh": "不按作答时长排除任何人。"
+  },
+  {
+   "key": "straightlining",
+   "field": "sample.quality_exclusion",
+   "question": "Is straightlining checked, and by what rule?",
+   "zh": "直线作答：是否检查？标准是什么？",
+   "no_design": "Exclude no one for straightlining.",
+   "no_design_zh": "不因直线作答排除任何人。"
+  },
+  {
+   "key": "invalid",
+   "field": "sample.quality_exclusion",
+   "question": "Invalid responses: are there technical failures, incomplete or duplicate responses to exclude, and which variables flag them?",
+   "zh": "无效作答：有没有技术故障、未完成或重复作答要排除？用哪些变量标记？",
+   "no_design": "Exclude the responses the data or codebook flag as technical failures, incomplete or duplicate; report how many; the analysis with them kept as a supplementary result.",
+   "no_design_zh": "排除数据或编码手册标出的技术故障、未完成或重复作答，报告人数；保留这些作答的分析作为补充结果。"
+  },
+  {
+   "key": "reverse",
+   "field": "scoring.reverse",
+   "question": "Which items are reverse-keyed?",
+   "zh": "反向题：哪些题反向计分？",
+   "no_design": "Follow the codebook; ask about any scale the codebook does not cover.",
+   "no_design_zh": "按编码手册反向计分；编码手册没写到的量表再问。"
+  },
+  {
+   "key": "aggregate",
+   "field": "scoring.aggregate",
+   "question": "Are scale scores means or sums, and how many missing items are allowed before a score is set to missing?",
+   "zh": "量表计分：求均值还是求和？缺几题以内仍计分？",
+   "no_design": "Mean score, computed when no more than 20% of the items are missing.",
+   "no_design_zh": "取均值，缺失题目不超过 20% 时计算。"
+  },
+  {
+   "key": "reliability",
+   "field": "scoring.reliability",
+   "question": "Should reliability be reported as alpha, omega, or both?",
+   "zh": "信度：报告 α 还是 ω？",
+   "no_design": "Report both alpha and omega.",
+   "no_design_zh": "同时报告 alpha 和 omega。"
+  },
+  {
+   "key": "missing",
+   "field": "sample.missing",
+   "question": "Missing data: complete-case analysis or imputation?",
+   "zh": "缺失数据：完整案例分析，还是插补？",
+   "no_design": "Complete cases; multiple imputation as a sensitivity analysis.",
+   "no_design_zh": "完整个案分析；多重插补作为敏感性分析。"
+  },
+  {
+   "key": "outliers",
+   "field": "sample.outliers",
+   "question": "Was a rule for extreme values set in advance?",
+   "zh": "极端值：有没有事先定的规则？",
+   "no_design": "No treatment in the main analysis; the outlier rule as a sensitivity analysis.",
+   "no_design_zh": "主分析不处理离群值；按离群值规则处理后的分析作为敏感性分析。"
+  }
+ ]
+}

@@ -68,8 +68,9 @@ export function askResearcherPrompt(items: readonly SettledChoice[], context: { 
 
 const ASK_SYSTEM = [
       "You review analysis choices an analyst settled without asking the researcher. For each, answer yes if it should go to the researcher:",
-      "it depends on what the researcher wants (sample or exclusion rules, how a variable is coded or scored, missing-data handling, model specification, inference or decision rules such as alpha or an equivalence bound)",
+      "it depends on what the researcher wants (sample or exclusion rules, how a variable is coded or scored, missing-data handling, model specification, decision rules such as an equivalence bound or what counts as support)",
       "and neither the researcher's intent nor the study materials already settle it. Also answer yes if the choice departs from what the intent or the materials fix. Answer no if the choice follows what the materials or the intent already fix, or it is a settled convention that does not change what the study concludes (software, file layout, decimals, seeds, figure style).",
+      "Answer no for alpha, one- or two-sided tests and multiple-comparison correction: PsyClaw sets these by its built-in rule unless the materials state them.",
       "Judge only; do not act.",
 ].join(" ");
 const ASK_REPLY = 'Reply with JSON only: {"answers": [{"n": 1, "answer": "yes"|"no"}, ...]}, one entry per choice.';

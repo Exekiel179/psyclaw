@@ -1,4 +1,4 @@
-import { decisionMark, MARK_CONVENTION, MARK_LEGEND, MARK_PSYCLAW, MARK_YOU } from "./marks.js";
+import { decisionMark, MARK_CONVENTION, MARK_LEGEND, MARK_PSYCLAW, MARK_YOU, shownQuestion } from "./marks.js";
 /**
  * The whole plan in one numbered message (research mode, 11-29).
  *
@@ -52,11 +52,11 @@ export const MAX_OPTIONS = 3;
 /**
  * Decisions settled by the researcher's intent, not by convention (the 11-28 list: sample rules, coding
  * and scoring, missing data, model specification, inference and decision rules, plus the primary outcome).
- * Alpha and sidedness are not in it: they are declarations settled as a stated convention (11-09).
+ * Alpha, sidedness and multiplicity are not in it: PsyClaw sets them by its built-in rule (11-09; multiplicity 12-07, user).
  * The 11-29 run on paper 72 settled 13 of 17 points "by analyst", among them which outcome is primary,
  * the sign coding and the verdict rules. Only ever promotes a point to the researcher.
  */
-export const INTENT_PATTERN = /\b(primary|exclu|inclu|sample|respondents?|participants? (?:enter|included)|cod(?:e|es|ing)\b|scor(?:e|es|ing)|sign\b|direction|revers|covariat|control(?:s|ling)? for|adjust|model|estimator|missing|imput|threshold|verdict|counts? as support|multiplicity|subgroup|moderat|reference (?:group|category|level)|operationali[sz])|主要结果|主结果|排除|纳入|样本|计分|编码|方向|反向|协变量|控制|调整|模型|缺失|插补|阈值|判定|多重比较|亚组|调节|参照|操作化/i;
+export const INTENT_PATTERN = /\b(primary|exclu|inclu|sample|respondents?|participants? (?:enter|included)|cod(?:e|es|ing)\b|scor(?:e|es|ing)|sign\b|direction|revers|covariat|control(?:s|ling)? for|adjust|model|estimator|missing|imput|threshold|verdict|counts? as support|subgroup|moderat|reference (?:group|category|level)|operationali[sz])|主要结果|主结果|排除|纳入|样本|计分|编码|方向|反向|协变量|控制|调整|模型|缺失|插补|阈值|判定|亚组|调节|参照|操作化/i;
 
 const TIER: Record<PointImpact, number> = { key: 0, intent: 1, convention: 2 };
 
@@ -156,7 +156,7 @@ export function renderPlanMessage(plan: PlanSummary, points: NumberedPoint[], ad
   if (key.length) {
     heading("关键决定（会改变结论，请逐项看）");
     for (const p of key) {
-      lines.push("", `${MARK_PSYCLAW} **D${p.n}**${tag(p)} ${p.question}`);
+      lines.push("", `${MARK_PSYCLAW} **D${p.n}**${tag(p)} ${shownQuestion(p.question)}`);
       if (p.why) lines.push(`选哪个会改变：${p.why}`);
       p.options!.forEach((o, i) => lines.push(`${i + 1}) ${o}${i + 1 === p.recommended ? "（推荐）" : ""}`));
     }
@@ -165,7 +165,7 @@ export function renderPlanMessage(plan: PlanSummary, points: NumberedPoint[], ad
     heading(key.length ? "其余待你定的（不写就按推荐）" : "待你定的（不写就按推荐）");
     for (const p of rest) {
       const others = p.options!.map((o, i) => ({ o, i })).filter(({ i }) => i + 1 !== p.recommended).map(({ o, i }) => `${i + 1}) ${o}`);
-      lines.push(`- ${MARK_PSYCLAW} **D${p.n}**${tag(p)} ${p.question}：推荐 ${p.recommended}) ${p.options![p.recommended! - 1]}${others.length ? `；也可以 ${others.join("；")}` : ""}`);
+      lines.push(`- ${MARK_PSYCLAW} **D${p.n}**${tag(p)} ${shownQuestion(p.question)}：推荐 ${p.recommended}) ${p.options![p.recommended! - 1]}${others.length ? `；也可以 ${others.join("；")}` : ""}`);
     }
   }
   if (additions.length) {

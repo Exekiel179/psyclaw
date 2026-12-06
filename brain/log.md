@@ -9,3 +9,4 @@
 - 2026-11-29T15:31:07.965Z compiled 3 pages from ars/academic-paper/references/vlm_figure_verification.md (46bba9f1e866714f)
 - 2026-11-29T15:31:23.608Z compiled 5 pages from nature-skills/skills/nature-figure/SKILL.md (cf441e634da4b266)
 - 2026-11-29T15:31:37.397Z compiled 6 pages from nature-skills/skills/nature-polishing/SKILL.md (c8ff9503a8d3e145)
+- 2026-12-07 wrote methods/behavioural-task-preprocessing, methods/questionnaire-preprocessing and methods/decision-principles by hand, from the fixed procedure templates and the alternatives catalog of the decision ledger (vendor/decisions-py/decisions/templates, catalog/), with their literature sources. The defaults in the two templates are v0 and await the researcher's review.

@@ -99,4 +99,26 @@ describe("question rounds after plan submit", () => {
     expect(d.filter((x) => x.status === "open")).toHaveLength(2);
     expect((await readActiveAnalysisPlan(root))?.status).not.toBe("running");
   });
+
+  it("with 决定核对 on, the first submit goes back once for the fixed procedure questions", async () => {
+    const before = process.env.PSYCLAW_FORKCHECK;
+    process.env.PSYCLAW_FORKCHECK = "on";
+    try {
+      const titles: string[] = [];
+      const cards = [
+        { type: "submit", selectedIds: ["__rest"] },
+        { type: "submit", selectedIds: ["start"] },
+        { type: "submit", agreed: [], changed: [], seen: 0 },
+      ];
+      const { submit } = await planReady(cards, titles);
+      const first = (await submit()).content[0].text as string;
+      expect(first).toContain("方案还没提交");
+      expect(first).toContain("〔固定流程:questionnaire.attention〕");
+      expect(first).toContain("〔固定流程:behavioural_task.rt_bounds〕");
+      const second = (await submit()).content[0].text as string;
+      expect(second).not.toContain("fixed procedure questions");
+    } finally {
+      if (before === undefined) delete process.env.PSYCLAW_FORKCHECK; else process.env.PSYCLAW_FORKCHECK = before;
+    }
+  });
 });

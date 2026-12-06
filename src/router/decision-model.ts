@@ -3,13 +3,15 @@
  *
  * Talks to a StartLux-Decision server (`startlux-decide serve --backend mlx --port 8090`,
  * POST /v1/systemone). On by default at http://127.0.0.1:8090; PSYCLAW_DECIDER_URL points it at another
- * loopback address, or turns it off with "off". Every caller keeps its regex rule as the fallback: when the
+ * loopback address, or turns it off with "off". 12-07 (user): or a hosted System One service with an API key
+ * (/settings → 小模型, default TypeSafe Jev), so nothing is downloaded; a hosted endpoint must be https. Every caller keeps its regex rule as the fallback: when the
  * server is not running, slow or failing, the old rule decides (after a failure the client rests for a
  * minute, so a machine without the server pays one refused connection, not one per message).
  * Gate: the model's own pick (0.5), set from the 11-30 offline check, where StartLux got 56/58 against
  * the regex rules' 36/58 and the old 0.9 gate let it decide only 20 times.
  * The StartLux weights are CC BY-NC 4.0 (non-commercial).
  */
+import type { HostedDecider } from "./model-keys.js";
 
 export type DeciderQuestion =
   | { type: "choice"; instructions: string; criteria: Record<string, string | null> }
@@ -28,7 +30,7 @@ export interface DeciderCheck {
   b?: Record<string, unknown> | null;
 }
 const round = (x: number) => Math.round(x * 1000) / 1000;
-export type DeciderTransport = (url: string, body: unknown, timeoutMs: number) => Promise<unknown>;
+export type DeciderTransport = (url: string, body: unknown, timeoutMs: number, headers?: Record<string, string>) => Promise<unknown>;
 
 export interface DeciderLogEntry {
   at: string;
@@ -39,6 +41,7 @@ export interface DeciderLogEntry {
 }
 
 const DEFAULT_TIMEOUT_MS = 2_000; // a cold first call took ~1.5 s in the 11-30 check
+const HOSTED_TIMEOUT_MS = 8_000; // hosted Jev answered in 0.5-1.9 s in the 12-07 check
 const DEFAULT_URL = "http://127.0.0.1:8090";
 const REST_MS = 60_000;
 export const DECIDER_GATE = 0.5;
@@ -78,10 +81,10 @@ function loopbackUrl(raw: string | undefined): string | undefined {
   }
 }
 
-const fetchTransport: DeciderTransport = async (url, body, timeoutMs) => {
+const fetchTransport: DeciderTransport = async (url, body, timeoutMs, headers) => {
   const response = await fetch(url, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...(headers ?? {}) },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(timeoutMs),
   });
@@ -89,21 +92,64 @@ const fetchTransport: DeciderTransport = async (url, body, timeoutMs) => {
   return response.json();
 };
 
+function hostedUrl(raw: string): string | undefined {
+  try {
+    const url = new URL(raw.trim());
+    if (url.protocol !== "https:") return undefined;
+    return `${url.origin}${url.pathname.replace(/\/+$/, "").replace(/\/v1(\/systemone)?$/, "")}/v1/systemone`;
+  } catch {
+    return undefined;
+  }
+}
+
 export class DecisionModel {
-  private readonly endpoint: string | undefined;
+  private endpoint: string | undefined;
+  private hostedModel: string | undefined;
+  private key: string | undefined;
+  private timeoutMs: number;
   readonly log: DeciderLogEntry[] = [];
   private restUntil = 0;
 
+  /**
+   * `url`: a loopback StartLux server, "off", or empty for the default local one. `hosted`: a hosted System One
+   * service with a key, used when no url was given (a url, including "off", always wins).
+   */
   constructor(
-    url: string | undefined = process.env.PSYCLAW_DECIDER_URL,
+    private readonly url: string | undefined = process.env.PSYCLAW_DECIDER_URL,
     private readonly transport: DeciderTransport = fetchTransport,
-    private readonly timeoutMs = Number(process.env.PSYCLAW_DECIDER_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS,
+    timeoutMs?: number,
+    hosted?: HostedDecider,
   ) {
-    this.endpoint = loopbackUrl(url);
+    this.endpoint = undefined;
+    this.timeoutMs = 0;
+    this.configure(hosted, timeoutMs);
+  }
+
+  /** Re-read the endpoint (after the researcher changed the small model in /settings). */
+  configure(hosted?: HostedDecider, timeoutMs?: number): void {
+    const fixed = Number(process.env.PSYCLAW_DECIDER_TIMEOUT_MS) || timeoutMs;
+    const useHosted = hosted && !this.url?.trim() ? hostedUrl(hosted.url) : undefined;
+    if (useHosted && hosted) {
+      this.endpoint = useHosted;
+      this.hostedModel = hosted.model;
+      this.key = hosted.key;
+      this.timeoutMs = fixed || HOSTED_TIMEOUT_MS;
+    } else {
+      this.endpoint = loopbackUrl(this.url);
+      this.hostedModel = undefined;
+      this.key = undefined;
+      this.timeoutMs = fixed || DEFAULT_TIMEOUT_MS;
+    }
+    this.restUntil = 0;
   }
 
   get enabled(): boolean {
     return this.endpoint !== undefined;
+  }
+
+  /** A hosted service (no local server to install or start). */
+  get hosted(): boolean {
+    return this.hostedModel !== undefined;
   }
 
   /** All answers, or null when the server is off or the call failed (callers then use their rule). */
@@ -112,7 +158,10 @@ export class DecisionModel {
     const started = Date.now();
     if (started < this.restUntil) return null;
     try {
-      const raw = (await this.transport(this.endpoint, { state, questions, none_check: false }, timeoutMs)) as { answers?: Record<string, DeciderAnswer> };
+      // Hosted Jev rejects StartLux's none_check field (HTTP 400 in the 12-07 check) and needs the model name.
+      const body = this.hostedModel ? { model: this.hostedModel, state, questions } : { state, questions, none_check: false };
+      const headers = this.key ? { authorization: `Bearer ${this.key}` } : undefined;
+      const raw = (await this.transport(this.endpoint, body, timeoutMs, headers)) as { answers?: Record<string, DeciderAnswer> };
       const answers = raw?.answers && typeof raw.answers === "object" ? raw.answers : null;
       this.record({ at: new Date().toISOString(), purpose, answers, ms: Date.now() - started });
       return answers;

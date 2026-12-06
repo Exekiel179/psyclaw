@@ -1,0 +1,302 @@
+{
+ "version": "v0",
+ "updated_at": "2026-12-07",
+ "note": "决定类型词表 v0（整合设计附录）。register 列只作溯源：它们来自登记表和事后真值，在这些条目上测出的结果是样本内的。",
+ "groups": [
+  "sample",
+  "trials",
+  "scoring",
+  "coding",
+  "predictors",
+  "model",
+  "inference",
+  "scope"
+ ],
+ "fields": [
+  {
+   "id": "sample.quality_exclusion",
+   "group": "sample",
+   "zh": "数据质量排除：注意力题、作答时间、直线作答、技术故障；行为任务的机会水平表现、试次损失过多",
+   "en": "data-quality exclusions: attention checks, response time, straightlining, technical failures; in behavioural tasks, chance-level performance and excessive trial loss",
+   "register": [
+    "64 注意力题",
+    "64 r1 技术故障"
+   ]
+  },
+  {
+   "id": "sample.outliers",
+   "group": "sample",
+   "zh": "极端值规则",
+   "en": "rule for extreme values (none, trimming, winsorizing, exclusion)",
+   "register": []
+  },
+  {
+   "id": "sample.missing",
+   "group": "sample",
+   "zh": "缺失处理，含插补的实现",
+   "en": "missing-data handling, including how imputation is implemented",
+   "register": [
+    "I1"
+   ]
+  },
+  {
+   "id": "sample.other_exclusion",
+   "group": "sample",
+   "zh": "按表现、奖金、阶段等排除（数据质量和逐试次剔除除外）",
+   "en": "other participant exclusions by performance, payment or study phase (not data quality, not trial-level trimming)",
+   "register": [
+    "S5"
+   ]
+  },
+  {
+   "id": "sample.subgroup",
+   "group": "sample",
+   "zh": "子组合并、排除还是单列",
+   "en": "whether a subgroup is merged, excluded or analysed separately",
+   "register": [
+    "S1",
+    "S6"
+   ]
+  },
+  {
+   "id": "sample.scope",
+   "group": "sample",
+   "zh": "纳入哪些单位、状态或阶段",
+   "en": "which units, states or phases are included",
+   "register": [
+    "S2",
+    "S4"
+   ]
+  },
+  {
+   "id": "trials.selection",
+   "group": "trials",
+   "zh": "哪些试次进入分析：练习、错误、未作答、错误后试次",
+   "en": "which trials enter the analysis: practice, error, no-response and post-error trials",
+   "register": []
+  },
+  {
+   "id": "trials.rt_trimming",
+   "group": "trials",
+   "zh": "反应时的固定上下限与相对剔除规则",
+   "en": "response-time trimming: fixed bounds and relative outlier rules",
+   "register": [
+    "75 二阶段反应时 200–3000 毫秒（T0 模拟）"
+   ]
+  },
+  {
+   "id": "scoring.items",
+   "group": "scoring",
+   "zh": "量表用哪些题",
+   "en": "which items make up a scale score",
+   "register": [
+    "V2"
+   ]
+  },
+  {
+   "id": "scoring.aggregate",
+   "group": "scoring",
+   "zh": "求均值还是求和；缺几题以内仍计分；逐试次数据按被试汇总用均值还是中位数",
+   "en": "mean or sum; how many missing items still allow a score; for trial data, the per-participant summary (mean or median)",
+   "register": []
+  },
+  {
+   "id": "scoring.reverse",
+   "group": "scoring",
+   "zh": "哪些题反向计分",
+   "en": "which items are reverse-keyed",
+   "register": []
+  },
+  {
+   "id": "scoring.reliability",
+   "group": "scoring",
+   "zh": "报告 α 还是 ω",
+   "en": "which reliability coefficient is reported",
+   "register": []
+  },
+  {
+   "id": "scoring.derived",
+   "group": "scoring",
+   "zh": "派生量：差值、比例、百分点、合成分数；计分范围与中点",
+   "en": "derived quantities: differences, proportions, percentage points, composites; score range and midpoint",
+   "register": [
+    "V3",
+    "V4",
+    "71 百分点与比例"
+   ]
+  },
+  {
+   "id": "scoring.transform",
+   "group": "scoring",
+   "zh": "因变量的尺度：原始值、对数、倒数，或适合偏态数据的模型",
+   "en": "scale of the outcome: raw, log, inverse, or a model for skewed data",
+   "register": []
+  },
+  {
+   "id": "coding.reference",
+   "group": "coding",
+   "zh": "参照组",
+   "en": "reference level of a categorical predictor",
+   "register": [
+    "H7",
+    "H9"
+   ]
+  },
+  {
+   "id": "coding.contrast",
+   "group": "coding",
+   "zh": "哑变量编码还是效应编码",
+   "en": "dummy (treatment) or effect (sum) coding",
+   "register": []
+  },
+  {
+   "id": "predictor.centring",
+   "group": "predictors",
+   "zh": "是否中心化，用哪个样本的均值",
+   "en": "whether and on which sample's mean a predictor is centred",
+   "register": [
+    "H1"
+   ]
+  },
+  {
+   "id": "predictor.form",
+   "group": "predictors",
+   "zh": "按线性还是按类别进入",
+   "en": "whether a predictor enters as linear or categorical",
+   "register": [
+    "H4"
+   ]
+  },
+  {
+   "id": "predictor.terms",
+   "group": "predictors",
+   "zh": "交互模型带哪些低阶项",
+   "en": "which lower-order terms accompany an interaction",
+   "register": [
+    "H2"
+   ]
+  },
+  {
+   "id": "predictor.entry",
+   "group": "predictors",
+   "zh": "同时进入还是分开进入",
+   "en": "predictors entered together in one model or in separate models",
+   "register": [
+    "63 r3"
+   ]
+  },
+  {
+   "id": "covariates.set",
+   "group": "predictors",
+   "zh": "控制哪些协变量",
+   "en": "which covariates are controlled for",
+   "register": [
+    "33 意识形态",
+    "R2"
+   ]
+  },
+  {
+   "id": "model.family",
+   "group": "model",
+   "zh": "模型族",
+   "en": "model family (linear, logistic, ordinal, multinomial, count)",
+   "register": [
+    "H5"
+   ]
+  },
+  {
+   "id": "model.level",
+   "group": "model",
+   "zh": "分析层级",
+   "en": "level of analysis (aggregated per participant or trial level)",
+   "register": [
+    "H6"
+   ]
+  },
+  {
+   "id": "model.pooling",
+   "group": "model",
+   "zh": "各组分别拟合还是合并",
+   "en": "separate fits per group or one pooled model with shared parameters",
+   "register": [
+    "H3"
+   ]
+  },
+  {
+   "id": "model.random",
+   "group": "model",
+   "zh": "随机效应结构",
+   "en": "random-effects structure",
+   "register": [
+    "H8",
+    "63 随机斜率"
+   ]
+  },
+  {
+   "id": "model.estimator",
+   "group": "model",
+   "zh": "估计方法",
+   "en": "estimation method (ML, penalized, REML, GEE)",
+   "register": [
+    "75 Firth"
+   ]
+  },
+  {
+   "id": "inference.se",
+   "group": "inference",
+   "zh": "标准误类型",
+   "en": "type of standard errors",
+   "register": [
+    "I6"
+   ]
+  },
+  {
+   "id": "inference.test",
+   "group": "inference",
+   "zh": "检验方法",
+   "en": "which test or test variant is used",
+   "register": [
+    "I4"
+   ]
+  },
+  {
+   "id": "inference.sidedness",
+   "group": "inference",
+   "zh": "单侧还是双侧",
+   "en": "one-sided or two-sided tests",
+   "register": [
+    "I8"
+   ]
+  },
+  {
+   "id": "inference.multiplicity",
+   "group": "inference",
+   "zh": "是否校正、用什么方法、校正族多大",
+   "en": "whether to correct for multiple tests, the method and the family",
+   "register": [
+    "I2",
+    "I3",
+    "I7"
+   ]
+  },
+  {
+   "id": "inference.rule",
+   "group": "inference",
+   "zh": "什么算支持假设：阈值、等价界、前后步依赖",
+   "en": "what counts as support: thresholds, equivalence bounds, dependence between steps",
+   "register": [
+    "I3",
+    "S3"
+   ]
+  },
+  {
+   "id": "scope.analysis",
+   "group": "scope",
+   "zh": "做不做某项分析，交付成什么形式",
+   "en": "whether an analysis is done and in what form it is delivered",
+   "register": [
+    "R1-R8"
+   ]
+  }
+ ]
+}

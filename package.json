@@ -29,6 +29,7 @@
     "vendor/ars",
     "vendor/nature-skills",
     "vendor/academic-paper-skills",
+    "vendor/decisions-py",
     "vendor/windows",
     "scripts/psyclaw.mjs",
     "scripts/rebrand-pi.mjs",

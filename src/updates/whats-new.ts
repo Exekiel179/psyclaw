@@ -11,6 +11,12 @@ import { dirname } from "node:path";
  * (0.34.0-preview.6) shows its own entry if it has one, else the entry of the release it previews (0.34.0).
  */
 export const WHATS_NEW: Record<string, readonly string[]> = {
+  "0.35.0-preview.7": [
+    "决定核对（研究模式，默认开，/settings 可关）：分析完成后在后台把方案里你没定、按推荐做的选择换成其他做法重跑，贴出决定表，标明哪些选择会改变结论；目前支持 Python 分析脚本",
+    "问卷和行为任务（逐试次反应时、正确率）数据的方案会先带上固定流程题（排除、剔除、计分等），没有事先设计时按写明来源的默认做法，并报告另一种做法的结果",
+    "/settings 可以给小模型填 API key（默认 TypeSafe Jev），不用下载本机小模型；决定核对可以单独填一个 OpenAI 兼容的模型，不填就用当前对话的模型",
+    "α、单双侧、多重比较由系统内置（双侧 .05，同一研究问题内用 Holm 校正），不再问你；参照组会问你",
+  ],
   "0.35.0-preview.6": [
     "Panel 里的 CSV / TSV 文件显示成表格；点表头选中一列，会作为标签放到对话框上方，发送时写明是哪个文件的哪一列",
     "Panel 换成黑白简洁样式：浅灰侧栏、白底、黑色主按钮，颜色只留给状态提示",

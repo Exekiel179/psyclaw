@@ -67,7 +67,7 @@ import { branchOf, expandSkillCommand, findSkills, firstSentence, invokeSkill, r
 import { formatDecisionsBrief, openDecisions, readDecisions, recordAsked, recordDeviation, recordSettled } from "../../research/decisions.js";
 import { askedRows, checkProblems, PRACTICE_PATH, renderPractice, rowFor, type PracticeCheck } from "../../research/practice.js";
 import { confirmIntent, INTENT_FIELDS, intentBrief, quoted, readIntent, recordSaid, renderIntent, restateIntent } from "../../research/intent.js";
-import { decisionMark, MARK_LEGEND } from "../../research/marks.js";
+import { decisionMark, MARK_LEGEND, shownQuestion } from "../../research/marks.js";
 import { isPlanPointId, numberPoints, pointLabel, renderPlanMessage, settleFromReply, type NumberedPoint, type PlanPoint } from "../../research/plan-message.js";
 import type { WakeOptionsAnswer } from "../../panel/hub.js";
 import {
@@ -163,6 +163,8 @@ import {
 import { assertHumanVerifyGate, formatVerifyChecklist, isPlanRitualConfirm, PLAN_RITUAL_PHRASE, ensureDefaultVerifyChecklist, loadVerifyChecklist, recordHumanVerification } from "../../verify/checklist.js";
 import { formatSessionHelp, formatSessionHelpBrief } from "../../session/help.js";
 import { openResearchWorkbench } from "../../panel/workbench.js";
+import { describeEndpoint, forkcheckAvailable, forkcheckEnabled, hasProcedurePoints, procedurePointsNote, resolveDecisionEndpoint, runForkcheck, setForkcheckEnabled } from "../../analysis/fork-decisions.js";
+import { hostedDecider, hostOf, JEV_DEFAULTS, maskKey, readModelKeys, writeModelKeys, type DecisionEndpoint } from "../../router/model-keys.js";
 import { breakToolGroup, quietToolRenderer, whatsNewBanner, WorkTimer } from "../../tui/quiet-work.js";
 import { activeLang, installCommandTexts, LANGS, saveLang, type Lang } from "../../i18n.js";
 import { writePack } from "../../project/pack.js";
@@ -1511,7 +1513,16 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   // local server on 127.0.0.1:8090 by default; PSYCLAW_DECIDER_URL=off turns it off) answers each question in
   // two wordings at once; when they disagree or are unsure, or the server is not running, the session's model
   // answers in a side call that sees only the question and the text. Each judgment is logged to .psyclaw/judge.jsonl.
-  const decider = new DecisionModel();
+  const decider = new DecisionModel(undefined, undefined, undefined, hostedDecider());
+  /** The session's own model as an OpenAI-compatible endpoint for 决定核对, when it is one (12-07). */
+  const sessionEndpoint = async (ctx: unknown): Promise<DecisionEndpoint | undefined> => {
+    const c = ctx as { model?: { id?: string; api?: string; baseUrl?: string }; modelRegistry?: { getApiKeyAndHeaders?: (m: unknown) => Promise<{ ok: boolean; apiKey?: string; baseUrl?: string }> } };
+    const model = c.model;
+    if (!model?.id || model.api !== "openai-completions" || typeof c.modelRegistry?.getApiKeyAndHeaders !== "function") return undefined;
+    const auth = await c.modelRegistry.getApiKeyAndHeaders(model).catch(() => undefined);
+    const base = auth?.ok ? auth.baseUrl ?? model.baseUrl : undefined;
+    return auth?.ok && auth.apiKey && base ? { base, key: auth.apiKey, model: model.id } : undefined;
+  };
   const judge = async (
     ctx: unknown,
     purpose: string,
@@ -1611,6 +1622,8 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   };
   let planSubmitTries = 0;
   let missingTries = 0;
+  let procedureTries = 0;
+  const forkcheckStarted = new Set<string>();
   let intentGateTries = 0;
   let practiceNudges = 0;
   let askGateTries = 0;
@@ -1647,7 +1660,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   setSkillPathResolver((name) => skillRegistry.find((skill) => skill.name === name)?.location ?? bundledSkillFile(name));
   // --- brain (src/brain): knowledge pages and the researcher's confirmed preferences ------------------
   const userBrainDir = () => join(homedir(), ".psyclaw", "brain");
-  const STAGE_AREAS: Record<string, string[]> = { writing: ["writing", "figures", "reporting"], analysis: ["reporting", "figures"] };
+  const STAGE_AREAS: Record<string, string[]> = { writing: ["writing", "figures", "reporting"], analysis: ["methods", "reporting", "figures"] };
   /**
    * What the model gets from the brain each turn:
    * - in every mode (basic & research) and every folder: confirmed learned rules (/learn) in full
@@ -2141,7 +2154,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     void (async () => {
       // New versions install the local model by default (12-02, user): interactive sessions on a supported Mac,
       // in the background, once per version, never again after the researcher removed it in /settings.
-      if (ctx.hasUI && decider.enabled && PSYCLAW_DECIDER_AUTOSTART && await shouldAutoInstallDecider(PSYCLAW_VERSION).catch(() => false)) {
+      if (ctx.hasUI && decider.enabled && !decider.hosted && PSYCLAW_DECIDER_AUTOSTART && await shouldAutoInstallDecider(PSYCLAW_VERSION).catch(() => false)) {
         ctx.ui.notify(`正在后台安装本机小模型（模型约 ${DECIDER_MODEL.sizeMB} MB + 运行环境约 ${DECIDER_ENV_MB} MB，放在 ~/.psyclaw/decider/；许可 ${DECIDER_LICENSE}）。不影响你现在使用；不想要可以在 /settings → 本机小模型 卸载，以后不会再自动安装。`, "info");
         try {
           await installDecider(() => undefined);
@@ -2154,10 +2167,10 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           ctx.ui.notify(`本机小模型这次没装好（${error instanceof Error ? error.message.split("，")[0] : String(error)}），PsyClaw 照常使用你选的模型；可以在 /settings → 本机小模型 重试。`, "warning");
         }
       }
-      if (decider.enabled && PSYCLAW_DECIDER_AUTOSTART && await startDecider().catch(() => false)) {
+      if (decider.enabled && !decider.hosted && PSYCLAW_DECIDER_AUTOSTART && await startDecider().catch(() => false)) {
         for (let i = 0; i < 30 && !(await deciderRunning()); i++) await new Promise((resolve) => setTimeout(resolve, 1_000));
       }
-      if (decider.enabled) await decider.warm().catch(() => undefined);
+      if (decider.enabled && !decider.hosted) await decider.warm().catch(() => undefined);
     })();
     if (typeof ctx.cwd === "string") {
       const hasWorkspace = await hasCanonicalWorkspace(ctx.cwd).catch(() => false) || Boolean(await readActiveProject(ctx.cwd).catch(() => undefined));
@@ -2787,7 +2800,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         ...(pacer.canGoBack() ? [{ id: BACK, label: "回到上一题" }] : []),
         { id: OWN, label: "别的做法（我来写）" },
       ];
-      const prompt = [`${pointLabel(q.id)}　${q.question}`, point.why ? `选得不同会：${point.why}` : ""].filter(Boolean).join("\n");
+      const prompt = [`${pointLabel(q.id)}　${shownQuestion(q.question)}`, point.why ? `选得不同会：${point.why}` : ""].filter(Boolean).join("\n");
       const shown = q;
       const result = await ctx.ui.custom<WakeOptionsUiResult>((tui, theme, keybindings, done) => new WakeOptionsComponent(
         `${shown.group} · 第 ${at}/${total} 题`, prompt, "choice", items, false, 0, tui, theme, keybindings, done,
@@ -3610,6 +3623,63 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   // One settings page (12-02, user): PsyClaw's settings plus Pi's own engine settings under 高级 (Advanced).
   // /settings is the command; /prefs stays as an unlisted alias; Pi's page itself is /pi-settings (unlisted).
   // 本机小模型 in /settings (12-02): install with the researcher's agreement, start, stop, remove.
+  // 小模型 by API (12-07, user): a hosted System One service with a key (default TypeSafe Jev), nothing downloaded.
+  const smallModelSettings = async (ctx: ExtensionCommandContext, state: Awaited<ReturnType<typeof deciderState>>) => {
+    const keys = readModelKeys();
+    const useApi = "用 API，不下载（填 TypeSafe Jev 等托管服务的 key）";
+    const changeKey = "换 API key";
+    const stopApi = "停用 API（改用本机小模型；没有时由当前对话的模型判断）";
+    const local = "本机小模型（下载安装、启动、卸载）";
+    const options = keys.decider ? [changeKey, stopApi] : [useApi, local];
+    const picked = await ctx.ui.select(keys.decider ? `小模型：托管 API ${keys.decider.model}（${hostOf(keys.decider.url)}，key ${maskKey(keys.decider.key)}）` : "小模型：做 PsyClaw 的短判断（路由、是否批准等）。可以用托管 API，也可以下载到本机。", options);
+    if (!picked) return;
+    if (picked === local) { await deciderSettings(ctx, state); return; }
+    if (picked === stopApi) {
+      writeModelKeys({ ...keys, decider: undefined });
+      decider.configure(undefined);
+      ctx.ui.notify("已停用小模型 API。", "info");
+      return;
+    }
+    const key = (await ctx.ui.input("小模型的 API key（只存在本机 ~/.psyclaw/model-keys.json，仅你可读）", "粘贴 key 后回车"))?.trim();
+    if (!key) return;
+    const url = (await ctx.ui.input(`服务地址（回车用默认 ${JEV_DEFAULTS.url}）`, JEV_DEFAULTS.url))?.trim() || JEV_DEFAULTS.url;
+    const model = (await ctx.ui.input(`模型名（回车用默认 ${JEV_DEFAULTS.model}）`, JEV_DEFAULTS.model))?.trim() || JEV_DEFAULTS.model;
+    if (!/^https:\/\//i.test(url)) { ctx.ui.notify("服务地址要用 https://，没有保存。", "warning"); return; }
+    const hosted = { url, key, model };
+    decider.configure(hosted);
+    const probe = await decider.warm(15_000);
+    if (!probe.ok) {
+      decider.configure(hostedDecider());
+      ctx.ui.notify(`试了一次没有连通（${decider.log.at(-1)?.error ?? "无回答"}），没有保存。请检查 key 和地址。`, "warning");
+      return;
+    }
+    writeModelKeys({ ...keys, decider: hosted });
+    ctx.ui.notify(`小模型已改用 ${model}（${hostOf(url)}），试答用了 ${probe.ms} 毫秒。不用下载本机小模型。`, "info");
+  };
+  // 决定核对用的模型 (12-07, user): an OpenAI-compatible endpoint with its own key; cleared = the session's model.
+  const decisionModelSettings = async (ctx: ExtensionCommandContext) => {
+    const keys = readModelKeys();
+    const set = "填一个模型（OpenAI 兼容接口：地址、API key、模型名）";
+    const clear = "清除（跟随当前对话的模型）";
+    const picked = await ctx.ui.select("决定核对用的模型：分析完后重跑各个改法时，翻译改法、通读脚本、评审都用它。", keys.decision ? [set, clear] : [set]);
+    if (!picked) return;
+    if (picked === clear) { writeModelKeys({ ...keys, decision: undefined }); ctx.ui.notify("已清除，决定核对跟随当前对话的模型。", "info"); return; }
+    const base = (await ctx.ui.input("接口地址（含 /v1，例如 https://api.deepseek.com/v1）", "https://"))?.trim().replace(/\/+$/, "");
+    if (!base || !/^https?:\/\/[^/]+/i.test(base)) return;
+    const key = (await ctx.ui.input("API key（只存在本机 ~/.psyclaw/model-keys.json，仅你可读）", "粘贴 key 后回车"))?.trim();
+    if (!key) return;
+    const model = (await ctx.ui.input("模型名（例如 deepseek-chat）", ""))?.trim();
+    if (!model) return;
+    try {
+      const r = await fetch(`${base}/chat/completions`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key}` }, body: JSON.stringify({ model, messages: [{ role: "user", content: "Reply ok" }], max_tokens: 5 }), signal: AbortSignal.timeout(20_000) });
+      if (!r.ok) { ctx.ui.notify(`试了一次没有连通（HTTP ${r.status}），没有保存。请检查地址、key 和模型名。`, "warning"); return; }
+    } catch (error) {
+      ctx.ui.notify(`试了一次没有连通（${error instanceof Error ? error.message : String(error)}），没有保存。`, "warning");
+      return;
+    }
+    writeModelKeys({ ...keys, decision: { base, key, model } });
+    ctx.ui.notify(`决定核对改用 ${model}（${hostOf(base)}）。`, "info");
+  };
   const deciderSettings = async (ctx: ExtensionCommandContext, state: Awaited<ReturnType<typeof deciderState>>) => {
     if (state === "unsupported") {
       ctx.ui.notify("这台电脑暂不支持一键安装本机小模型（需要 Apple 芯片的 Mac）。PsyClaw 会继续用你选的模型做这些判断，功能不受影响。", "info");
@@ -3664,6 +3734,9 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         const auto = (plan?.approvalMode ?? "human") === "auto";
         const palette = activePalette();
         const deciderNow = await deciderState();
+        const forkcheckOn = await forkcheckEnabled();
+        const smallKeys = readModelKeys();
+        const forkModel = forkcheckAvailable() ? await resolveDecisionEndpoint(await sessionEndpoint(ctx)) : undefined;
         const row = {
           palette: `${L("配色", "Palette")}：${palette.label.replace("（默认）", "")}`,
           lang: `${L("界面语言", "Language")}：${en ? "English" : "中文"}`,
@@ -3671,9 +3744,11 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           telemetry: `${L("匿名产品遥测", "Anonymous telemetry")}：${telemetry ? L("开", "on") : L("关", "off")}`,
           plan: `${L("当前分析方案", "Current analysis plan")}：${auto ? L("不经批准直接执行（结果标注未经人审批）", "runs without approval (results marked unapproved)") : L("先经你批准再执行", "waits for your approval")}`,
           advanced: L("高级设置（内核：自动压缩、思考显示等，英文）", "Advanced (engine: auto-compact, thinking display…)"),
-          decider: `${L("本机小模型", "Local decision model")}：${{ running: L("运行中", "running"), installed: L("已安装，未运行", "installed, not running"), missing: L("未安装（可选）", "not installed (optional)"), unsupported: L("这台电脑暂不支持", "not supported on this computer") }[deciderNow]}`,
+          forkcheck: `${L("决定核对（分析完自动重跑，看哪些选择会改变结论）", "Decision check (re-run after the analysis)")}：${forkcheckOn ? L("开", "on") : L("关", "off")}`,
+          forkModel: `${L("决定核对用的模型", "Decision-check model")}：${forkModel ? describeEndpoint(forkModel) : L("没有可用的（请填一个）", "none available (set one)")}`,
+          decider: smallKeys.decider ? `${L("小模型", "Small decision model")}：${L("托管 API", "hosted API")} ${smallKeys.decider.model}（${hostOf(smallKeys.decider.url)}）` : `${L("本机小模型", "Local decision model")}：${{ running: L("运行中", "running"), installed: L("已安装，未运行", "installed, not running"), missing: L("未安装（可选）", "not installed (optional)"), unsupported: L("这台电脑暂不支持", "not supported on this computer") }[deciderNow]}`,
         };
-        const lines = [row.palette, row.lang, row.pet, row.telemetry, ...(plan && plan.status !== "completed" ? [row.plan] : []), row.decider, row.advanced];
+        const lines = [row.palette, row.lang, row.pet, row.telemetry, ...(plan && plan.status !== "completed" ? [row.plan] : []), ...(forkcheckAvailable() ? [row.forkcheck, row.forkModel] : []), row.decider, row.advanced];
         const choice = await ctx.ui.select(L("设置（选一项切换，Esc 退出）", "Settings (pick one to change, Esc to leave)"), lines);
         if (!choice) return;
         if (choice === row.palette) {
@@ -3692,8 +3767,13 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         } else if (choice === row.telemetry) {
           await writeTelemetryPreference({ enabled: !telemetry, noticeAcknowledged: true });
           ctx.ui.notify(telemetry ? "已关闭匿名产品遥测，下次启动不再发送。" : "已开启匿名产品遥测，下次启动生效。", "info");
+        } else if (choice === row.forkcheck) {
+          await setForkcheckEnabled(!forkcheckOn);
+          ctx.ui.notify(forkcheckOn ? "决定核对已关闭。" : "决定核对已开启：问卷和行为任务数据的方案会带上固定流程题；分析完成后自动核对。", "info");
+        } else if (choice === row.forkModel) {
+          await decisionModelSettings(ctx);
         } else if (choice === row.decider) {
-          await deciderSettings(ctx, deciderNow);
+          await smallModelSettings(ctx, deciderNow);
         } else if (choice === row.advanced) {
           const open = (globalThis as { __psyclawOpenPiSettings?: () => void }).__psyclawOpenPiSettings;
           if (typeof open === "function") open();
@@ -4306,6 +4386,13 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           const markdown = renderPractice(decisions, askedRows(decisions, intent), checks);
           mkdirSync(join(ctx.cwd, "analysis"), { recursive: true });
           writeFileSync(join(ctx.cwd, PRACTICE_PATH), markdown);
+          // 决定核对 on: the analysis is done; check in the background which of the plan's choices change a conclusion.
+          if (plan && !forkcheckStarted.has(plan.id) && forkcheckAvailable() && (await forkcheckEnabled())) {
+            forkcheckStarted.add(plan.id);
+            const scripts = [plan.scriptEntrypoint ?? "", ...checks.flatMap((c) => (c.where ?? "").split(",").map((x) => x.trim()))].filter(Boolean);
+            const planId = plan.id;
+            void sessionEndpoint(ctx).then((session) => runForkcheck(pi, ctx.cwd, planId, scripts, ctx.hasUI ? (m, k) => ctx.ui.notify(m, k) : undefined, session));
+          }
           return { content: [{ type: "text", text: [`已写入 ${PRACTICE_PATH}。Put this section at the top of the report, unchanged, and tell the researcher about every item under 我改的.`, "", markdown].join("\n") }], details: { path: PRACTICE_PATH } };
         }
         if (params.action === "answers") {
@@ -4422,6 +4509,14 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
               numbered.problems.push(`point ${i + 1} (${p.question}): the quote is not found word for word in the researcher's messages or answers. Quote them exactly, or make the point open.`);
             }
           });
+        }
+        // 决定核对 on: the fixed procedure questions for the study's kinds of data (questionnaire, behavioural task)
+        // become plan points (asked once; which kinds of data the study has is the analyst's call). The whole-plan
+        // review above already ran on this submit, so the resubmitted plan is not reviewed again.
+        if (procedureTries === 0 && submitted.length > 0 && forkcheckAvailable() && (await forkcheckEnabled())
+          && !hasProcedurePoints(submitted.map((p) => String(p.question ?? "")))) {
+          const note = procedurePointsNote();
+          if (note) { procedureTries += 1; missingTries = Math.max(missingTries, 1); numbered.problems.push(note); }
         }
         if (numbered.problems.length) {
           return { content: [{ type: "text", text: ["方案还没提交：", ...numbered.problems.map((p) => `- ${p}`), "Fix these points and submit again."].join("\n") }], details: { planId: plan.id, status: plan.status }, isError: true };
