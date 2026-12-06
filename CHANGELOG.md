@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.35.0-preview.9 - 2026-12-06（预览版，npm install -g psyclaw@preview）
+
+- 优化决定核对（ama2 / decisions）翻译、核查、重跑与回写流程
+- 明确研究者后续改选以 by=researcher 覆盖旧记录，避免做法对照误标为改动
+- 同步更新 skill-pick 后台挑选单测
+
 ## 0.35.0-preview.8 - 2026-12-06（预览版，npm install -g psyclaw@preview）
 
 - 消除输入框回车路由延迟并增加轻量提交提示
