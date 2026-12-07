@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.35.0-preview.25 - 2026-12-07（预览版，npm install -g psyclaw@preview）
+
+- /skill 管理页与研究模式下首次 /<外部skill> 点名调用时，清晰提示：专业能力型 Skill 在研究模式直接用，自带独立大流程的重型 Skill 可按 Shift+Tab 切基础模式原汁原味运行
+
 ## 0.35.0-preview.24 - 2026-12-07（预览版，npm install -g psyclaw@preview）
 
 - 新增论文规划与写作黄金搭档 academic-paper-strategist 与 academic-paper-composer（按 strategist/ 与 composer/ 子目录轻量拆包）
