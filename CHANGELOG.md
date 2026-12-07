@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.35.0-preview.15 - 2026-12-07（预览版，npm install -g psyclaw@preview）
+
+- 文献检索过滤低相关与非论文噪音，宁缺毋滥，并明确提醒与主题不贴合时直接忽略以免干扰分析方案
+- 实质核查抓出并纠正真实统计/方法错误（如双重多重比较校正）时，自动写入本机 brain 避坑候选池，并在交付收尾提醒用 /brain review 确认
+- 系统提示明确禁止在人审前反复手写 notes/HANDOFF.md，由交接流程在人审通过后自动生成一次
+
 ## 0.35.0-preview.14 - 2026-12-07（预览版，npm install -g psyclaw@preview）
 
 - 文献检索接入 OpenAlex 真实论文推荐（标题、年份、DOI 链接与 OA 标记），支持经用户授权自动下载 OA PDF 到 papers/，非 OA 给出链接与存放提示
