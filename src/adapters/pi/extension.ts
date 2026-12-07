@@ -1339,9 +1339,28 @@ async function showSkillManager(
       const intent = ((await ctx.ui.input("你主要做什么研究？（例如：问卷调查的中介分析；临床预测模型；EEG 的 ERP 分析）")) ?? "").trim();
       if (!intent) return;
       const picked = await onPick(intent);
-      ctx.ui.notify(!picked ? "没有找到本机已安装的外部 Skill（不安装外部 Skill 也可以正常使用内置科研流程）。" : picked.names.length
-        ? `按「${intent}」挑出并启用 ${picked.names.length} 个 Skill：${picked.names.join("、")}。如需更多领域工具可再看「推荐安装」，但不安装也可以（外部 Skill 效果不一定比内置流程更优）。`
-        : `按「${intent}」没有挑出需要额外启用的本机 Skill（内置科研流程已够用，不必强行安装外部 Skill）。`, "info");
+      const uninstalled = rows.filter((r) => r.source === "recommended" && !r.installed && !r.blocked);
+      const litIds = new Set(["paper-lookup", "scansci-pdf", "paper2zotero", "scholarbridge", "literature-review", "journal-frontier-radar"]);
+      const figIds = new Set(["scientific-visualization", "academic-figure-skill", "figure-generation", "beautify-chart"]);
+      const litRecs = uninstalled.filter((r) => litIds.has(r.id)).map((r) => `${r.id}（${r.stage ?? r.name}）`);
+      const figRecs = uninstalled.filter((r) => figIds.has(r.id)).map((r) => `${r.id}（${r.stage ?? r.name}）`);
+      const tokens = intent.toLowerCase().split(/[\s,，、；;]+/).filter((t) => t.length >= 2);
+      const topicRecs = uninstalled
+        .filter((r) => !litIds.has(r.id) && !figIds.has(r.id) && tokens.some((t) => `${r.id} ${r.name} ${r.stage ?? ""} ${r.description}`.toLowerCase().includes(t)))
+        .slice(0, 4)
+        .map((r) => `${r.id}（${r.stage ?? r.name}）`);
+      const recLines = [
+        ...(topicRecs.length ? [`· 与方向匹配的推荐安装：${topicRecs.join("、")}`] : []),
+        ...(litRecs.length ? [`· 文献检索与整理推荐：${litRecs.join("、")}`] : []),
+        ...(figRecs.length ? [`· 科研绘图与美化推荐：${figRecs.join("、")}`] : []),
+        ...(topicRecs.length || litRecs.length || figRecs.length ? ["  以上均可在 /skill「推荐安装」中按需安装；不安装也可以，外部 Skill 效果不一定比内置流程更优。"] : []),
+      ];
+      const head = !picked
+        ? "没有找到本机已安装的外部 Skill（内置科研流程已够用）。"
+        : picked.names.length
+          ? `按「${intent}」挑出并启用 ${picked.names.length} 个本机 Skill：${picked.names.join("、")}。`
+          : `按「${intent}」没有挑出需要额外启用的本机 Skill（内置科研流程已够用）。`;
+      ctx.ui.notify([head, ...recLines].join("\n"), "info");
       return;
     }
     if (action.type === "toggle-all") {

@@ -276,6 +276,7 @@ export function literatureTip(
     ...recLines,
     `· 更多检索入口：${links}`,
     `· 论文 PDF 请放入项目的 ${PAPERS_DIR}/ 目录（需要机构权限的文献请自行打开上方链接下载后放入）；放好后回复「继续」，或输入 @c 整理文献文件夹。`,
+    "· 文献相关推荐 Skill（可选，在 /skill「推荐安装」中按需选用，不装也可）：paper-lookup（文献检索）、scansci-pdf（全文获取）、paper2zotero（文献入库）、scholarbridge（文献质控）、literature-review（文献综述）。",
     "· 保护数据：输入 @s 从列表里选数据文件，只让分析脚本读，模型看不到内容。",
   ].join("\n");
 }
