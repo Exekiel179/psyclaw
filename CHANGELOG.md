@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.35.0-preview.19 - 2026-12-07（预览版，npm install -g psyclaw@preview）
+
+- 修复 /skill 帮我挑选与 /skill pick 写入已启用 Skill 后未自动触发资源重载（ctx.reload）导致未立即生效的问题
+
 ## 0.35.0-preview.18 - 2026-12-07（预览版，npm install -g psyclaw@preview）
 
 - 修复 /skill 帮我挑选时无进度反馈导致看起来没动静的问题，增加实时挑选进度提示并将超时缩短至 12 秒
