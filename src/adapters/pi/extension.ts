@@ -2398,7 +2398,8 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     return { action: "transform", text: result.marked.length ? `${marks.text}\n\n${secretNote(result.marked)}` : marks.text };
   });
   // "/<skill name> …" → "/skill:<name> …" (after the script-only marks, before the main handler).
-  if (!legacyTestApi && typeof pi.on === "function") pi.on("input", async (event) => {
+  let externalSkillModeTipShown = false;
+  if (!legacyTestApi && typeof pi.on === "function") pi.on("input", async (event, ctx) => {
       const match = /^\/([A-Za-z0-9][\w.-]*)(\s[\s\S]*)?$/.exec(event.text.trim());
       if (!match || match[1]!.startsWith("skill:")) return;
       await discoverMcpSkills(mcpSkillCacheDir()).catch(() => undefined);
@@ -2411,14 +2412,16 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       }
       const name = skillByName(match[1]!);
       if (!name) return;
+      const own = ownSkills.find((skill) => skill.name.toLowerCase() === name.toLowerCase());
+      if (own && !externalSkillModeTipShown && sessionMode === "research" && ctx?.hasUI) {
+        externalSkillModeTipShown = true;
+        ctx.ui.notify("提示：研究模式下外部 Skill 作为方法参考运行；若该 Skill 自带独立大流程，可按 Shift+Tab 切基础模式原汁原味运行。", "info");
+      }
       const inPiRegistry = Boolean(bundledSkillFile(name) || skillRegistry.some((skill) => skill.name === name));
-      if (!inPiRegistry) {
-        const own = ownSkills.find((skill) => skill.name.toLowerCase() === name.toLowerCase());
-        if (own) {
-          const note = `[psyclaw] The researcher explicitly invoked the local skill ${own.name} via /${own.name}. Load it now with psyclaw_skill name=${own.name} and follow it for this request.`;
-          pendingTurnNote = pendingTurnNote ? `${pendingTurnNote}\n\n${note}` : note;
-          return;
-        }
+      if (!inPiRegistry && own) {
+        const note = `[psyclaw] The researcher explicitly invoked the local skill ${own.name} via /${own.name}. Load it now with psyclaw_skill name=${own.name} and follow it for this request.`;
+        pendingTurnNote = pendingTurnNote ? `${pendingTurnNote}\n\n${note}` : note;
+        return;
       }
       return { action: "transform", text: `/skill:${name}${match[2] ?? ""}` };
     });

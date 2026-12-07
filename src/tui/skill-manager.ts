@@ -91,12 +91,16 @@ export class SkillManagerComponent {
     const installedCount = this.items.filter((item) => item.status !== "missing").length;
     const missingCount = this.items.length - installedCount;
     const summary = `本机 ${installedCount} 个（启用 ${enabled}）· 推荐 ${missingCount} 个${issues ? ` · ${issues} 个需处理` : ""}`;
+    const modeTip = this.options.toggleEnabled === false
+      ? undefined
+      : "提示：绘图/文献/审稿等专业 Skill 在研究模式直接用；自带独立大流程的重型 Skill 可按 Shift+Tab 切基础模式后 /<名> 运行。";
     const footer = this.options.footer
       ?? "↑/↓ 移动 · Space 启用/停用或安装 · p 按方向挑选 · Enter 看介绍 · Esc 关闭（外部 Skill 不安装也可）";
     const nameWidth = Math.min(32, Math.max(12, ...this.items.map((item) => item.name.length + 2)));
     const lines = [
       this.theme.fg("accent", this.theme.bold(truncateToWidth(this.options.title ?? "Skill 管理", contentWidth))),
       this.theme.fg("dim", truncateToWidth(summary, contentWidth)),
+      ...(modeTip ? [this.theme.fg("dim", truncateToWidth(modeTip, contentWidth))] : []),
       "",
     ];
 
