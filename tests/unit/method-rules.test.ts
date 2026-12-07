@@ -50,6 +50,7 @@ describe("method topic detection", () => {
     expect(methodTopicsIn("多层模型和随机截距")).toEqual(["multilevel"]);
     expect(methodTopicsIn("跑一个 SEM")).toEqual(["sem"]);
     expect(methodTopicsIn("请写 results/report.md")).toEqual(["report"]);
+    expect(methodTopicsIn("确认核查结果，生成分析报告")).toEqual(["report"]);
   });
 
   it("does not invent a topic for a generic analysis request", () => {
@@ -309,6 +310,8 @@ describe("resident method rules", () => {
     expect(byTopic.get("multilevel")).toContain("random intercept");
     expect(byTopic.get("sem")).toContain("identified");
     expect(byTopic.get("report")).toContain("JARS-Quant");
+    expect(byTopic.get("report")).toContain("附录A 分析决定"); // process records go to one appendix (12-07)
+    expect(byTopic.get("report")).toContain("正文不出现内部用语");
     expect(byTopic.get("report")).not.toContain("| Design |");
   });
 });

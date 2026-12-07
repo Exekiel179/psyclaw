@@ -45,11 +45,23 @@ describe("plan review: missing choices", () => {
     expect(plain.user).not.toContain("The whole plan");
     const review = askResearcherPrompt([], { intent: "", materials: "" }, ["RQ1 Test → Wilcoxon (researcher)"]);
     expect(review.system).toContain(`at most ${MISSING_MAX}`);
-    expect(review.user).toContain("- RQ1 Test → Wilcoxon (researcher)");
+    expect(review.user).toContain("1. RQ1 Test → Wilcoxon (researcher)");
     expect(review.user).toContain("Choices:\n(none)");
     const many = JSON.stringify({ answers: [], missing: Array.from({ length: 8 }, (_, i) => ({ rq: "RQ1", choice: `c${i}` })) });
     expect(parseMissing(many)).toHaveLength(MISSING_MAX);
     expect(parseMissing('{"missing":[{"choice":"scoring"},{"rq":"RQ2"}]}')).toEqual(["scoring"]);
     expect(parseMissing("no json")).toEqual([]);
+  });
+
+  it("asks for overlap groups and keeps only valid groups of two or more", async () => {
+    const { askResearcherPrompt, parseOverlap, OVERLAP_MAX } = await import("../../src/router/llm-judge.js");
+    const review = askResearcherPrompt([], { intent: "", materials: "" }, ["a", "b"]);
+    expect(review.user).toContain("1. a");
+    expect(review.system).toContain("overlap");
+    expect(parseOverlap('{"overlap":[{"points":[1,3],"why":"same"},{"points":[2]},{"points":[9,1]}]}', 4))
+      .toEqual([{ points: [0, 2], why: "same" }]);
+    const many = JSON.stringify({ overlap: Array.from({ length: 8 }, () => ({ points: [1, 2] })) });
+    expect(parseOverlap(many, 4)).toHaveLength(OVERLAP_MAX);
+    expect(parseOverlap("no json", 4)).toEqual([]);
   });
 });

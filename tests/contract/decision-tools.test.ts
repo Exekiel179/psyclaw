@@ -258,15 +258,23 @@ describe("decision tools", () => {
       { d: "D4", status: "done", where: "analysis/scripts/01_t.R", evidence: "rt ~ group" },
     ] }, undefined, undefined, ctx);
     const practice = compared.content[0].text;
-    expect(practice).toContain("## 做法对照");
-    expect(practice).toMatch(/### 你要的（4 项）[\s\S]*\| ● D2 \| Covariates：none \| 你定的 \| 照做 \| analysis\/scripts\/01_t.R：`covariates: none` \|/);
-    expect(practice).toMatch(/\| ● D4 \| Groups compared：比较干预组和对照组 \| 材料 \| 照做 \|/);
-    expect(practice).toMatch(/\| ● A1 \| 研究者要补的分析：by sex \| 你定的 \| 没做 \| sex was not recorded \|/);
-    expect(practice).toMatch(/\| ● I1 RQ1 \| 研究问题：Is reaction time faster/);
-    expect(practice).toMatch(/### 我补的（2 项）[\s\S]*Median RT as a robustness check[\s\S]*Equivalence test/);
-    expect(practice).toMatch(/### 我改的（1 项，请你确认）[\s\S]*\| ○ D1 \| Outliers：trim 2.5 SD \| keep all \| only 3 trials beyond 2.5 SD \|/);
-    expect(practice).toMatch(/### 这些选择你没看过（按惯例定的，1 项）[\s\S]*\| ◐ D3 \| Alpha/);
-    expect(await readFile(join(root, "notes", "practice_comparison.md"), "utf8")).toBe(practice.slice(practice.indexOf("## 做法对照")));
+    expect(practice).toContain("## 做法对照（逐项记录）");
+    expect(practice).toContain("研究者确定的 4 项中，照做 3 项，未做 1 项；分析者补充 2 项分析，改动 1 项研究者确定的做法，按惯例确定 1 项。");
+    expect(practice).toMatch(/### ● 研究者确定的做法（4 项）[\s\S]*\| D2 \| — \| Covariates \| none \| 照做 \| `analysis\/scripts\/01_t.R` \|/);
+    expect(practice).toMatch(/\| D4 \| — \| Groups compared \| 比较干预组和对照组（材料写明） \| 照做 \|/);
+    expect(practice).toMatch(/\| A1 \| — \| 研究者要补的分析 \| by sex \| 未做：sex was not recorded \|/);
+    expect(practice).toMatch(/\| I1 \| RQ1 \| 研究问题 \| Is reaction time faster/);
+    expect(practice).not.toContain("covariates: none`"); // code excerpts stay out of the appendix
+    // for the report's 附录A: what the summary must cover, and the short tables to paste
+    expect(practice).toContain("name every id in brackets: D2、D4、A1、I1、D1、D3");
+    expect(practice).toContain("Section 1 of the report lists each research-question label with one full sentence: RQ1;");
+    expect(practice).toMatch(/#### ○ 分析中改动的做法（1 项，待研究者确认）/);
+    expect(practice).toMatch(/### ○ 分析者补充的分析（2 项）[\s\S]*Median RT as a robustness check[\s\S]*Equivalence test/);
+    expect(practice).toMatch(/### ○ 分析中改动的做法（1 项，待研究者确认）[\s\S]*\| D1 \| Outliers \| trim 2.5 SD \| keep all \| only 3 trials beyond 2.5 SD \|/);
+    expect(practice).toMatch(/### ◐ 按惯例确定的做法（1 项，研究者未逐项审阅）[\s\S]*\| D3 \| Alpha \|/);
+    const record = await readFile(join(root, "notes", "practice_comparison.md"), "utf8");
+    expect(record.startsWith("## 做法对照（逐项记录）")).toBe(true);
+    expect(practice).toContain(record); // the full record, then the instructions for 附录A
   });
   it("judges a settled choice once, with the intent and materials, and escalates only on yes (11-30)", async () => {
     const { tools } = load();

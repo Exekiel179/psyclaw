@@ -58,7 +58,7 @@ const TOPIC_PATTERNS: Record<MethodTopic, RegExp> = {
   mediation: /中介|间接效应|\b(?:mediat\w*|indirect effects?)\b/i,
   multilevel: /多层|混合效应|混合模型|随机截距|随机斜率|嵌套|重复测量|被试内|日记|经验取样|逐试次|每个试次|每天|每晚|\b(?:on each trial|each trial|trial-by-trial|per trial|trials per (?:condition|block|participant)|each (?:day|night|evening|morning)|daily (?:diar(?:y|ies)|surveys?|reports?|measures?|assessments?|ratings?|questionnaires?|entries)|every day for|for \d+ (?:days|weeks)|multilevel|multi-level|hierarchical linear|mixed[- ](?:effects?|models?)|random (?:intercepts?|slopes?|effects?)|nested (?:with)?in|repeated measures?|within-(?:person|subjects?|participants?)|clustered|daily diary|diary study|experience sampling|ecological momentary|ema|trial-level|each (?:participant|person) completed (?:several|multiple|many))\b/i,
   sem: /结构方程|路径分析|验证性因子|因子分析|因子结构|因子模型|潜变量|测量模型|\b(?:[\w-]+-factor model|factor (?:model|structure)|SEM|structural equation|path (?:model|analysis)|confirmatory factor|factor analysis|latent (?:variables?|factors?)|measurement (?:model|invariance)|lavaan)\b/i,
-  report: /写报告|结果报告|report\.md|\/paper\/|HANDOFF|handoff/i,
+  report: /写报告|结果报告|分析报告|正式报告|生成报告|report\.md|\/paper\/|HANDOFF|handoff/i,
 };
 
 export function methodTopicsIn(text: string): MethodTopic[] {

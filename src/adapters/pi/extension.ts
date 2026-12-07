@@ -5,7 +5,7 @@ import {
   APPROVAL_QUESTION, APPROVAL_QUESTION_B, DecisionModel, type DeciderQuestion, type DeciderCheck,
   HAS_QUESTION_QUESTION, HAS_QUESTION_QUESTION_B, ROUTE_QUESTION, ROUTE_QUESTION_B, WRITING_SKILL_QUESTION, WRITING_SKILL_QUESTION_B,
 } from "../../router/decision-model.js";
-import { askResearcherPrompt, judgePrompt, parseAskResearcher, parseJudge, parseMissing, type SettledChoice } from "../../router/llm-judge.js";
+import { askResearcherPrompt, judgePrompt, parseAskResearcher, parseJudge, parseMissing, parseOverlap, type SettledChoice } from "../../router/llm-judge.js";
 import { isInstructionResult, isObservationEvidence, maskedPlaceholderReason, maskHeavyParts, maskToolObservationsStable, observationSettledLimit } from "./observation-mask.js";
 import { outputLogFooter, persistToolOutput } from "../../analysis/output-log.js";
 import { applyShellTimeout, isShellTimeout, moveTimeoutPrefix, scriptInCommand, ShellClock } from "../../analysis/shell-timeout.js";
@@ -65,7 +65,7 @@ import { panelHub } from "../../panel/hub.js";
 import { formatMcpListing, unwrapMcpResult } from "../../integrations/mcp-format.js";
 import { branchOf, expandSkillCommand, findSkills, firstSentence, invokeSkill, readSkillSection, skillIndexBlock, registrySkillListing, setSkillPathResolver, skillLoaded, type RegisteredSkill } from "../../session/skill-invoke.js";
 import { formatDecisionsBrief, openDecisions, readDecisions, recordAsked, recordDeviation, recordSettled } from "../../research/decisions.js";
-import { askedRows, checkProblems, PRACTICE_PATH, renderPractice, rowFor, type PracticeCheck } from "../../research/practice.js";
+import { appendixCoverage, appendixGaps, askedRows, checkProblems, PRACTICE_PATH, renderPractice, renderPracticeAppendix, rowFor, type PracticeCheck } from "../../research/practice.js";
 import { confirmIntent, INTENT_FIELDS, intentBrief, quoted, readIntent, recordSaid, renderIntent, restateIntent } from "../../research/intent.js";
 import { decisionMark, MARK_LEGEND, shownQuestion } from "../../research/marks.js";
 import { isPlanPointId, isSharedRq, numberPoints, pointLabel, renderPlanMessage, settleFromReply, stripRecommendTag, type NumberedPoint, type PlanPoint } from "../../research/plan-message.js";
@@ -1569,11 +1569,12 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   // the 8 decisions of the two paper-76 runs got the same answers in 3 of 3 repeats (2 flipped at the default).
   const askResearcherCache = new Map<string, boolean | undefined>();
   // At plan submit the same call also gets the whole plan and lists choices it leaves out (llm-judge.ts MISSING_SYSTEM).
-  const askResearcher = async (ctx: unknown, items: SettledChoice[], plan?: string[]): Promise<{ verdicts: Array<boolean | undefined>; missing: string[] }> => {
+  const askResearcher = async (ctx: unknown, items: SettledChoice[], plan?: string[]): Promise<{ verdicts: Array<boolean | undefined>; missing: string[]; overlap: Array<{ points: number[]; why: string }> }> => {
     const key = (x: SettledChoice) => `${x.question.trim()}\u0000${x.choice.trim()}`;
     const todo = [...new Map(items.filter((x) => !askResearcherCache.has(key(x))).map((x) => [key(x), x])).values()];
     const cwd = (ctx as { cwd?: string }).cwd;
     let missing: string[] = [];
+    let overlap: Array<{ points: number[]; why: string }> = [];
     if (todo.length || plan) {
       const started = Date.now();
       const registryApi = (ctx as { modelRegistry?: { complete?: (m: unknown, c: unknown, o?: unknown) => Promise<{ content?: Array<{ type: string; text?: string }>; usage?: unknown }> } }).modelRegistry;
@@ -1589,24 +1590,24 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           const context = { intent: intent ? intentBrief(intent) : "", materials: [materialsText(cwd), ...(intent?.said.map((x) => x.text) ?? [])].join("\n\n"), knowledge };
           const prompt = askResearcherPrompt(todo, context, plan);
           const reply = await Promise.race([
-            registryApi.complete(model, { systemPrompt: prompt.system, messages: [{ role: "user", content: prompt.user, timestamp: Date.now() }] }, { maxTokens: 200 + 30 * todo.length + (plan ? 600 : 0), temperature: 0 }),
+            registryApi.complete(model, { systemPrompt: prompt.system, messages: [{ role: "user", content: prompt.user, timestamp: Date.now() }] }, { maxTokens: 200 + 30 * todo.length + (plan ? 900 : 0), temperature: 0 }),
             new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 60_000)),
           ]);
           usage = reply?.usage;
           const text = (reply?.content ?? []).filter((part) => part.type === "text").map((part) => part.text ?? "").join("");
           answers = parseAskResearcher(text, todo.length);
-          if (plan) missing = parseMissing(text);
+          if (plan) { missing = parseMissing(text); overlap = parseOverlap(text, plan.length); }
         } catch { /* no answer: nothing is escalated */ }
       }
       // An unreadable answer is not cached, so a later submit can try again.
       todo.forEach((x, i) => { if (answers[i] !== undefined) askResearcherCache.set(key(x), answers[i]); });
       if (cwd && existsSync(join(cwd, ".psyclaw"))) {
         try {
-          appendFileSync(join(cwd, ".psyclaw", "judge.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), purpose: plan ? "plan-review" : "ask-researcher", by: "model", value: todo.map((x, i) => ({ question: x.question, ask: answers[i] ?? null })), ...(plan ? { missing } : {}), cached: items.length - todo.length, ms: Date.now() - started, ...(usage ? { usage } : {}) })}\n`);
+          appendFileSync(join(cwd, ".psyclaw", "judge.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), purpose: plan ? "plan-review" : "ask-researcher", by: "model", value: todo.map((x, i) => ({ question: x.question, ask: answers[i] ?? null })), ...(plan ? { missing, overlap } : {}), cached: items.length - todo.length, ms: Date.now() - started, ...(usage ? { usage } : {}) })}\n`);
         } catch { /* the log is best effort */ }
       }
     }
-    return { verdicts: items.map((x) => askResearcherCache.get(key(x))), missing };
+    return { verdicts: items.map((x) => askResearcherCache.get(key(x))), missing, overlap };
   };
   // The researcher's own messages in this session, joined (materials for RQ labels and quotes).
   const userTexts = (ctx: { sessionManager?: unknown }): string => {
@@ -2051,7 +2052,16 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           const stale = existsSync(practice) && existsSync(record) && statSync(record).mtimeMs > statSync(practice).mtimeMs + 1000;
           if (!existsSync(practice) || stale) {
             practiceNudges += 1;
-            nudgeModel(`[psyclaw] ${stale ? "做法对照 is older than the decision record" : `${report} has no 做法对照 yet`}: call psyclaw_plan action=compare with one check per item the researcher asked for, and put the section it returns at the top of ${report}.`);
+            nudgeModel(`[psyclaw] ${stale ? "做法对照 is older than the decision record" : `${report} has no 做法对照 yet`}: call psyclaw_plan action=compare with one check per item the researcher asked for, and write 附录A of ${report} from what it returns.`);
+          } else if (report.endsWith("report.md")) {
+            // 附录A is the analyst's summary: code checks it names every decision id and defines every research-question label.
+            const decisions = (await readDecisions(ctx.cwd)).filter((d) => !d.planId || d.planId === plan.id);
+            const intent = await readIntent(ctx.cwd).catch(() => undefined);
+            const gaps = appendixGaps(await readFile(join(ctx.cwd, report), "utf8"), appendixCoverage(decisions, askedRows(decisions, intent), []));
+            if (gaps.ids.length || gaps.rqs.length) {
+              practiceNudges += 1;
+              nudgeModel(`[psyclaw] ${report} does not name ${[gaps.rqs.length ? `the research questions ${gaps.rqs.join("、")} in its section 1 (list each label with one full sentence)` : "", gaps.ids.length ? `the decisions ${gaps.ids.join("、")} in 附录A (name each id in 分析决定一览)` : ""].filter(Boolean).join(" or ")}. Add them; the full record stays in ${PRACTICE_PATH}.`);
+            }
           }
         }
       }
@@ -4363,7 +4373,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         reason: Type.Optional(Type.String()),
         impact: Type.Optional(Type.Union([Type.Literal("key"), Type.Literal("intent"), Type.Literal("convention")], { description: "key: the choice changes the answer to a research question or the conclusion (at most 4 shown in full); intent: depends on what the researcher wants; convention: the field settles it" })),
         why: Type.Optional(Type.String({ description: "key points: one plain line on what changes in the conclusion depending on the choice" })),
-      }), { description: "submit: every decision point of the plan, ordered coherently (variable coding → sample/missing data → model & covariates → contrast/effect size → inference & reporting). Put shared decisions once with rq='全部' instead of repeating them across sub-RQs." })),
+      }), { description: "submit: every decision point of the plan, ordered coherently (variable coding → sample/missing data → model & covariates → contrast/effect size → inference & reporting). Put shared decisions once with rq='全部' instead of repeating them across sub-RQs; do not ask what the data already fix (no missing values, an outcome already coded 0/1), and do not split one choice into two points (sample and missing data that both only decide who is analysed)." })),
       answers: Type.Optional(Type.Array(Type.Object({
         d: Type.String({ description: "The point, e.g. D3" }),
         option: Type.Optional(Type.Number({ description: "1-based option number the researcher picked" })),
@@ -4430,7 +4440,21 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
             const planId = plan.id;
             void sessionEndpoint(ctx).then((session) => runForkcheck(pi, ctx.cwd, planId, scripts, ctx.hasUI ? (m, k) => ctx.ui.notify(m, k) : undefined, session));
           }
-          return { content: [{ type: "text", text: [`已写入 ${PRACTICE_PATH}。Put this section at the top of the report, unchanged, and tell the researcher about every item under 我改的.`, "", markdown].join("\n") }], details: { path: PRACTICE_PATH } };
+          const appendix = renderPracticeAppendix(decisions, askedRows(decisions, intent), checks);
+          return { content: [{ type: "text", text: [
+            `已写入 ${PRACTICE_PATH}（the full record, shown to the researcher below; tell them about every item under 分析中改动的做法）.`,
+            "",
+            markdown,
+            "",
+            "For the report: load report-checklist with psyclaw_skill first; it gives the structure (main text, then one appendix of process records) and the style.",
+            `Section 1 of the report lists each research-question label with one full sentence: ${appendix.coverage.rqs.join("、") || "(none)"}; the main text and the appendix then use the labels.`,
+            "附录A 分析决定 is:",
+            `1. 分析决定一览: your own plain-language summary of the researcher's decisions, grouped by analysis step (sample and missing data, coding, model, contrasts, inference, sensitivity), one row or sentence per decision with the same choice merged across research questions; name every id in brackets: ${appendix.coverage.ids.join("、")}. Do not paste the 研究者确定的做法 table; say the full record is in ${PRACTICE_PATH}.`,
+            "2. Then these parts, unchanged:",
+            "",
+            appendix.tables,
+            "State each item under 分析中改动的做法 in the main text too, in one sentence with its reason.",
+          ].join("\n") }], details: { path: PRACTICE_PATH, coverage: appendix.coverage } };
         }
         if (params.action === "answers") {
           if (!plan || !["awaiting-confirm", "ready", "reviewing"].includes(plan.status)) {
@@ -4511,6 +4535,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         // submit the same call reads the whole plan and lists up to 5 consequential choices it leaves out; the
         // plan goes back once so the analyst records them (asked once: a resubmitted plan is not reviewed again).
         let missing: string[] = [];
+        let overlap: Array<{ points: number[]; why: string }> = [];
         {
           const at = submitted.map((p, i) => ({ p, i })).filter(({ p }) => p.by === "analyst" && p.reason?.trim());
           const review = missingTries === 0 && submitted.length > 0
@@ -4519,8 +4544,18 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           const result = await askResearcher(ctx, at.map(({ p }) => ({ question: p.question, choice: p.options?.[(p.recommended ?? 1) - 1] ?? "", reason: p.reason ?? "" })), review);
           at.forEach(({ i }, k) => { if (result.verdicts[k] === true) promote.add(i); });
           missing = result.missing;
+          overlap = result.overlap;
         }
         const numbered = numberPoints(plan.id, submitted, promote);
+        // Points that ask the same choice (12-07, task3: one coding, sample, model and covariate question per
+        // sub-question). Judged by the same side call; the plan goes back once to merge them.
+        if (overlap.length) {
+          numbered.problems.push([
+            "these points ask the researcher about the same choice; merge each group into one point (rq '全部' when it is shared by several research questions):",
+            ...overlap.map((g) => `  · ${g.points.map((i) => `「${submitted[i]?.rq ? `${submitted[i]!.rq} ` : ""}${submitted[i]?.question ?? ""}」`).join(" / ")}${g.why ? `：${g.why}` : ""}`),
+          ].join("\n"));
+          if (!missing.length) missingTries += 1;
+        }
         if (missing.length) {
           missingTries += 1;
           numbered.problems.push([

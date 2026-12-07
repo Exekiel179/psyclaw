@@ -61,7 +61,7 @@ export function askResearcherPrompt(items: readonly SettledChoice[], context: { 
       ...(context.knowledge?.trim() ? ["Method knowledge (which choices are the researcher's; follow it):", context.knowledge.trim().slice(0, 6000), ""] : []),
       "Choices:",
       ...(items.length ? items.map((x, i) => `${i + 1}. ${x.question}\n   choice: ${x.choice}\n   reason: ${x.reason}`.slice(0, 1200)) : ["(none)"]),
-      ...(plan ? ["", "The whole plan (every point, whoever settled it):", ...plan.map((x) => `- ${x.slice(0, 400)}`)] : []),
+      ...(plan ? ["", "The whole plan (every point, whoever settled it):", ...plan.map((x, i) => `${i + 1}. ${x.slice(0, 400)}`)] : []),
     ].join("\n"),
   };
 }
@@ -82,11 +82,15 @@ const ASK_REPLY = 'Reply with JSON only: {"answers": [{"n": 1, "answer": "yes"|"
  * 10 it always filled the cap, so the cap is 5 and only choices that change an answer are asked for.
  */
 export const MISSING_MAX = 5;
+/** 12-07 (task3: the plan asked the same coding, sample, model and covariate questions once per sub-question). */
+export const OVERLAP_MAX = 4;
 const MISSING_SYSTEM = [
   `Second, read the whole plan and list at most ${MISSING_MAX} analysis choices that writing the analysis script will force, that no point of the plan states and the materials do not fix, and that could change the answer to a research question:`,
   "for example how answer labels are turned into numbers, how a variable enters a model (linear or categorical), how an ordinal outcome is treated, what an estimate is compared against, which test is used.",
   "Do not list a choice a point already states, details that cannot change a conclusion (software, formatting, seeds); list fewer or none if nothing like this is missing.",
-  'Reply with JSON only: {"answers": [{"n": 1, "answer": "yes"|"no"}, ...], "missing": [{"rq": "<RQ label or all>", "choice": "<the choice to be made, one line>"}]}.',
+  `Third, list at most ${OVERLAP_MAX} groups of plan points (by their number in the whole-plan list) that ask the researcher about the same choice, so one answer settles them all:`,
+  "the same question repeated for several research questions with the same options, or two points whose options decide the same thing (for example a sample point and a missing-data point that both only decide who is analysed). Do not group points that decide different things for different research questions (a different contrast per question).",
+  'Reply with JSON only: {"answers": [{"n": 1, "answer": "yes"|"no"}, ...], "missing": [{"rq": "<RQ label or all>", "choice": "<the choice to be made, one line>"}], "overlap": [{"points": [3, 5], "why": "<one line>"}]}.',
 ].join(" ");
 
 /** One true / false / undefined per item, by position n (1-based). */
@@ -115,4 +119,19 @@ export function parseMissing(reply: string): string[] {
     .filter((m) => typeof m?.choice === "string" && m.choice.trim())
     .slice(0, MISSING_MAX)
     .map((m) => `${typeof m.rq === "string" && m.rq.trim() ? `${m.rq.trim()}: ` : ""}${String(m.choice).trim()}`);
+}
+
+/** The plan review's groups of points that ask the same choice: 0-based positions in the plan list, two or more each. */
+export function parseOverlap(reply: string, count: number): Array<{ points: number[]; why: string }> {
+  let overlap: unknown;
+  try { overlap = (JSON.parse(/\{[\s\S]*\}/.exec(reply)?.[0] ?? "{}") as { overlap?: unknown }).overlap; } catch { overlap = undefined; }
+  if (!Array.isArray(overlap)) return [];
+  return overlap
+    .map((g) => g as { points?: unknown; why?: unknown })
+    .map((g) => ({
+      points: [...new Set((Array.isArray(g?.points) ? g.points : []).filter((n): n is number => Number.isInteger(n) && n >= 1 && n <= count).map((n) => n - 1))],
+      why: typeof g?.why === "string" ? g.why.trim() : "",
+    }))
+    .filter((g) => g.points.length >= 2)
+    .slice(0, OVERLAP_MAX);
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.35.0-preview.10 - 2026-12-07（预览版，npm install -g psyclaw@preview）
+
+- 分析报告改为正文加附录A–D（report-checklist 写作 skill），附录A 分析决定按步骤汇总
+- 报告第 1 节逐条列出研究问题标签，代码检查覆盖
+- 计划审阅找出问同一选择的计划点并打回合并一次；同一选择只问一次
+
 ## 0.35.0-preview.9 - 2026-12-06（预览版，npm install -g psyclaw@preview）
 
 - 优化决定核对（ama2 / decisions）翻译、核查、重跑与回写流程

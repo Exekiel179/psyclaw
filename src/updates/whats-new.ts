@@ -11,6 +11,11 @@ import { dirname } from "node:path";
  * (0.34.0-preview.6) shows its own entry if it has one, else the entry of the release it previews (0.34.0).
  */
 export const WHATS_NEW: Record<string, readonly string[]> = {
+  "0.35.0-preview.10": [
+    "分析报告改为正文加一个附录：正文用书面学术中文写，做法对照、决定核对、结果核查和可复现文件集中放在附录A–D",
+    "报告第 1 节逐条列出研究问题标签（RQ1、RQ1a …），正文和附录都用这些标签",
+    "方案里同一个选择只问一次：几个研究问题共用的选择合并成一项，数据已经定下的只说明、不再提问",
+  ],
   "0.35.0-preview.7": [
     "决定核对（研究模式，默认开，/settings 可关）：分析完成后在后台把方案里你没定、按推荐做的选择换成其他做法重跑，贴出决定表，标明哪些选择会改变结论；目前支持 Python 分析脚本",
     "问卷和行为任务（逐试次反应时、正确率）数据的方案会先带上固定流程题（排除、剔除、计分等），没有事先设计时按写明来源的默认做法，并报告另一种做法的结果",
