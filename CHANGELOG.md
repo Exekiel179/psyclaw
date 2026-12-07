@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.35.0-preview.18 - 2026-12-07（预览版，npm install -g psyclaw@preview）
+
+- 修复 /skill 帮我挑选时无进度反馈导致看起来没动静的问题，增加实时挑选进度提示并将超时缩短至 12 秒
+- 修复此前手动勾选过 Skill 后按方向挑选的结果未真正写入已启用列表的问题
+
 ## 0.35.0-preview.17 - 2026-12-07（预览版，npm install -g psyclaw@preview）
 
 - 分析常驻提示新增：禁止叠加双重多重比较校正（如 Games–Howell/Tukey HSD 不再叠 Holm/Bonferroni），并在主模型旁同步记录分布/方差/独立性假设诊断摘要
