@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.35.0-preview.27 - 2026-12-07（预览版，npm install -g psyclaw@preview）
+
+- 多子图排版硬规范：禁止最后一行孤零零只剩 1 个子图（如 13 图放 4×4 留 3 个空位），要求重选列数、按逻辑拆成两张图、用 GridSpec 居中或用共享图例/汇总框填满底行，并要求用 read 目视核查渲染后的 PNG
+
 ## 0.35.0-preview.26 - 2026-12-07（预览版，npm install -g psyclaw@preview）
 
 - 新增专用 psyclaw_install_skill 工具（浅层稀疏检出 + 自动跳过演示大图 + SKILL.md 校验），模型一步完成 Skill 安装，不再编写临时安装脚本或反复找文件
