@@ -1369,7 +1369,12 @@ async function showSkillManager(
         : picked.names.length
           ? `按「${intent}」挑出并启用 ${picked.names.length} 个本机 Skill：${picked.names.join("、")}。`
           : `按「${intent}」没有挑出需要额外启用的本机 Skill（内置科研流程已够用）。`;
-      ctx.ui.notify([head, ...recLines].join("\n"), "info");
+      const summary = [head, ...recLines].join("\n");
+      if (picked && picked.names.length > 0) {
+        await notifyAfterSkillChange(ctx, `${summary}\n`, "info");
+      } else {
+        ctx.ui.notify(summary, "info");
+      }
       return;
     }
     if (action.type === "toggle-all") {
@@ -3385,10 +3390,14 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           if (picked && picked.names.length > 0) {
             await chooseLocalSkills(ctx.cwd, picked.names, "auto", intent).catch(() => undefined);
             skillState = await readUserSkillState(ctx.cwd).catch(() => skillState);
+            await notifyAfterSkillChange(
+              ctx,
+              `按「${intent}」挑出并启用 ${picked.names.length} 个 Skill：${picked.names.join("、")}。`,
+              "info",
+            );
+          } else {
+            ctx.ui.notify(!picked ? "没有找到本地 skill。" : `按「${intent}」没有挑出用得上的本地 skill。`, "info");
           }
-          ctx.ui.notify(!picked ? "没有找到本地 skill。" : picked.names.length
-            ? `按「${intent}」挑出 ${picked.names.length} 个 skill：${picked.names.join("、")}。模型只看到它们的名字和一句话说明，需要时再按节读；其余的连说明都不载入。`
-            : `按「${intent}」没有挑出用得上的本地 skill。`, "info");
         } catch (error) { await notifyError(ctx, error); }
         return;
       }
