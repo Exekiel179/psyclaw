@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.35.0-preview.23 - 2026-12-07（预览版，npm install -g psyclaw@preview）
+
+- 将 Yuan1z0825/nature-skills 拆包出 6 个轻量核心子 Skill（nature-figure、nature-social-science、nature-writing、nature-polishing、nature-paper2word、nature-paper2ppt），跳过 33MB 示例图秒装
+- 统一整理全部推荐 Skill 为 8 大清晰分类（科研绘图、文献检索、论文写作、审稿与核验、文档与汇报、社科与方法、生理信号、效率工具），并在 /skill 挑选时精准匹配
+- 在 /plugin 保留 nature-skills 与 K-Dense 原仓库整包备用并标注轻量拆包提示
+
 ## 0.35.0-preview.22 - 2026-12-07（预览版，npm install -g psyclaw@preview）
 
 - 清理 /skill 推荐列表：移除 zotero-translators 与 scansci-pdf，并在通用 /skill 列表隐藏未安装的 MNE-MCP 配套子 Skill（保留 /biosignal 正常可用）
