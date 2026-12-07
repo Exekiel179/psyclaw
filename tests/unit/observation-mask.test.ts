@@ -224,9 +224,35 @@ describe("stable observation mask", () => {
   it("keeps a longer cache prefix than the sliding window on a 16-call trajectory", () => {
     const sliding = replay(maskToolObservations);
     const stable = replay(maskToolObservationsStable);
-    console.log(`observation-mask comparison chars sent=${sliding.sent}->${stable.sent} cacheHit=${sliding.hit}->${stable.hit} cacheMiss=${sliding.miss}->${stable.miss} hitRate=${sliding.hitRate.toFixed(3)}->${stable.hitRate.toFixed(3)}`);
+    const batched = replay((msgs) => maskToolObservationsStable(msgs, { batchTurns: 4 }));
+    console.log(`observation-mask comparison chars sent=${sliding.sent}->${stable.sent}->${batched.sent} cacheHit=${sliding.hit}->${stable.hit}->${batched.hit} cacheMiss=${sliding.miss}->${stable.miss}->${batched.miss} hitRate=${sliding.hitRate.toFixed(3)}->${stable.hitRate.toFixed(3)}->${batched.hitRate.toFixed(3)}`);
     expect(stable.sent).toBeLessThan(sliding.sent);
     expect(stable.miss).toBeLessThan(sliding.miss);
     expect(stable.hitRate).toBeGreaterThan(sliding.hitRate);
+    expect(batched.miss).toBeLessThan(stable.miss);
+    expect(batched.hitRate).toBeGreaterThan(stable.hitRate);
+  });
+
+  it("folds in batches of batchTurns so intermediate turns keep an identical prefix", () => {
+    const big = (n: number) => `${String(n).repeat(4_000)}END-${n}`;
+    const turn = (n: number): MaskableMessage[] => [{ role: "assistant", content: `a${n}` }, tool("bash", big(n))];
+    const h3 = [{ role: "user", content: "go" }, ...turn(1), ...turn(2), ...turn(3)];
+    const h4 = [...h3, ...turn(4)];
+    const h5 = [...h4, ...turn(5)];
+    const h6 = [...h5, ...turn(6)];
+    const m3 = maskToolObservationsStable(h3, { batchTurns: 4 });
+    const m4 = maskToolObservationsStable(h4, { batchTurns: 4 });
+    const m5 = maskToolObservationsStable(h5, { batchTurns: 4 });
+    const m6 = maskToolObservationsStable(h6, { batchTurns: 4 });
+    // Turns 1..4 stay whole (zero prefix invalidation between turn 3 and turn 4)
+    expect(text(m3[2])).toBe(big(1));
+    expect(text(m4[2])).toBe(big(1));
+    // Turn 5 crosses the 4-turn epoch boundary: turns 1..4 fold once together
+    expect(text(m5[2])).toContain("psyclaw:observation-masked omitted");
+    expect(text(m5[8])).toContain("psyclaw:observation-masked omitted");
+    expect(text(m5[10])).toBe(big(5));
+    // Turn 6 keeps the exact same folded prefix as turn 5
+    expect(text(m6[2])).toBe(text(m5[2]));
+    expect(text(m6[10])).toBe(big(5));
   });
 });

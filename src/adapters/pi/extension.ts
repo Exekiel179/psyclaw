@@ -7,7 +7,7 @@ import {
   ROUTE_QUESTION, ROUTE_QUESTION_B, WRITING_SKILL_QUESTION, WRITING_SKILL_QUESTION_B,
 } from "../../router/decision-model.js";
 import { askResearcherPrompt, judgePrompt, parseAskResearcher, parseJudge, parseMissing, parseOverlap, type SettledChoice } from "../../router/llm-judge.js";
-import { isInstructionResult, isObservationEvidence, maskedPlaceholderReason, maskHeavyParts, maskToolObservationsStable, observationSettledLimit } from "./observation-mask.js";
+import { isInstructionResult, isObservationEvidence, maskedPlaceholderReason, maskHeavyParts, maskToolObservationsStable, OBSERVATION_MASK, observationSettledLimit } from "./observation-mask.js";
 import { outputLogFooter, persistToolOutput } from "../../analysis/output-log.js";
 import { applyShellTimeout, isShellTimeout, moveTimeoutPrefix, scriptInCommand, ShellClock } from "../../analysis/shell-timeout.js";
 import { decisionPointsNotice } from "../../analysis/decision-points.js";
@@ -1662,7 +1662,11 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   setSkillPathResolver((name) => skillRegistry.find((skill) => skill.name === name)?.location ?? bundledSkillFile(name));
   // --- brain (src/brain): knowledge pages and the researcher's confirmed preferences ------------------
   const userBrainDir = () => join(homedir(), ".psyclaw", "brain");
-  const STAGE_AREAS: Record<string, string[]> = { writing: ["writing", "figures", "reporting"], analysis: ["methods", "reporting", "figures"] };
+  const STAGE_AREAS: Record<string, string[]> = {
+    writing: ["writing", "figures", "reporting"],
+    analysis: ["methods", "reporting", "figures"],
+    all: ["methods", "writing", "figures", "reporting"],
+  };
   /**
    * What the model gets from the brain each turn:
    * - in every mode (basic & research) and every folder: confirmed learned rules (/learn) in full
@@ -1675,7 +1679,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     const learned = learnedMemoryPrompt(pages);
     let knowHow = "";
     if (mode !== "basic") {
-      const areas = STAGE_AREAS[stage ?? ""] ?? ["writing", "figures", "reporting"];
+      const areas = STAGE_AREAS[stage ?? "all"] ?? STAGE_AREAS.all!;
       // The full index (one line with a gist per page) when it fits; else page names per area; never cut mid-list.
       const full = brainIndex(pages, { areas });
       const index = full.length <= 2_500 ? full : brainIndex(pages, { areas, titlesOnly: true });
@@ -2101,9 +2105,11 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     const restored = restoreSessionMode(ctx?.sessionManager);
     sessionMode = restored;
     syncModeTools(restored);
-    let modeBlock = sessionModePrompt(restored, restored === "research" ? restoreStage(ctx?.sessionManager) : undefined);
+    // Keep the research systemPrompt prefix invariant across stage transitions (undefined → analysis → writing)
+    // so provider prompt caching does not suffer a full ~12k cache miss on turn 2 or when switching stages.
+    let modeBlock = sessionModePrompt(restored);
     if (ctx?.cwd) {
-      const block = await brainPromptBlock(ctx.cwd, restored === "research" ? restoreStage(ctx?.sessionManager) : undefined, restored).catch(() => "");
+      const block = await brainPromptBlock(ctx.cwd, undefined, restored).catch(() => "");
       if (block) modeBlock = `${modeBlock}\n\n${block}`;
     }
     if (restored === "research" && ctx?.cwd) {
@@ -2760,7 +2766,8 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     }
   }));
   if (!legacyTestApi && typeof pi.on === "function") pi.on("context", (event) => {
-    const messages = maskHeavyParts(maskToolObservationsStable(event.messages));
+    const batch = { batchTurns: OBSERVATION_MASK.batchTurns };
+    const messages = maskHeavyParts(maskToolObservationsStable(event.messages, batch), batch);
     if (messages === event.messages) return;
     return { messages };
   });

@@ -27,9 +27,23 @@ export const OBSERVATION_MASK = {
   recentChars: 12_000,
   staleHeadChars: 480,
   staleTailChars: 1_600,
+  /** Fold older tool observations and heavy parts once every N assistant turns to preserve prompt cache prefixes. */
+  batchTurns: 4,
 } as const;
 
 type ObservationMaskOptions = Partial<typeof OBSERVATION_MASK>;
+
+function foldBoundaryIndex(messages: readonly MaskableMessage[], batchTurns = 1): number {
+  const step = Math.max(1, Math.floor(batchTurns));
+  const assistants: number[] = [];
+  for (let index = 0; index < messages.length; index += 1) {
+    if (messages[index]?.role === "assistant") assistants.push(index);
+  }
+  if (assistants.length === 0) return -1;
+  if (step === 1) return assistants[assistants.length - 1]!;
+  const sealed = Math.floor(Math.max(0, assistants.length - 1) / step) * step;
+  return sealed > 0 ? assistants[sealed]! : -1;
+}
 
 export const OBSERVATION_EVIDENCE_TOOLS = new Set([
   "psyclaw_data_profile",
@@ -217,10 +231,7 @@ export function maskToolObservationsStable<T extends MaskableMessage>(
   const recentHead = Math.floor(recentChars / 3);
   const recentTail = recentChars - recentHead;
 
-  let lastAssistant = -1;
-  for (let index = 0; index < messages.length; index += 1) {
-    if (messages[index]?.role === "assistant") lastAssistant = index;
-  }
+  const lastAssistant = foldBoundaryIndex(messages, options?.batchTurns ?? 1);
 
   const indexes: number[] = [];
   const texts: string[] = [];
@@ -332,11 +343,11 @@ function clipArgs(value: unknown, depth = 0): { value: unknown; changed: boolean
  * wrote to a file). Both are dropped before the last assistant message only, the same
  * boundary as maskToolObservationsStable, so the newest turn keeps them whole.
  */
-export function maskHeavyParts<T extends MaskableMessage>(messages: readonly T[]): T[] {
-  let lastAssistant = -1;
-  for (let index = 0; index < messages.length; index += 1) {
-    if (messages[index]?.role === "assistant") lastAssistant = index;
-  }
+export function maskHeavyParts<T extends MaskableMessage>(
+  messages: readonly T[],
+  options?: { batchTurns?: number },
+): T[] {
+  const lastAssistant = foldBoundaryIndex(messages, options?.batchTurns ?? 1);
   if (lastAssistant < 0) return messages as T[];
   let changed = false;
   const next = messages.slice() as T[];
