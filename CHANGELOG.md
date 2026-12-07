@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.35.0-preview.14 - 2026-12-07（预览版，npm install -g psyclaw@preview）
+
+- 文献检索接入 OpenAlex 真实论文推荐（标题、年份、DOI 链接与 OA 标记），支持经用户授权自动下载 OA PDF 到 papers/，非 OA 给出链接与存放提示
+- 彻底消除 psyclaw_ask 原始调用泄漏，折叠静默内部软重试，去掉进度条假预计时间并精简状态文案
+- 扩展流程性元问题过滤（文献检索、结果核查范围等），避免污染决定记录导致交付后重跑做法对照；决定核对自动兜底扫描 analysis/scripts/*.py
+- 方案确认面板聚焦项自动换行显示完整内容，未勾选时首次 Enter 防误触提示；报告交付收尾增加导出 Word 文档选项
+- /skill 管理页新增「帮我按研究方向挑选」快捷行与 p 快捷键，明确提示外部 Skill 不安装也可；新增 nature-review-studio 推荐条目与外部 Skill 兼容桥接及错误学习写入本机 brain
+
 ## 0.35.0-preview.13 - 2026-12-07（预览版，npm install -g psyclaw@preview）
 
 - 研究模式 systemPrompt 与脑库索引在阶段切换时保持前缀不变，消除开场第 2 轮及切换研究阶段时的全量缓存失效
