@@ -10,8 +10,8 @@ import { Container, Text, truncateToWidth, visibleWidth, wrapTextWithAnsi } from
 
 type Renderers = ToolRenderers;
 
-/** Tools whose rows carry interactive prompts for the researcher: never folded. */
-const KEEP_FULL = /(^|_)ask$/;
+/** Tools whose rows carry interactive prompts for the researcher: none bypass quiet rendering so raw tool args never leak. */
+const KEEP_FULL = /^$/u;
 
 function str(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
@@ -186,7 +186,8 @@ export function quietToolRenderer(toolName: string, next: () => Renderers | unde
       if (context?.isError) {
         const line = firstLine(result);
         if (!line) return new Container();
-        if (isSoftRetry(result)) return new Text(theme.fg("dim", `    提示：${line}`), 0, 0);
+        // Soft internal format retries (e.g. plan/compare validation) should stay silent in folded mode.
+        if (isSoftRetry(result)) return new Container();
         return new Text(theme.fg("warning", `    提醒：${line}`), 0, 0);
       }
       return new Container();
@@ -195,20 +196,7 @@ export function quietToolRenderer(toolName: string, next: () => Renderers | unde
 }
 
 /** Phrases for the stretches with no tool running (the model is thinking or writing). */
-const IDLE_PHRASES = ["琢磨中", "理一理思路", "翻翻笔记", "斟酌措辞", "想一想下一步"];
-
-/** Rough expected duration hint for heavier stages so long waits feel predictable. */
-function stageEstimate(toolName: string, args: unknown): string | undefined {
-  const file = fileOf(args) ?? "";
-  if (toolName === "psyclaw_check") return "通常约 1–2 分钟";
-  if (toolName === "psyclaw_plan" || toolName === "psyclaw_intent") return "通常约 30–90 秒";
-  if ((toolName === "write" || toolName === "edit") && /report|handoff|table|manuscript/i.test(file)) return "写作通常约 1–3 分钟";
-  if (toolName === "bash" || toolName === "powershell") {
-    const cmd = str((args as { command?: unknown })?.command) ?? "";
-    if (/\.(?:py|r|R|jl)\b/.test(cmd)) return "视数据量约 10–60 秒";
-  }
-  return undefined;
-}
+const IDLE_PHRASES = ["思考中", "整理下一步", "整理思路", "斟酌措辞"];
 
 type WorkUi = { setWorkingMessage?: (message?: string) => void; setStatus?: (key: string, text: string | undefined) => void };
 
@@ -217,7 +205,6 @@ export class WorkTimer {
   private startedAt: number | undefined;
   private activity: string | undefined;
   private lastActivity: string | undefined;
-  private estimate: string | undefined;
   private timer: ReturnType<typeof setInterval> | undefined;
   private ui: WorkUi | undefined;
   private idle = 0;
@@ -230,7 +217,6 @@ export class WorkTimer {
     this.startedAt = this.now();
     this.activity = undefined;
     this.lastActivity = undefined;
-    this.estimate = undefined;
     this.idle = 0;
     this.ui?.setStatus?.("psyclaw-work", undefined);
     this.render();
@@ -242,7 +228,6 @@ export class WorkTimer {
     if (this.startedAt === undefined) return;
     this.activity = toolActivity(toolName, args);
     this.lastActivity = this.activity;
-    this.estimate = stageEstimate(toolName, args) ?? this.estimate;
     this.render();
   }
 
@@ -268,9 +253,8 @@ export class WorkTimer {
   message(): string | undefined {
     if (this.startedAt === undefined) return undefined;
     const elapsed = formatDuration(this.now() - this.startedAt);
-    const phrase = this.activity
-      ?? (this.lastActivity ? `刚完成「${this.lastActivity}」，整理下一步` : IDLE_PHRASES[this.idle % IDLE_PHRASES.length]);
-    return this.estimate ? `${phrase} · ${elapsed}（${this.estimate}）` : `${phrase} · ${elapsed}`;
+    const phrase = this.activity ?? IDLE_PHRASES[this.idle % IDLE_PHRASES.length];
+    return `${phrase} · ${elapsed}`;
   }
 
   private render(): void {

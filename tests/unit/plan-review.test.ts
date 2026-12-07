@@ -32,8 +32,11 @@ describe("plan review panel (12-01)", () => {
     expect(text).not.toContain("不必全看");
   });
 
-  it("lets Enter go on without touching anything", () => {
+  it("arms confirmation on first Enter when nothing was ticked, and submits on second Enter", () => {
     const { c, result } = make();
+    c.handleInput("\r");
+    expect(result()).toBeUndefined();
+    expect(c.render(120).join("\n")).toContain("尚未按空格逐条勾选：再按一次 Enter");
     c.handleInput("\r");
     expect(result()).toEqual({ type: "submit", agreed: [], changed: [], seen: 1 });
   });

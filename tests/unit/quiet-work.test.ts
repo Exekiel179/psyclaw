@@ -25,12 +25,14 @@ describe("quiet work display", () => {
     expect(render(r.renderResult!({ content: [{ type: "text", text: "diff…" }] } as any, { expanded: false, isPartial: false }, theme, folded as any))).toBe("");
     const failed = { expanded: false, isError: true };
     expect(render(r.renderResult!({ content: [{ type: "text", text: "\nNo such file\nmore" }] } as any, { expanded: false, isPartial: false }, theme, failed as any))).toBe("提醒：No such file");
-    expect(render(r.renderResult!({ content: [{ type: "text", text: "方案还没提交：这些研究问题的决定点少于 3 项：RQ1A。" }] } as any, { expanded: false, isPartial: false }, theme, failed as any))).toBe("提示：方案还没提交：这些研究问题的决定点少于 3 项：RQ1A。");
+    expect(render(r.renderResult!({ content: [{ type: "text", text: "方案还没提交：这些研究问题的决定点少于 3 项：RQ1A。" }] } as any, { expanded: false, isPartial: false }, theme, failed as any))).toBe("");
     const open = { expanded: true };
     expect(render(r.renderCall!({}, theme, open as any))).toBe("FULL CALL");
     expect(render(r.renderResult!({ content: [] } as any, { expanded: true, isPartial: false }, theme, open as any))).toBe("FULL DIFF");
-    // Interactive ask prompts are never folded; psyclaw_intent folds like psyclaw_plan so internal instructions stay hidden.
-    expect(quietToolRenderer("psyclaw_ask", () => base)).toBe(base);
+    // psyclaw_ask and psyclaw_intent both fold cleanly so internal tool arguments stay hidden.
+    const ask = quietToolRenderer("psyclaw_ask", () => base)!;
+    expect(ask).not.toBe(base);
+    expect(render(ask.renderCall!({ title: "选择结果核查范围" }, theme, { expanded: false, isError: false } as any))).toBe("· 等你作答");
     const intent = quietToolRenderer("psyclaw_intent", () => base)!;
     expect(intent).not.toBe(base);
     expect(render(intent.renderCall!({ action: "restate", items: [] }, theme, { expanded: false, isError: false } as any))).toBe("· 整理研究意图");
@@ -67,12 +69,12 @@ describe("quiet work display", () => {
     const status: Record<string, string | undefined> = {};
     const timer = new WorkTimer(() => now);
     timer.start({ setWorkingMessage: (m) => shown.push(m), setStatus: (k, t) => { status[k] = t; } });
-    expect(timer.message()).toBe("琢磨中 · 0秒");
+    expect(timer.message()).toBe("思考中 · 0秒");
     now = 65_000;
     timer.toolStarted("bash", { command: "python 03_plot_task2.py" });
-    expect(shown.at(-1)).toBe("画图中（03_plot_task2.py） · 1分05秒（视数据量约 10–60 秒）");
+    expect(shown.at(-1)).toBe("画图中（03_plot_task2.py） · 1分05秒");
     timer.toolEnded();
-    expect(timer.message()).toBe("刚完成「画图中（03_plot_task2.py）」，整理下一步 · 1分05秒（视数据量约 10–60 秒）");
+    expect(timer.message()).toBe("整理下一步 · 1分05秒");
     now = 90_000;
     timer.stop(undefined);
     expect(status["psyclaw-work"]).toBe("上一轮用时 1分30秒");

@@ -21,7 +21,7 @@ import { isUserSkillFile, skillCommandName, withResearchSkillNote } from "../../
 import { markScriptOnly, parseSecretMarks, secretNote } from "../../safety/secret-marks.js";
 import { DEFAULT_PAPERS_DIR, PAPER_PICK_THRESHOLD, compileNote, filterPapersByWords, mostRecentPapers, narrowScan, newPapersInDefaultDir, newPapersQuestion, parseCompileMarks, scanCompileDirectories, type DirectoryScanResult } from "../../knowledge-map/compile-marks.js";
 import { atMarkSuggestions } from "./at-mark-completion.js";
-import { literaturePromptBlock, literatureTip, loadKnowledgeGraph, loadLiteratureRegistry, lookupLiterature, renderLiteratureResult } from "../../knowledge-map/literature.js";
+import { downloadOaPaper, literaturePromptBlock, literatureTip, loadKnowledgeGraph, loadLiteratureRegistry, lookupLiterature, PAPERS_DIR, renderLiteratureResult, searchOpenAlexPapers } from "../../knowledge-map/literature.js";
 import { appendApproval, approvalInputDigest, bootstrapProject, ensureProjectBinding, hasCanonicalWorkspace, runInstitutionalFulltext, runLiteratureReview, runExpertReview, runAnalysisDelegation, runWritingReview, runMetaAnalysis, createStageRunner, exportAcademicDocument, recordCitationUse } from "../../index.js";
 import { parseInitArgs } from "./init-args.js";
 import { runPlanWithPi } from "../../orchestration/pi-executor.js";
@@ -816,7 +816,7 @@ export function skillSourceLabel(path: string | undefined, cwd = process.cwd()):
   const home = homedir().replace(/\\/g, "/");
   if (p.startsWith(`${cwd.replace(/\\/g, "/")}/`)) return "本项目";
   const rules: Array<[string, string]> = [
-    ["/.claude/", "Claude Code"], ["/.codex/", "Codex"], ["/.agents/", "通用目录 .agents"],
+    ["/.claude/", "Claude Code"], ["/.codex/", "Codex"], ["/.agents/", "共享目录 (~/.agents)"],
     ["/.config/opencode/", "OpenCode"], ["/.cursor/", "Cursor"], ["/.hermes/", "Hermes"], ["/.psyclaw/", "PsyClaw"],
   ];
   for (const [needle, label] of rules) if (p.startsWith(home) && p.includes(needle)) return label;
@@ -857,8 +857,16 @@ export function skillManagerItems(rows: SkillManagerRow[], served: ReturnType<ty
 }
 
 async function openSkillManager(ctx: ExtensionCommandContext, rows: SkillManagerRow[]): Promise<SkillManagerAction> {
+  const pickRow: SkillManagerItem = {
+    id: "__pick__",
+    group: "快捷挑选",
+    tag: "Space / Enter 立即挑选",
+    name: "✦ 帮我按研究方向挑选 Skill",
+    description: "输入你的研究方向，自动从本机已有 Skill 里挑出适配项；推荐列表中的外部 Skill 不安装也可以，效果不一定比内置流程更优。",
+    status: "disabled",
+  };
   return ctx.ui.custom((tui, theme, keybindings, done) => (
-    new SkillManagerComponent(skillManagerItems(rows, knownMcpSkills()), tui, theme, keybindings, done)
+    new SkillManagerComponent([pickRow, ...skillManagerItems(rows, knownMcpSkills())], tui, theme, keybindings, done)
   ));
 }
 
@@ -1048,7 +1056,7 @@ async function showMcpManager(pi: ExtensionAPI, ctx: ExtensionCommandContext): P
   while (true) {
     const rows = await mcpManagerRows(ctx.cwd, await readRecommendationState(ctx.cwd));
     const action = await openMcpManager(ctx, rows);
-    if (action.type === "close") return;
+    if (action.type === "close" || action.type === "pick") return;
     if (action.type === "toggle-all") {
       for (const row of rows) {
         if (row.source === "user" && row.userEntry) await setUserMcpEnabled(row.userEntry, action.enabled);
@@ -1304,7 +1312,11 @@ async function showBiosignalPack(pi: ExtensionAPI, ctx: ExtensionCommandContext)
   await queueBiosignalPackInstall(pi, ctx, plan);
 }
 
-async function showSkillManager(pi: ExtensionAPI, ctx: ExtensionCommandContext): Promise<void> {
+async function showSkillManager(
+  pi: ExtensionAPI,
+  ctx: ExtensionCommandContext,
+  onPick?: (intent: string) => Promise<{ names: string[] } | undefined>,
+): Promise<void> {
   if (!ctx.hasUI || typeof ctx.ui.custom !== "function") {
     const state = await readRecommendationState(ctx.cwd);
     const rows = await skillManagerRows(ctx.cwd, state);
@@ -1322,6 +1334,16 @@ async function showSkillManager(pi: ExtensionAPI, ctx: ExtensionCommandContext):
     const rows = await skillManagerRows(ctx.cwd, state);
     const action = await openSkillManager(ctx, rows);
     if (action.type === "close") return;
+    if (action.type === "pick") {
+      if (!onPick || !ctx.hasUI || typeof ctx.ui.input !== "function") return;
+      const intent = ((await ctx.ui.input("你主要做什么研究？（例如：问卷调查的中介分析；临床预测模型；EEG 的 ERP 分析）")) ?? "").trim();
+      if (!intent) return;
+      const picked = await onPick(intent);
+      ctx.ui.notify(!picked ? "没有找到本机已安装的外部 Skill（不安装外部 Skill 也可以正常使用内置科研流程）。" : picked.names.length
+        ? `按「${intent}」挑出并启用 ${picked.names.length} 个 Skill：${picked.names.join("、")}。如需更多领域工具可再看「推荐安装」，但不安装也可以（外部 Skill 效果不一定比内置流程更优）。`
+        : `按「${intent}」没有挑出需要额外启用的本机 Skill（内置科研流程已够用，不必强行安装外部 Skill）。`, "info");
+      return;
+    }
     if (action.type === "toggle-all") {
       const managed = rows.filter((row) => row.source === "recommended" && row.installed && !row.blocked);
       const locals = rows.filter((row) => row.source === "local");
@@ -3329,7 +3351,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         } catch (error) { await notifyError(ctx, error); }
         return;
       }
-      try { await showSkillManager(pi, ctx); } catch (error) { await notifyError(ctx, error); }
+      try { await showSkillManager(pi, ctx, (intent) => pickSkillsFor(ctx, intent)); } catch (error) { await notifyError(ctx, error); }
     },
   });
 
@@ -3919,7 +3941,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
             "choice",
             [
               { id: "continue", label: "1. 先按领域惯例继续制定方案（推荐）" },
-              { id: "download", label: "2. 我先去下载几篇类似文献（显示检索链接，放进 papers/ 后再继续）" },
+              { id: "download", label: "2. 先检索几篇相近论文（展示推荐文章与链接，支持授权下载 OA 全文到 papers/）" },
             ],
             false,
             0,
@@ -3931,13 +3953,53 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           ));
           const picked = choice && choice.type === "submit" ? choice.selectedIds[0] : "continue";
           if (picked === "download") {
-            ctx.ui.notify(literatureTip(result), "info");
+            const papers = await searchOpenAlexPapers(params.query, 5);
+            ctx.ui.notify(literatureTip(result, papers), "info");
+            const oaPapers = papers.filter((p) => p.oaPdfUrl);
+            const downloaded: string[] = [];
+            const failed: string[] = [];
+            if (oaPapers.length > 0 && typeof ctx.ui.custom === "function") {
+              const auth = await ctx.ui.custom<WakeOptionsUiResult>((tui, theme, keybindings, done) => new WakeOptionsComponent(
+                "授权下载开放获取（OA）全文",
+                `在以上推荐文献中找到 ${oaPapers.length} 篇开放获取（OA）PDF。是否授权 PsyClaw 将它们下载到项目的 ${PAPERS_DIR}/ 目录？（需要机构权限的文献仍请自行点击链接下载并放入 ${PAPERS_DIR}/）`,
+                "choice",
+                [
+                  { id: "authorize", label: `1. 授权下载这 ${oaPapers.length} 篇 OA 全文到 ${PAPERS_DIR}/` },
+                  { id: "manual", label: "2. 不自动下载，我自己去下载" },
+                ],
+                false,
+                0,
+                tui,
+                theme,
+                keybindings,
+                done,
+                0,
+              ));
+              if (auth && auth.type === "submit" && auth.selectedIds[0] === "authorize") {
+                for (const p of oaPapers) {
+                  const dl = await downloadOaPaper(cwd, p);
+                  if (dl.ok && dl.relativePath) downloaded.push(dl.relativePath);
+                  else failed.push(`${p.title}（${dl.error ?? "下载失败"}）`);
+                }
+                const summaryLines = [
+                  ...(downloaded.length ? [`已下载 ${downloaded.length} 篇 OA 全文到 ${PAPERS_DIR}/：`, ...downloaded.map((f) => `  · ${f}`)] : []),
+                  ...(failed.length ? [`以下 OA 链接未能直接下载 PDF（可点击上方链接手动下载放入 ${PAPERS_DIR}/）：`, ...failed.map((f) => `  · ${f}`)] : []),
+                ];
+                if (summaryLines.length) ctx.ui.notify(summaryLines.join("\n"), downloaded.length ? "info" : "warning");
+              }
+            }
+            const gated = papers.filter((p) => !p.oaPdfUrl);
             return {
               content: [{
                 type: "text",
-                text: "The researcher chose to download similar papers into papers/ first. Search links have already been shown. Reply in one short, polite sentence letting them know you will wait while they put PDFs into papers/ (and they can reply '继续' once ready), then stop and wait.",
+                text: [
+                  `The researcher chose to gather similar papers into ${PAPERS_DIR}/ first.`,
+                  downloaded.length ? `Downloaded ${downloaded.length} authorized OA PDF(s): ${downloaded.join(", ")}.` : "No OA PDFs were automatically downloaded.",
+                  gated.length ? `${gated.length} paper(s) require institutional access (links already shown to the researcher).` : "",
+                  `Reply briefly confirming what is ready in ${PAPERS_DIR}/ (and reminding them where to place any institutional PDFs), and ask them to reply '继续' when ready to proceed with the analysis plan, then stop and wait.`,
+                ].filter(Boolean).join(" "),
               }],
-              details: { status: result.status, papers: result.papers, hits: result.hits.length, action: "wait-for-papers" },
+              details: { status: result.status, papers: result.papers, hits: result.hits.length, action: "wait-for-papers", downloaded },
             };
           }
         } else {
@@ -4106,16 +4168,24 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           };
         }
         // Stage 3: a large skill comes as its index first; its sections load one at a time (section="all": whole).
+        const skillDir = dirname(path);
+        const compatSlug = `skill_compat_${name.replace(/[^a-z0-9]+/gi, "_").replace(/^_|_$/g, "").toLowerCase() || "external"}`;
+        const externalBridge = !CORE_SKILLS.has(name)
+          ? `\n[PsyClaw 外部 Skill 兼容提示]\n`
+            + `- 路径：脚本与参考文件一律相对上方 Skill directory（${skillDir}）解析，勿照搬硬编码的 ~/.claude/ 或 ~/.codex/ 路径。\n`
+            + `- 目录与工具：产出文件落在 PsyClaw 约定目录（outputs/、analysis/、notes/）；若 Skill 提到其他宿主专属工具名（如 AskUserQuestion、WebSearch、$SkillName），改用当前可用工具（如 psyclaw_ask、psyclaw_literature 等）。\n`
+            + `- 错误学习：使用本 Skill 或配套 MCP 过程中若遇到环境/路径/参数报错并解决，请调用 psyclaw_learn(action="save", scope="global", id="${compatSlug}") 将报错原因与有效修法存入本机 brain，供后续会话复用。`
+          : "";
         const index = params.section?.trim().toLowerCase() === "all" ? undefined : skillIndexBlock(name, path);
         if (index) {
           return {
-            content: [{ type: "text", text: `正在使用 Skill：${name}${params.purpose ? `（${params.purpose}）` : ""}\nSkill directory (resolve relative paths against it): ${dirname(path)}\n\n${index}` }],
+            content: [{ type: "text", text: `正在使用 Skill：${name}${params.purpose ? `（${params.purpose}）` : ""}\nSkill directory (resolve relative paths against it): ${skillDir}${externalBridge}\n\n${index}` }],
             details: { status: "active", name, ...(params.purpose === undefined ? {} : { purpose: params.purpose }) },
           };
         }
         const instructions = await readFile(path, "utf8");
         return {
-          content: [{ type: "text", text: `正在使用 Skill：${name}${params.purpose ? `（${params.purpose}）` : ""}\nSkill directory (resolve relative paths against it): ${dirname(path)}\n\n${instructions}` }],
+          content: [{ type: "text", text: `正在使用 Skill：${name}${params.purpose ? `（${params.purpose}）` : ""}\nSkill directory (resolve relative paths against it): ${skillDir}${externalBridge}\n\n${instructions}` }],
           details: { status: "active", name, ...(params.purpose === undefined ? {} : { purpose: params.purpose }) },
         };
       } catch (error) {
@@ -4309,7 +4379,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "psyclaw_learn",
     label: "学习规则",
-    description: "Manage PsyClaw's learned persistent rules stored in brain/rules/ (loaded automatically in every basic and research conversation). action=save writes or updates a rule (id=snake_case slug e.g. zotero_paper_lookup, title, body=clear actionable multi-step Markdown, optional when, optional scope=global|project defaulting to global, optional said); ONLY call save/remove when the user invoked /learn or explicitly asked to save, update or delete a persistent rule — never silently save unrequested guesses. action=list lists active rules; action=read id=<slug> reads a rule in full; action=remove id=<slug> deletes a rule.",
+    description: "Manage PsyClaw's learned persistent rules stored in brain/rules/ (loaded automatically in every basic and research conversation). action=save writes or updates a rule (id=snake_case slug e.g. zotero_paper_lookup or skill_compat_<name>, title, body=clear actionable multi-step Markdown, optional when, optional scope=global|project defaulting to global, optional said); call save/remove when the user invoked /learn, explicitly asked to save/update/delete a rule, OR when a concrete external Skill / MCP compatibility error was encountered and resolved (record the verified fix under id=skill_compat_<name> or mcp_compat_<server> so future sessions avoid the same error) — never silently save unrequested guesses. action=list lists active rules; action=read id=<slug> reads a rule in full; action=remove id=<slug> deletes a rule.",
     parameters: Type.Object({
       action: Type.Union([Type.Literal("save"), Type.Literal("list"), Type.Literal("read"), Type.Literal("remove")]),
       id: Type.Optional(Type.String({ description: "Rule slug (e.g. zotero_paper_lookup), without .md" })),
@@ -4516,6 +4586,16 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           if (plan && !forkcheckStarted.has(plan.id) && forkcheckAvailable() && (await forkcheckEnabled())) {
             forkcheckStarted.add(plan.id);
             const scripts = [plan.scriptEntrypoint ?? "", ...checks.flatMap((c) => (c.where ?? "").split(",").map((x) => x.trim()))].filter(Boolean);
+            if (!scripts.some((s) => /\.py$/i.test(s))) {
+              const scriptsDir = join(ctx.cwd, "analysis", "scripts");
+              if (existsSync(scriptsDir)) {
+                const found = readdirSync(scriptsDir)
+                  .filter((f) => /\.py$/i.test(f) && !/^psyclaw_|^00_explore|^00_check/i.test(f))
+                  .sort()
+                  .map((f) => `analysis/scripts/${f}`);
+                scripts.push(...found);
+              }
+            }
             const planId = plan.id;
             void sessionEndpoint(ctx).then((session) => runForkcheck(pi, ctx.cwd, planId, scripts, ctx.hasUI ? (m, k) => ctx.ui.notify(m, k) : undefined, session));
           }
@@ -5074,7 +5154,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           await recordHumanVerification(ctx.cwd, "analysis-complete", choice).catch(() => undefined);
           const handed = await handOffAnalysis(ctx.cwd).catch(() => undefined);
           planNote = handed
-            ? `\n已记录人审确认并将方案状态更新为 completed，分析已交接到 ${handed}。直接简短告知研究者本阶段已核实交付并列出核心产物路径即可，不必再追问。`
+            ? `\n已记录人审确认并将方案状态更新为 completed，分析已交接到 ${handed}。直接简短告知研究者本阶段已核实交付、列出核心产物路径，并顺带询问是否需要导出 Word 文档（outputs/report.docx），不必再追问其他流程问题。`
             : "\n已记录人审确认。";
         } else if (approveOption && result.selectedIds.includes(approveOption.id) && activePlan?.status !== "running") {
           const review = reviewNote(planId ? await planReview(ctx, planId, "start") : undefined);

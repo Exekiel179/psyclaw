@@ -6,7 +6,7 @@
  * the analysis is the model's call. When there is no graph, or nothing matches at all, the researcher gets a short
  * tip on how to add papers (`@c`), keep data unseen (`@…:s`) and pick files (`@` list).
  */
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   METHOD_ASPECTS,
@@ -128,12 +128,111 @@ export function lookupLiterature(
 /** Folder the tip suggests for papers the researcher downloads. */
 export const PAPERS_DIR = "papers";
 
+export interface RecommendedPaper {
+  title: string;
+  year?: number;
+  venue?: string;
+  url: string;
+  isOa: boolean;
+  oaPdfUrl?: string;
+}
+
+/** Trim noisy punctuation/filler so external search links match real papers cleanly. */
+function cleanSearchQuery(query: string): string {
+  return query
+    .replace(/[（()）【】[\]《》「」"'，。；：、]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+}
+
 /**
- * Search pages for the query; the researcher opens them and downloads with their own access (PsyClaw never
- * downloads papers here). Only the query goes into the link.
+ * Fetch 3–5 real candidate papers from OpenAlex (free public API, no key required).
+ * Returns [] gracefully when offline or timed out.
+ */
+export async function searchOpenAlexPapers(query: string, limit = 5): Promise<RecommendedPaper[]> {
+  const cleaned = cleanSearchQuery(query);
+  if (!cleaned) return [];
+  try {
+    const url = `https://api.openalex.org/works?search=${encodeURIComponent(cleaned)}&per-page=${Math.min(Math.max(limit, 1), 8)}&sort=relevance_score:desc&select=display_name,publication_year,doi,id,primary_location,open_access,best_oa_location`;
+    const res = await fetch(url, {
+      headers: { "User-Agent": "PsyClaw/0.35 (mailto:psyclaw@users.noreply.github.com)" },
+      signal: AbortSignal.timeout(6_000),
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      results?: Array<{
+        display_name?: string;
+        publication_year?: number;
+        doi?: string;
+        id?: string;
+        primary_location?: { source?: { display_name?: string }; landing_page_url?: string };
+        open_access?: { is_oa?: boolean; oa_url?: string };
+        best_oa_location?: { pdf_url?: string; landing_page_url?: string };
+      }>;
+    };
+    const out: RecommendedPaper[] = [];
+    for (const w of data.results ?? []) {
+      const title = w.display_name?.trim();
+      if (!title) continue;
+      const link = w.doi || w.primary_location?.landing_page_url || w.best_oa_location?.landing_page_url || w.id;
+      if (!link) continue;
+      const oaPdfUrl = w.best_oa_location?.pdf_url
+        || (w.open_access?.oa_url && /\.pdf(?:$|\?)/i.test(w.open_access.oa_url) ? w.open_access.oa_url : undefined);
+      const isOa = Boolean(w.open_access?.is_oa || oaPdfUrl);
+      out.push({
+        title,
+        ...(w.publication_year ? { year: w.publication_year } : {}),
+        ...(w.primary_location?.source?.display_name ? { venue: w.primary_location.source.display_name } : {}),
+        url: link,
+        isOa,
+        ...(oaPdfUrl ? { oaPdfUrl } : {}),
+      });
+    }
+    return out.slice(0, limit);
+  } catch {
+    return [];
+  }
+}
+
+/** Download one authorized open-access PDF into <cwd>/papers/. Verifies PDF header before saving. */
+export async function downloadOaPaper(
+  cwd: string,
+  paper: RecommendedPaper,
+): Promise<{ ok: boolean; relativePath?: string; error?: string }> {
+  if (!paper.oaPdfUrl) return { ok: false, error: "无直接 OA PDF 链接" };
+  try {
+    const res = await fetch(paper.oaPdfUrl, {
+      headers: { "User-Agent": "PsyClaw/0.35" },
+      redirect: "follow",
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
+    const buf = Buffer.from(await res.arrayBuffer());
+    const ct = res.headers.get("content-type") ?? "";
+    if (!ct.includes("pdf") && !buf.subarray(0, 5).toString("ascii").startsWith("%PDF-")) {
+      return { ok: false, error: "返回内容不是 PDF（可能需要浏览器或机构登录）" };
+    }
+    const slug = paper.title
+      .toLowerCase()
+      .replace(/[^a-z0-9\u4e00-\u9fff]+/gi, "_")
+      .replace(/^_|_$/g, "")
+      .slice(0, 60) || "paper";
+    const filename = `${paper.year ? `${paper.year}_` : ""}${slug}.pdf`;
+    const dir = join(cwd, PAPERS_DIR);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, filename), buf);
+    return { ok: true, relativePath: `${PAPERS_DIR}/${filename}` };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/**
+ * Search pages for the query; only the cleaned query goes into the link.
  */
 export function literatureSearchLinks(query: string): Array<{ name: string; url: string }> {
-  const q = encodeURIComponent(query.trim());
+  const q = encodeURIComponent(cleanSearchQuery(query) || query.trim());
   return [
     { name: "Google Scholar", url: `https://scholar.google.com/scholar?q=${q}` },
     { name: "Semantic Scholar", url: `https://www.semanticscholar.org/search?q=${q}` },
@@ -142,17 +241,32 @@ export function literatureSearchLinks(query: string): Array<{ name: string; url:
 }
 
 /** The tip the researcher sees when the project has no papers on this (Chinese, like the other notices). */
-export function literatureTip(result: Pick<LiteratureResult, "status" | "query">): string {
+export function literatureTip(
+  result: Pick<LiteratureResult, "status" | "query">,
+  papers: readonly RecommendedPaper[] = [],
+): string {
   const head = result.status === "no_graph"
     ? "这个项目还没有整理过的参考论文，分析方案将先按领域惯例来定。"
     : `项目里整理过的文献没有提到「${result.query}」。`;
   const links = literatureSearchLinks(result.query)
     .map((l) => `\x1b]8;;${l.url}\x1b\\${l.name}\x1b]8;;\x1b\\`)
     .join("  ·  ");
+  const recLines = papers.length > 0
+    ? [
+        "· 为你检索到以下相近参考论文（点击标题跳转）：",
+        ...papers.map((p, i) => {
+          const meta = [p.year ? String(p.year) : "", p.venue ?? ""].filter(Boolean).join(" · ");
+          const tag = p.oaPdfUrl ? "[OA 可授权下载]" : p.isOa ? "[OA 网页]" : "[需机构权限，请自行下载]";
+          const clickable = `\x1b]8;;${p.url}\x1b\\${p.title}\x1b]8;;\x1b\\`;
+          return `  ${i + 1}. ${clickable}${meta ? `（${meta}）` : ""} ${tag}\n     ${p.url}`;
+        }),
+      ]
+    : [];
   return [
     head,
-    `· 点击检索并下载 PDF 放入项目的 ${PAPERS_DIR}/ 目录（PsyClaw 不替你下载）：${links}`,
-    `· 放好后直接回复「继续」，或输入 @c 从列表里选论文文件夹进行整理。`,
+    ...recLines,
+    `· 更多检索入口：${links}`,
+    `· 论文 PDF 请放入项目的 ${PAPERS_DIR}/ 目录（需要机构权限的文献请自行打开上方链接下载后放入）；放好后回复「继续」，或输入 @c 整理文献文件夹。`,
     "· 保护数据：输入 @s 从列表里选数据文件，只让分析脚本读，模型看不到内容。",
   ].join("\n");
 }

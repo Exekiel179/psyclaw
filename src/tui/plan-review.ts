@@ -1,5 +1,5 @@
 import type { KeybindingsManager, TUI } from "@earendil-works/pi-tui";
-import { matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { decisionMark, MARK_CONVENTION, MARK_PSYCLAW, MARK_YOU } from "../research/marks.js";
 import { stripRecommendTag } from "../research/plan-message.js";
@@ -35,6 +35,7 @@ export class PlanReviewComponent {
   focused = false;
   private selected = 0;
   private completed = false;
+  private confirmArmed = false;
   private readonly agreed = new Set<string>();
   private readonly changed = new Map<string, number>();
   private readonly seen = new Set<number>([0]);
@@ -99,28 +100,54 @@ export class PlanReviewComponent {
       const stateW = state ? visibleWidth(state) : 0;
       const maxLeft = Math.max(10, w - (state ? stateW + 2 : 0));
       const textBudget = Math.max(6, maxLeft - visibleWidth(prefix));
-      const truncated = truncateToWidth(`${item.label} ${shortQ}：${shown}`, textBudget);
-      const styledText = focused
-        ? this.theme.bold(truncated)
-        : this.agreed.has(item.id)
+      const fullLine = `${item.label} ${shortQ}：${shown}`;
+      if (focused) {
+        const wrapped = wrapTextWithAnsi(fullLine, textBudget);
+        const contPad = " ".repeat(visibleWidth(prefix));
+        wrapped.forEach((part, idx) => {
+          const styled = this.theme.bold(part);
+          if (idx === 0) {
+            const left = `${prefix}${styled}`;
+            if (state) {
+              const pad = Math.max(2, w - visibleWidth(left) - stateW);
+              lines.push(`${left}${" ".repeat(pad)}${state}`);
+            } else {
+              lines.push(left);
+            }
+          } else {
+            lines.push(`${contPad}${styled}`);
+          }
+        });
+      } else {
+        const truncated = truncateToWidth(fullLine, textBudget);
+        const styledText = this.agreed.has(item.id)
           ? this.theme.fg("success", truncated)
           : truncated;
-      const left = `${prefix}${styledText}`;
-      if (state) {
-        const pad = Math.max(2, w - visibleWidth(left) - stateW);
-        lines.push(`${left}${" ".repeat(pad)}${state}`);
-      } else {
-        lines.push(left);
+        const left = `${prefix}${styledText}`;
+        if (state) {
+          const pad = Math.max(2, w - visibleWidth(left) - stateW);
+          lines.push(`${left}${" ".repeat(pad)}${state}`);
+        } else {
+          lines.push(left);
+        }
       }
       if (!focused) continue;
-      if (item.basis) lines.push(this.theme.fg("dim", truncateToWidth(`      依据：${item.basis}`, w)));
+      if (item.basis) {
+        for (const bl of wrapTextWithAnsi(`依据：${item.basis}`, Math.max(16, w - 6))) {
+          lines.push(this.theme.fg("dim", `      ${bl}`));
+        }
+      }
       if (item.options.length > 1) {
         const opts = item.options.map((o, k) => {
           const text = `${k + 1}) ${stripRecommendTag(o)}`;
           if (n === k + 1) return this.theme.bold(this.theme.fg("error", text));
           return k === this.current[i] ? this.theme.bold(`${text}（现在）`) : text;
         });
-        for (const o of opts) lines.push(truncateToWidth(`      ${o}`, w));
+        for (const o of opts) {
+          for (const ol of wrapTextWithAnsi(o, Math.max(16, w - 6))) {
+            lines.push(`      ${ol}`);
+          }
+        }
       } else {
         lines.push(this.theme.fg("dim", truncateToWidth("      没有列出其他做法：要改就按 Esc 回到对话，直接写你的做法", w)));
       }
@@ -129,6 +156,7 @@ export class PlanReviewComponent {
     if (rest > 0) lines.push(this.theme.fg("dim", `  ↓ 下面还有 ${rest} 条`));
     lines.push(
       "",
+      ...(this.confirmArmed ? [this.theme.fg("warning", truncateToWidth(`尚未按空格逐条勾选：再按一次 Enter 确认按当前方案${this.enterLabel}，或按 ↑/↓ 与空格逐条核对`, w))] : []),
       truncateToWidth(`已看 ${this.seen.size}/${this.items.length} · ${this.theme.fg("success", `同意 ${this.agreed.size}`)} · ${this.theme.fg("error", `改过 ${this.changed.size}`)}`, w),
       this.theme.fg("dim", truncateToWidth(`↑/↓ 逐条看 · 空格 同意 · 数字 改选 · Enter ${this.enterLabel} · Esc 回到对话`, w)),
     );
@@ -143,6 +171,11 @@ export class PlanReviewComponent {
       return;
     }
     if (this.keybindings.matches(data, "tui.select.confirm")) {
+      if (this.items.length > 1 && this.agreed.size === 0 && this.changed.size === 0 && !this.confirmArmed) {
+        this.confirmArmed = true;
+        this.tui.requestRender();
+        return;
+      }
       this.completed = true;
       this.done({
         type: "submit",
@@ -152,6 +185,7 @@ export class PlanReviewComponent {
       });
       return;
     }
+    this.confirmArmed = false;
     if (this.items.length === 0) return;
     if (this.keybindings.matches(data, "tui.select.up") || matchesKey(data, "k")) {
       this.move(-1);

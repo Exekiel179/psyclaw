@@ -35,6 +35,7 @@ export interface SkillManagerOptions {
 
 export type SkillManagerAction =
   | { type: "close" }
+  | { type: "pick" }
   | { type: "toggle"; id: string; enabled: boolean }
   | { type: "toggle-all"; enabled: boolean }
   | { type: "install"; id: string };
@@ -91,7 +92,7 @@ export class SkillManagerComponent {
     const missingCount = this.items.length - installedCount;
     const summary = `本机 ${installedCount} 个（启用 ${enabled}）· 推荐 ${missingCount} 个${issues ? ` · ${issues} 个需处理` : ""}`;
     const footer = this.options.footer
-      ?? "↑/↓ 移动 · Space 启用/停用或安装 · Enter 看介绍 · Esc 关闭";
+      ?? "↑/↓ 移动 · Space 启用/停用或安装 · p 按方向挑选 · Enter 看介绍 · Esc 关闭（外部 Skill 不安装也可）";
     const nameWidth = Math.min(32, Math.max(12, ...this.items.map((item) => item.name.length + 2)));
     const lines = [
       this.theme.fg("accent", this.theme.bold(truncateToWidth(this.options.title ?? "Skill 管理", contentWidth))),
@@ -168,6 +169,10 @@ export class SkillManagerComponent {
       this.done({ type: "toggle-all", enabled: false });
       return;
     }
+    if (matchesKey(data, "p") && this.options.toggleEnabled !== false) {
+      this.done({ type: "pick" });
+      return;
+    }
 
     const item = this.items[this.selectedIndex]!;
     // `r` reinstalls an already-present recommended item without changing the
@@ -198,6 +203,10 @@ export class SkillManagerComponent {
     // second confirms install. Plugins may force Enter to install-only.
     if (matchesKey(data, Key.space) || this.keybindings.matches(data, "tui.select.confirm")) {
       const isEnter = this.keybindings.matches(data, "tui.select.confirm");
+      if (item.id === "__pick__") {
+        this.done({ type: "pick" });
+        return;
+      }
       if (this.options.toggleEnabled === false) {
         if (isEnter && (item.status === "missing" || this.options.enterAction === "install")) {
           if (item.status === "missing" && this.pendingInstallId !== item.id) {
@@ -243,7 +252,7 @@ export class SkillManagerComponent {
           this.notice = [
             `介绍：${item.description || item.name}`,
             item.sourceRef ? `来源：${item.sourceRef}` : undefined,
-            `再按 Enter 确认安装「${item.name}」；Space 可直接安装；↑/↓ 取消本次确认。`,
+            `再按 Enter 确认安装「${item.name}」（不安装也可以，外部 Skill 效果不一定比内置流程更优）；Space 可直接安装；↑/↓ 取消。`,
           ].filter(Boolean).join(" · ");
           this.tui.requestRender();
           return;

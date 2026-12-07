@@ -85,7 +85,7 @@ export function choiceOf(d: { choice?: string | undefined; recommendation?: stri
 }
 
 /** The rows the researcher asked for: their decisions, the brief's, and the research questions of the intent. */
-const WORKFLOW_META_RE = /是否启动.*AI\s*核对|是否进行.*(?:快查|全查|核查|核对)|是否打开.*Panel|是否开始分析|接下来想推进哪一步|确认分析报告人工核实|人工核实|人审|report_ai_review|verify_check|quick_check/iu;
+const WORKFLOW_META_RE = /是否启动.*AI\s*核对|是否进行.*(?:快查|全查|核查|核对)|是否打开.*Panel|是否开始分析|是否在分析前.*文献|文献检索|下载.*文献|结果核查范围|选择.*核查范围|选择.*核查方式|接下来想推进哪一步|确认分析报告人工核实|是否导出.*Word|人工核实|人审|report_ai_review|verify_check|quick_check|literature_search|export_word/iu;
 
 export function isWorkflowMetaText(id: string | undefined, question: string | undefined): boolean {
   return WORKFLOW_META_RE.test(id ?? "") || WORKFLOW_META_RE.test(question ?? "");

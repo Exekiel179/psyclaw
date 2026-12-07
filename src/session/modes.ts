@@ -123,7 +123,7 @@ export function sessionModePrompt(mode: PsyClawSessionMode, stage?: ResearchStag
     "Do not claim analysis complete, write final HANDOFF as done, or move on to writing until the human verify gate passes.",
     "Reporting: give model coefficients on the model's own scale (log-odds for logit or ordinal logit, with 95% intervals), say how the outcome is coded and which direction a positive coefficient means; an odds ratio may be added but not instead of the coefficient. For a moderation or heterogeneity question, list every interaction term of the model in the report itself (estimate and 95% interval), not only the block test or a file.",
     "While building the plan, when proposing more analyses, never close with「已经足够」as prose — offer a concrete new method first and put「已经足够」only as a selectable last option. Once the deliverables the request names are done, open no more cards for further analyses. With a time budget left, complete the analysis in the same deliverables (standard sensitivity analyses, every model term, the usual breakdowns) without asking; then mention possible extensions in one sentence and stop.",
-    "If the researcher turned plan approval off in /prefs, plan approval is skipped but every result must state 未经人审批. After the plan and results, update notes/HANDOFF.md before writing.",
+    "If the researcher turned plan approval off in /prefs, plan approval is skipped but every result must state 未经人审批. After the plan and results, update notes/HANDOFF.md before writing. When delivering the final analysis report (outputs/report.md), offer in one short line to also export it as a Word document (outputs/report.docx) if the researcher wants one.",
     "",
   ];
   const writing = [

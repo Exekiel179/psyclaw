@@ -143,6 +143,16 @@
       "license": "unknown"
     },
     {
+      "id": "nature-review-studio",
+      "name": "Nature Review Studio",
+      "kind": "skill",
+      "stage": "审稿与回复",
+      "description": "基于 1287 份 Nature 开放审稿意见（2025–2026）蒸馏的多视角审稿与逐条审稿回复 Skill：覆盖 12 个审稿维度、6 种稿件审稿人分工、21 种回复策略、8 种修订状态与对抗式自检清单。适用于投稿前模拟审稿与大修/小修逐条回复（rebuttal）。",
+      "sourceRef": "https://github.com/mumdark/nature-review-studio",
+      "installHint": "只安装仓库中的 skill/ 目录（含 SKILL.md 与 references/ 下 6 份文档，约 40 KB）；跳过 scripts/python_docx、output/ 与指针文件，勿整仓克隆。注意：上游 SKILL.md 引用的 nature_open_peer_review/build/pipeline/render_review_docx.py 路径在公开仓库中不存在，在 PsyClaw 中直接按 references 生成 Markdown 审稿/回复报告（需要 Word 时再由本机 pandoc 或 python-docx 导出）。上游无 LICENSE。",
+      "license": "unknown"
+    },
+    {
       "id": "huashu-excel",
       "name": "Excel Research Data",
       "kind": "skill",
