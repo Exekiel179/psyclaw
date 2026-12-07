@@ -52,6 +52,16 @@
       "installHint": "优先安装 .codex/skills/beautify-chart；若不存在再采用 .claude/skills/beautify-chart。"
     },
     {
+      "id": "excalidraw-skill",
+      "name": "Excalidraw Architecture Diagram",
+      "kind": "skill",
+      "stage": "科研绘图",
+      "description": "从 agent-research-skills 拆包：生成清晰的科研方法流程图、系统架构图与概念框架图（Excalidraw 矢量格式），弥补纯数据统计图的空白。",
+      "sourceRef": "https://github.com/lingzhi227/agent-research-skills",
+      "installHint": "只提取仓库中的 skills/excalidraw-skill/（使用 codeload 或 git clone --depth 1 --filter=blob:none --sparse），勿整仓克隆。",
+      "license": "MIT"
+    },
+    {
       "id": "paper-lookup",
       "name": "Paper Lookup",
       "kind": "skill",
@@ -163,6 +173,36 @@
       "installHint": "安装仓库根目录完整 Skill（SKILL.md 及配套脚本）。"
     },
     {
+      "id": "academic-paper-strategist",
+      "name": "Academic Paper Strategist",
+      "kind": "skill",
+      "stage": "论文写作",
+      "description": "系统化论文战略规划 Skill：分三阶段完成目标期刊/预印本平台定位、研究缺口与原创性评估、审稿视角优化大纲，直接衔接 Academic Paper Composer 撰写全文。",
+      "sourceRef": "https://github.com/lishix520/academic-paper-skills",
+      "installHint": "只提取仓库中的 strategist/ 子目录（含 SKILL.md、references、scripts；使用 codeload 或 git clone --depth 1 --filter=blob:none --sparse），跳过 examples/，勿整仓克隆。",
+      "license": "MIT"
+    },
+    {
+      "id": "academic-paper-composer",
+      "name": "Academic Paper Composer",
+      "kind": "skill",
+      "stage": "论文写作",
+      "description": "系统化论文全文撰写 Skill：承接优化后的论文大纲，逐章撰写投稿级手稿并执行章节级与全文级一致性质量检查，适合长文写作与定稿打磨。",
+      "sourceRef": "https://github.com/lishix520/academic-paper-skills",
+      "installHint": "只提取仓库中的 composer/ 子目录（含 SKILL.md、references、scripts；使用 codeload 或 git clone --depth 1 --filter=blob:none --sparse），跳过 examples/，勿整仓克隆。",
+      "license": "MIT"
+    },
+    {
+      "id": "related-work-writing",
+      "name": "Related Work Writing",
+      "kind": "skill",
+      "stage": "论文写作",
+      "description": "从 agent-research-skills 拆包：将分散文献按主题脉络、方法演进与研究缺口组织成结构严谨的 Related Work / 文献综述章节。",
+      "sourceRef": "https://github.com/lingzhi227/agent-research-skills",
+      "installHint": "只提取仓库中的 skills/related-work-writing/（使用 codeload 或 git clone --depth 1 --filter=blob:none --sparse），勿整仓克隆。",
+      "license": "MIT"
+    },
+    {
       "id": "nature-review-studio",
       "name": "Nature Review Studio",
       "kind": "skill",
@@ -190,6 +230,26 @@
       "description": "针对用户提供的学术正文、既有引用或书目：做 Claim–来源匹配、引用支持核验、替换与常见格式整理。适用于投稿前核对、审稿回应；不适用于开放式「随便找文献」或一般事实核查。无法核验标 uncertain。",
       "sourceRef": "https://github.com/keros68/xiaoyu-skill",
       "installHint": "原仓库已归档；从后继仓库只安装 skills/academic-reference-matcher/ 完整目录，并保留 LICENSE 与 NOTICE.md。"
+    },
+    {
+      "id": "novelty-assessment",
+      "name": "Novelty Assessment",
+      "kind": "skill",
+      "stage": "审稿与核验",
+      "description": "从 agent-research-skills 拆包：对照领域已有工作系统评估选题或稿件的创新点、贡献边界与差异化站位，适合开题与投稿前自检。",
+      "sourceRef": "https://github.com/lingzhi227/agent-research-skills",
+      "installHint": "只提取仓库中的 skills/novelty-assessment/（使用 codeload 或 git clone --depth 1 --filter=blob:none --sparse），勿整仓克隆。",
+      "license": "MIT"
+    },
+    {
+      "id": "rebuttal-writing",
+      "name": "Rebuttal Writing",
+      "kind": "skill",
+      "stage": "审稿与核验",
+      "description": "从 agent-research-skills 拆包：将审稿意见拆解为逐条回应策略、补实验证据映射与礼貌有力的 Rebuttal 回复信。",
+      "sourceRef": "https://github.com/lingzhi227/agent-research-skills",
+      "installHint": "只提取仓库中的 skills/rebuttal-writing/（使用 codeload 或 git clone --depth 1 --filter=blob:none --sparse），勿整仓克隆。",
+      "license": "MIT"
     },
     {
       "id": "nature-paper2word",
@@ -228,6 +288,16 @@
       "description": "表格数据全流程：脏表体检、清洗、定口径、算指标、对账、出报告（Excel/CSV/系统导出）。核心是让数字经得起追问；统计推断仍应委托成熟库或受信任 MCP。幻灯片/PPT 不属本技能。",
       "sourceRef": "https://github.com/alchaincyf/huashu-excel",
       "installHint": "安装仓库根目录完整 Skill（SKILL.md 及配套脚本）。"
+    },
+    {
+      "id": "table-generation",
+      "name": "Academic Table Generation",
+      "kind": "skill",
+      "stage": "文档与汇报",
+      "description": "从 agent-research-skills 拆包：将实验与统计结果整理为符合顶刊规范的三线表、对比表与消融表（Markdown / LaTeX）。",
+      "sourceRef": "https://github.com/lingzhi227/agent-research-skills",
+      "installHint": "只提取仓库中的 skills/table-generation/（使用 codeload 或 git clone --depth 1 --filter=blob:none --sparse），勿整仓克隆。",
+      "license": "MIT"
     },
     {
       "id": "nature-social-science",
@@ -276,6 +346,16 @@
       "installHint": "只安装 distill-journal/。蒸馏前在 literature/pdfs 或用户指定路径准备 ≥3 篇目标 venue 全文。"
     },
     {
+      "id": "idea-generation",
+      "name": "Research Idea Generation",
+      "kind": "skill",
+      "stage": "社科与方法",
+      "description": "从 agent-research-skills 拆包：基于现有文献与数据线索结构化发散可检验的研究想法与假设候选，适合研究早期头脑风暴。",
+      "sourceRef": "https://github.com/lingzhi227/agent-research-skills",
+      "installHint": "只提取仓库中的 skills/idea-generation/（使用 codeload 或 git clone --depth 1 --filter=blob:none --sparse），勿整仓克隆。",
+      "license": "MIT"
+    },
+    {
       "id": "neurokit2",
       "name": "NeuroKit2",
       "kind": "skill",
@@ -292,15 +372,6 @@
       "description": "K-Dense BIDS（v1.1）：组织与核验脑影像/生理等 BIDS 数据集（MRI、EEG、MEG、iEEG、PET、NIRS、行为等）。适用于入库、共享与结构校验。只安装 skills/bids。",
       "sourceRef": "https://github.com/K-Dense-AI/scientific-agent-skills",
       "installHint": "只安装仓库中的 skills/bids 完整目录（SKILL.md、scripts、assets、references）；不要安装整个仓库。按任务另行准备 pybids、BIDS validator，以及可选的数据转换工具；复制 Skill 不代表运行依赖已就绪。"
-    },
-    {
-      "id": "mac-computer-use",
-      "name": "Mac Computer Use",
-      "kind": "skill",
-      "stage": "效率工具",
-      "description": "操控无 API 的 macOS 原生应用并留下可复现取证：指定窗口截图（含后台遮挡）、点击输入、探测是否可自动化；内嵌 Chromium 的应用可走 CDP 零焦点操控。适用于必须 GUI 操作且用户已明确授权本机辅助功能/屏幕录制的任务。浏览器内网页操作不属本技能范围。",
-      "sourceRef": "https://github.com/alchaincyf/huashu-mac-use",
-      "installHint": "安装仓库根目录完整 Skill（上游名 huashu-mac-use）。启用前须本机辅助功能与屏幕录制权限，并经用户明确批准。"
     },
     {
       "id": "mne-analyst",
@@ -382,6 +453,15 @@
       "description": "MNE 源定位分册：噪声协方差、正向模型、最小范数/波束形成等源空间分析。只安装 skills/mne-source。",
       "sourceRef": "https://github.com/Exekiel179/MNE-MCP",
       "installHint": "只安装仓库中的 skills/mne-source 完整目录；运行环境要求 Python 3.12+ 与 mne-mcp 0.4.3。优先按 https://github.com/Exekiel179/MNE-MCP/blob/v0.4.3/INSTALL_AGENT.md 安装；仓库现有 14 个配套 Skill，PsyClaw 仅策展其中 9 个。"
+    },
+    {
+      "id": "mac-computer-use",
+      "name": "Mac Computer Use",
+      "kind": "skill",
+      "stage": "效率工具",
+      "description": "操控无 API 的 macOS 原生应用并留下可复现取证：指定窗口截图（含后台遮挡）、点击输入、探测是否可自动化；内嵌 Chromium 的应用可走 CDP 零焦点操控。适用于必须 GUI 操作且用户已明确授权本机辅助功能/屏幕录制的任务。浏览器内网页操作不属本技能范围。",
+      "sourceRef": "https://github.com/alchaincyf/huashu-mac-use",
+      "installHint": "安装仓库根目录完整 Skill（上游名 huashu-mac-use）。启用前须本机辅助功能与屏幕录制权限，并经用户明确批准。"
     }
   ],
   "plugins": [
@@ -422,6 +502,16 @@
       "description": "K-Dense-AI/scientific-agent-skills 原仓库整包（含 100+ 科学技能，体积较大）；仅作整仓备用，日常建议优先在 /skill 中按需轻量拆包安装单个子技能（scientific-visualization、paper-lookup、literature-review 等）。",
       "sourceRef": "https://github.com/K-Dense-AI/scientific-agent-skills",
       "installHint": "警告：不要默认 git clone / 安装整个仓库。优先按 catalog 中各叶子条目的 installHint，只安装 skills/<id> 对应目录。仅当用户明确要求启用整套 K-Dense 套件时，才可按 Plugin 方式安装完整仓库，并先阅读 README。"
+    },
+    {
+      "id": "agent-research-skills-plugin",
+      "name": "Agent Research Skills (Full Repo)",
+      "kind": "plugin",
+      "stage": "原仓整包备用",
+      "description": "lingzhi227/agent-research-skills 原仓库整包（含 31 个科研子技能）；仅作整仓备用，日常建议优先在 /skill 中按需轻量拆包安装单个子技能（figure-generation、excalidraw-skill、related-work-writing、rebuttal-writing、novelty-assessment、table-generation 等）。",
+      "sourceRef": "https://github.com/lingzhi227/agent-research-skills",
+      "installable": true,
+      "license": "MIT"
     }
   ],
   "externalTools": [

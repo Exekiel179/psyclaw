@@ -1355,9 +1355,9 @@ async function showSkillManager(
       }
       const uninstalled = rows.filter((r) => r.source === "recommended" && !r.installed && !r.blocked && r.sourceRef);
       const litOrder = ["paper-lookup", "literature-review", "paper2zotero", "scholarbridge", "journal-frontier-radar", "research-lookup"];
-      const figOrder = ["nature-figure", "scientific-visualization", "academic-figure-skill", "figure-generation", "beautify-chart"];
-      const docOrder = ["nature-paper2word", "nature-paper2ppt", "huashu-md-html", "huashu-excel"];
-      const writeOrder = ["nature-writing", "nature-polishing", "scientific-writing", "supervisor-skills"];
+      const figOrder = ["nature-figure", "scientific-visualization", "academic-figure-skill", "figure-generation", "excalidraw-skill", "beautify-chart"];
+      const docOrder = ["nature-paper2word", "nature-paper2ppt", "table-generation", "huashu-md-html", "huashu-excel"];
+      const writeOrder = ["academic-paper-strategist", "academic-paper-composer", "nature-writing", "nature-polishing", "related-work-writing", "scientific-writing"];
       const wantsLit = /文献|查资料|综述|引文|引用|题录|zotero|pdf|paper|literature|scholar|pubmed/i.test(intent);
       const wantsFig = /绘图|画图|图表|出图|可视化|配色|美化|figure|plot|chart|visual/i.test(intent);
       const wantsDoc = /word|docx|ppt|幻灯片|答辩|汇报|导出|排版|excel/i.test(intent);
