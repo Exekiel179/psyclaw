@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.35.0-preview.24 - 2026-12-07（预览版，npm install -g psyclaw@preview）
+
+- 新增论文规划与写作黄金搭档 academic-paper-strategist 与 academic-paper-composer（按 strategist/ 与 composer/ 子目录轻量拆包）
+- 将 lingzhi227/agent-research-skills 拆包出 6 个高价值子 Skill（excalidraw-skill、related-work-writing、novelty-assessment、rebuttal-writing、table-generation、idea-generation），并在 /plugin 保留原仓整包备用
+
 ## 0.35.0-preview.23 - 2026-12-07（预览版，npm install -g psyclaw@preview）
 
 - 将 Yuan1z0825/nature-skills 拆包出 6 个轻量核心子 Skill（nature-figure、nature-social-science、nature-writing、nature-polishing、nature-paper2word、nature-paper2ppt），跳过 33MB 示例图秒装
