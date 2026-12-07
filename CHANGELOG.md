@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.35.0-preview.20 - 2026-12-07（预览版，npm install -g psyclaw@preview）
+
+- /skill 帮我挑选现在会自动预选匹配的未安装推荐 Skill（含文献检索与科研绘图类）并弹出勾选确认框，确认后一键批量下载安装并默认启用（也可直接 Esc 跳过）
+
 ## 0.35.0-preview.19 - 2026-12-07（预览版，npm install -g psyclaw@preview）
 
 - 修复 /skill 帮我挑选与 /skill pick 写入已启用 Skill 后未自动触发资源重载（ctx.reload）导致未立即生效的问题
