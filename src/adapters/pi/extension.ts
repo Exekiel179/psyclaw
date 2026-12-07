@@ -1348,32 +1348,73 @@ async function showSkillManager(
       if (picked && picked.names.length > 0) {
         await chooseLocalSkills(ctx.cwd, picked.names, "auto", intent).catch(() => undefined);
       }
-      const uninstalled = rows.filter((r) => r.source === "recommended" && !r.installed && !r.blocked);
-      const litIds = new Set(["paper-lookup", "scansci-pdf", "paper2zotero", "scholarbridge", "literature-review", "journal-frontier-radar"]);
-      const figIds = new Set(["scientific-visualization", "academic-figure-skill", "figure-generation", "beautify-chart"]);
-      const litRecs = uninstalled.filter((r) => litIds.has(r.id)).map((r) => `${r.id}（${r.stage ?? r.name}）`);
-      const figRecs = uninstalled.filter((r) => figIds.has(r.id)).map((r) => `${r.id}（${r.stage ?? r.name}）`);
+      const uninstalled = rows.filter((r) => r.source === "recommended" && !r.installed && !r.blocked && r.sourceRef);
+      const litOrder = ["paper-lookup", "scansci-pdf", "paper2zotero", "scholarbridge", "literature-review", "journal-frontier-radar"];
+      const figOrder = ["scientific-visualization", "academic-figure-skill", "figure-generation", "beautify-chart"];
+      const litSet = new Set(litOrder);
+      const figSet = new Set(figOrder);
       const tokens = intent.toLowerCase().split(/[\s,，、；;]+/).filter((t) => t.length >= 2);
-      const topicRecs = uninstalled
-        .filter((r) => !litIds.has(r.id) && !figIds.has(r.id) && tokens.some((t) => `${r.id} ${r.name} ${r.stage ?? ""} ${r.description}`.toLowerCase().includes(t)))
-        .slice(0, 4)
-        .map((r) => `${r.id}（${r.stage ?? r.name}）`);
-      const recLines = [
-        ...(topicRecs.length ? [`· 与方向匹配的推荐安装：${topicRecs.join("、")}`] : []),
-        ...(litRecs.length ? [`· 文献检索与整理推荐：${litRecs.join("、")}`] : []),
-        ...(figRecs.length ? [`· 科研绘图与美化推荐：${figRecs.join("、")}`] : []),
-        ...(topicRecs.length || litRecs.length || figRecs.length ? ["  以上均可在 /skill「推荐安装」中按需安装；不安装也可以，外部 Skill 效果不一定比内置流程更优。"] : []),
-      ];
+      const topicRows = uninstalled
+        .filter((r) => !litSet.has(r.id) && !figSet.has(r.id) && tokens.some((t) => `${r.id} ${r.name} ${r.stage ?? ""} ${r.description}`.toLowerCase().includes(t)))
+        .slice(0, 3);
+      const litRows = litOrder.map((id) => uninstalled.find((r) => r.id === id)).filter((r): r is SkillManagerRow => !!r).slice(0, 2);
+      const figRows = figOrder.map((id) => uninstalled.find((r) => r.id === id)).filter((r): r is SkillManagerRow => !!r).slice(0, 2);
+      const candidateRows: SkillManagerRow[] = [];
+      for (const r of [...topicRows, ...litRows, ...figRows]) {
+        if (!candidateRows.some((x) => x.id === r.id)) candidateRows.push(r);
+      }
       const head = !picked
         ? "没有找到本机已安装的外部 Skill（内置科研流程已够用）。"
         : picked.names.length
           ? `按「${intent}」挑出并启用 ${picked.names.length} 个本机 Skill：${picked.names.join("、")}。`
           : `按「${intent}」没有挑出需要额外启用的本机 Skill（内置科研流程已够用）。`;
-      const summary = [head, ...recLines].join("\n");
+      if (candidateRows.length > 0 && typeof ctx.ui.custom === "function") {
+        const chosenInstall = await ctx.ui.custom<WakeOptionsUiResult>((tui, theme, keybindings, done) => new WakeOptionsComponent(
+          "以下推荐 Skill 可选下载（已自动预选）",
+          `${head}\nSpace 勾选/取消，Enter 确认下载安装并默认启用，Esc 跳过。\n（不安装也可以：外部 Skill 的效果不一定比内置流程更优）`,
+          "checklist",
+          candidateRows.map((r) => ({
+            id: r.id,
+            label: `${r.name}（${r.stage ?? "推荐"}）`,
+            description: r.description.slice(0, 90),
+            checked: true,
+          })),
+          true,
+          0,
+          tui,
+          theme,
+          keybindings,
+          done,
+          0,
+        ));
+        if (chosenInstall && chosenInstall.type === "submit" && chosenInstall.selectedIds.length > 0) {
+          const toInstall = candidateRows.filter((r) => chosenInstall.selectedIds.includes(r.id));
+          const scope = await chooseSkillScope(ctx);
+          if (scope) {
+            const tasks: string[] = [];
+            for (const row of toInstall) {
+              try {
+                await markRecommendedSkillDesired(ctx.cwd, row.id, scope);
+                tasks.push(modelSkillInstallTask(ctx.cwd, row, scope));
+              } catch (error) {
+                await notifyError(ctx, error, { phase: "skill_install", skill_id: row.id, scope });
+              }
+            }
+            if (tasks.length > 0) {
+              queueHiddenInstallTask(pi, ctx, tasks.join("\n\n---\n\n"));
+              ctx.ui.notify(
+                `已将 ${toInstall.map((r) => r.name).join("、")} 的安装任务交给当前模型（目标：${skillScopeLabel(scope)}，安装后默认启用）；完成后请执行 /reload。`,
+                "info",
+              );
+              return;
+            }
+          }
+        }
+      }
       if (picked && picked.names.length > 0) {
-        await notifyAfterSkillChange(ctx, `${summary}\n`, "info");
+        await notifyAfterSkillChange(ctx, `${head}\n`, "info");
       } else {
-        ctx.ui.notify(summary, "info");
+        ctx.ui.notify(head, "info");
       }
       return;
     }
