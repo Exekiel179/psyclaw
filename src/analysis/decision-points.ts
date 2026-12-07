@@ -8,22 +8,17 @@ import { resolve } from "node:path";
 import { readDecisions, type Decision } from "../research/decisions.js";
 
 const PLAN_PATH = "notes/plan.md";
-const VERDICT_RULE = /\b(alpha|tails?|tailed|multiplicity|multiple[- ]comparisons?|equivalence|support)\b|α|单双尾|多重比较|显著性水平|支持/i;
 
 /** Findings for the decision record; empty when nothing is missing or open. */
 export function checkDecisions(decisions: Decision[]): string[] {
   const findings: string[] = [];
   if (decisions.length === 0) {
     findings.push("No decisions recorded: record each analytic fork with psyclaw_decide, or ask the researcher with psyclaw_ask.");
-    findings.push("No verdict rules recorded: record alpha, the multiplicity family and what counts as support (by analyst) before running outcome models.");
     return findings;
   }
   const open = decisions.filter((d) => d.status === "open");
   if (open.length > 0) {
     findings.push(`${open.length} decision(s) still open: ${open.slice(0, 5).map((d) => `${d.id} (${d.question})`).join("; ")}. Results that depend on them are provisional.`);
-  }
-  if (!decisions.some((d) => VERDICT_RULE.test(`${d.id} ${d.question}`))) {
-    findings.push("No verdict rules recorded: record alpha, the multiplicity family and what counts as support (by analyst) before running outcome models.");
   }
   return findings;
 }

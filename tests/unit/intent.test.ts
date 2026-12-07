@@ -62,6 +62,21 @@ describe("intent record", () => {
     expect(quoted("主要看焦虑总分", "我想看干预对焦虑的影响，主要看焦虑总分")).toBe(true);
     expect(quoted("焦虑", "焦虑总分")).toBe(false); // too short to count as a quote
   });
+
+  it("downgrades a bare option number quote (e.g. '3') to inferred instead of rejecting restate", async () => {
+    const root = await project();
+    await recordSaid(root, "3");
+    const said = (await readIntent(root)).said.map((x) => x.text).join("\n");
+    const res = await restateIntent(root, {
+      items: [{ field: "question", text: "探索哪些变量最能区分糖尿病风险。", quote: "3" }],
+      flow: "data",
+      materials: "",
+      said,
+    });
+    expect(res.problems).toEqual([]);
+    expect(res.items[0]?.source).toBe("inferred");
+    expect(res.items[0]?.quote).toBeUndefined();
+  });
 });
 
 describe("deviations", () => {

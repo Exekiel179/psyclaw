@@ -7,15 +7,14 @@ import { defaultAnalysisPlan } from "../../src/project/workspace.js";
 import { readDecisions, recordAsked, recordSettled } from "../../src/research/decisions.js";
 
 describe("decision check", () => {
-  it("flags an empty record, open decisions, and missing verdict rules", async () => {
+  it("flags an empty record and open decisions without forcing redundant verdict-rule entries", async () => {
     expect(checkDecisions([]).some((f) => f.startsWith("No decisions recorded"))).toBe(true);
     const root = await mkdtemp(join(tmpdir(), "psyclaw-decision-check-"));
     await recordAsked(root, { id: "groups", question: "Analyse the two groups separately or pooled?" });
     let findings = checkDecisions(await readDecisions(root));
     expect(findings.some((f) => f.includes("1 decision(s) still open") && f.includes("groups"))).toBe(true);
-    expect(findings.some((f) => f.startsWith("No verdict rules recorded"))).toBe(true);
+    expect(findings.some((f) => f.startsWith("No verdict rules recorded"))).toBe(false);
     await recordSettled(root, { id: "groups", by: "researcher", choice: "separately", quote: "分开分析" });
-    await recordSettled(root, { question: "Alpha and multiplicity family", by: "analyst", choice: ".05, Holm across H1-H3", reason: "APA convention" });
     findings = checkDecisions(await readDecisions(root));
     expect(findings).toEqual([]);
   });

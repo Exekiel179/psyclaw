@@ -85,10 +85,14 @@ export function choiceOf(d: { choice?: string | undefined; recommendation?: stri
 }
 
 /** The rows the researcher asked for: their decisions, the brief's, and the research questions of the intent. */
-const WORKFLOW_META_RE = /是否启动.*AI\s*核对|是否进行.*(?:快查|全查|核查|核对)|是否打开.*Panel|是否开始分析|人工核实|人审|report_ai_review|verify_check|quick_check/iu;
+const WORKFLOW_META_RE = /是否启动.*AI\s*核对|是否进行.*(?:快查|全查|核查|核对)|是否打开.*Panel|是否开始分析|接下来想推进哪一步|确认分析报告人工核实|人工核实|人审|report_ai_review|verify_check|quick_check/iu;
+
+export function isWorkflowMetaText(id: string | undefined, question: string | undefined): boolean {
+  return WORKFLOW_META_RE.test(id ?? "") || WORKFLOW_META_RE.test(question ?? "");
+}
 
 function isWorkflowMetaDecision(d: Decision): boolean {
-  return WORKFLOW_META_RE.test(d.id) || WORKFLOW_META_RE.test(d.question ?? "");
+  return isWorkflowMetaText(d.id, d.question);
 }
 
 export function askedRows(decisions: Decision[], intent?: IntentState): AskedRow[] {
@@ -112,15 +116,24 @@ export function askedRows(decisions: Decision[], intent?: IntentState): AskedRow
   return rows;
 }
 
-/** The row a check names: its full id or label, or the first word of its label (I1 for "I1 RQ1"), any case. */
+/** The row a check names: its full id or label, the first word of its label (I1 for "I1 RQ1"), or its RQ label (RQ1 → I1), any case. */
 export function rowFor(rows: AskedRow[], d: string): AskedRow | undefined {
   const k = d.trim();
   if (!k) return undefined;
+  const h = head(k);
   return rows.find((r) => r.key === k || r.label === k)
-    ?? rows.find((r) => head(r.label) === head(k))
+    ?? rows.find((r) => head(r.label) === h)
     ?? (() => {
-      const bySuffix = rows.filter((r) => r.decisionId && short(r.decisionId).toUpperCase() === head(k));
-      return bySuffix.length === 1 ? bySuffix[0] : undefined; // two decisions end in A3: name the full id
+      const bySuffix = rows.filter((r) => r.decisionId && short(r.decisionId).toUpperCase() === h);
+      if (bySuffix.length === 1) return bySuffix[0]; // two decisions end in A3: name the full id
+      const byRq = rows.filter((r) => !r.decisionId && (r.rq ?? "").trim().toUpperCase() === h);
+      if (byRq.length === 1) return byRq[0];
+      const rqNum = /^RQ(\d+)$/i.exec(h);
+      if (rqNum) {
+        const byIndex = rows.find((r) => !r.decisionId && r.key === `I${rqNum[1]}`);
+        if (byIndex) return byIndex;
+      }
+      return undefined;
     })();
 }
 

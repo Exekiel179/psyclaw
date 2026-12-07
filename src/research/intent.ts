@@ -126,12 +126,19 @@ export async function restateIntent(root: string, input: {
     const at = `item ${i + 1}${raw.label ? ` (${raw.label})` : ""}`;
     if (!INTENT_FIELDS.includes(field)) { problems.push(`${at}: field must be one of ${INTENT_FIELDS.join(", ")}.`); return; }
     if (!text) { problems.push(`${at}: text is empty.`); return; }
-    const quote = raw.quote?.trim();
+    let quote = raw.quote?.trim();
     let source: IntentItem["source"] = "inferred";
     if (quote) {
       if (quoted(quote, input.said)) source = "researcher";
       else if (quoted(quote, input.materials)) source = "brief";
-      else { problems.push(`${at}: the quote is not found word for word in the researcher's messages or the materials. Quote them exactly, or leave quote out (the item is then shown as your inference).`); return; }
+      else if (norm(quote).length < 4 && norm(input.said).includes(norm(quote))) {
+        // Bare option numbers or ultra-short replies (e.g. "3", "对") are not substantive wording:
+        // downgrade to inferred instead of rejecting the entire restate call.
+        quote = undefined;
+      } else {
+        problems.push(`${at}: the quote is not found word for word in the researcher's messages or the materials. Quote them exactly, or leave quote out (the item is then shown as your inference).`);
+        return;
+      }
     }
     items.push({ field, ...(raw.label?.trim() ? { label: raw.label.trim() } : {}), text, ...(quote ? { quote } : {}), source });
   });

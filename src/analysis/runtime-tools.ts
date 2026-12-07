@@ -3,7 +3,7 @@
  * summary. Statistical procedures stay in the R/Python script.
  */
 import { execFile } from "node:child_process";
-import { lstat, mkdir, readFile, readdir, realpath, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, realpath, stat, writeFile } from "node:fs/promises";
 import { isAbsolute, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -184,6 +184,10 @@ function formatLookup(
   ].join("\n");
 }
 
+type ProfilePayload = { rows: number; columns: { name: string; missing: number }[] };
+const csvProfileCache = new Map<string, { mtimeMs: number; size: number; payload: ProfilePayload }>();
+const lookupCache = new Map<string, { mtimeMs: number; size: number; output: string }>();
+
 export async function profileDataset(
   root: string,
   dataPath: string,
@@ -191,7 +195,13 @@ export async function profileDataset(
 ): Promise<string> {
   const file = await resolveProjectRead(root, dataPath);
   const terms = queryTerms(options.query);
+  const fileStat = await stat(file.absolute).catch(() => undefined);
   if (/\.(xlsx|xlsm)$/i.test(file.relativePath)) {
+    const cacheKey = `${file.absolute}\0${terms.join(",")}`;
+    if (fileStat && !options.run) {
+      const hit = lookupCache.get(cacheKey);
+      if (hit && hit.mtimeMs === fileStat.mtimeMs && hit.size === fileStat.size) return hit.output;
+    }
     const scriptPath = resolve(root, LOOKUP_SCRIPT);
     await mkdir(resolve(root, "analysis/scripts"), { recursive: true });
     await writeFile(scriptPath, LOOKUP_SOURCE, "utf8");
@@ -203,26 +213,43 @@ export async function profileDataset(
     }
     const payload = JSON.parse(result.stdout) as Parameters<typeof formatLookup>[2];
     if (!Array.isArray(payload.sheets) || !Array.isArray(payload.matches)) throw new Error("Codebook lookup returned an unreadable summary.");
-    return formatLookup(file.relativePath, terms, payload);
+    const out = formatLookup(file.relativePath, terms, payload);
+    if (fileStat && !options.run) {
+      lookupCache.set(cacheKey, { mtimeMs: fileStat.mtimeMs, size: fileStat.size, output: out });
+    }
+    return out;
   }
   if (!/\.(csv|tsv)$/i.test(file.relativePath)) {
     throw new Error("psyclaw_data_profile reads CSV or TSV data files and xlsx codebooks.");
   }
-  const scriptPath = resolve(root, PROFILE_SCRIPT);
-  await mkdir(resolve(root, "analysis/scripts"), { recursive: true });
-  await writeFile(scriptPath, PROFILE_SOURCE, "utf8");
-  const python = options.python ?? await requirePython();
-  const run = options.run ?? defaultRunner;
-  const result = await run(python.command, [...(python.prefixArgs ?? []), scriptPath, file.absolute], { cwd: root, timeoutMs: 60_000 });
-  if (result.exitCode !== 0) {
-    throw new Error(clip(result.stderr || result.stdout || "profile script failed", 2_000));
+  let payload: ProfilePayload | undefined;
+  if (fileStat && !options.run) {
+    const hit = csvProfileCache.get(file.absolute);
+    if (hit && hit.mtimeMs === fileStat.mtimeMs && hit.size === fileStat.size) {
+      payload = hit.payload;
+    }
   }
-  const payload = JSON.parse(result.stdout) as { rows: number; columns: { name: string; missing: number }[] };
-  if (!Number.isInteger(payload.rows) || !Array.isArray(payload.columns)) throw new Error("Profile script returned an unreadable summary.");
-  if (terms.length > 0) {
-    payload.columns = payload.columns.filter((column) => terms.some((term) => column.name.toLowerCase().includes(term)));
+  if (!payload) {
+    const scriptPath = resolve(root, PROFILE_SCRIPT);
+    await mkdir(resolve(root, "analysis/scripts"), { recursive: true });
+    await writeFile(scriptPath, PROFILE_SOURCE, "utf8");
+    const python = options.python ?? await requirePython();
+    const run = options.run ?? defaultRunner;
+    const result = await run(python.command, [...(python.prefixArgs ?? []), scriptPath, file.absolute], { cwd: root, timeoutMs: 60_000 });
+    if (result.exitCode !== 0) {
+      throw new Error(clip(result.stderr || result.stdout || "profile script failed", 2_000));
+    }
+    const parsed = JSON.parse(result.stdout) as ProfilePayload;
+    if (!Number.isInteger(parsed.rows) || !Array.isArray(parsed.columns)) throw new Error("Profile script returned an unreadable summary.");
+    payload = parsed;
+    if (fileStat && !options.run) {
+      csvProfileCache.set(file.absolute, { mtimeMs: fileStat.mtimeMs, size: fileStat.size, payload });
+    }
   }
-  return formatProfile(file.relativePath, payload);
+  const filtered: ProfilePayload = terms.length > 0
+    ? { rows: payload.rows, columns: payload.columns.filter((column) => terms.some((term) => column.name.toLowerCase().includes(term))) }
+    : payload;
+  return formatProfile(file.relativePath, filtered);
 }
 
 function resultScore(relativePath: string): number {

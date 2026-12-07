@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Decision } from "../../src/research/decisions.js";
-import { appendixCoverage, appendixGaps, askedRows, choiceOf, renderPractice, renderPracticeAppendix, rqOf, topicOf } from "../../src/research/practice.js";
+import { appendixCoverage, appendixGaps, askedRows, choiceOf, isWorkflowMetaText, renderPractice, renderPracticeAppendix, rowFor, rqOf, topicOf } from "../../src/research/practice.js";
 
 const dec = (id: string, question: string, extra: Partial<Decision> = {}): Decision => ({
   id, question, options: [], status: "settled", by: "researcher", history: [], ...extra,
@@ -61,5 +61,27 @@ describe("做法对照 as a report appendix (12-07)", () => {
     expect(appendixGaps(report, cov)).toEqual({ ids: ["D2"], rqs: ["RQ1b"] });
     // D1 is not satisfied by D10, nor RQ1 by RQ1a
     expect(appendixGaps("RQ1a\n### 附录A\nD10", { ids: ["D1"], rqs: ["RQ1"] })).toEqual({ ids: ["D1"], rqs: ["RQ1"] });
+  });
+
+  it("maps RQ1 to I1 in rowFor and filters workflow meta prompts", () => {
+    const intent = {
+      said: [],
+      versions: 1,
+      current: {
+        version: 1,
+        at: "",
+        items: [{ field: "question" as const, text: "探索糖尿病风险预测变量", source: "inferred" as const }],
+      },
+    };
+    const rows = askedRows([
+      dec("predictive_report_ai_review", "是否启动分析报告的 AI 核对？", { choice: "快速核对" }),
+      dec("p:D1", "预测变量范围？", { rq: "全部", choice: "比较全变量和去临床指标模型" }),
+    ], intent);
+    expect(rows.map((r) => r.label)).toEqual(["D1", "I1"]);
+    expect(rowFor(rows, "RQ1")?.key).toBe("I1");
+    expect(rowFor(rows, "I1")?.key).toBe("I1");
+    expect(isWorkflowMetaText("predictive_report_ai_review", "是否启动分析报告的 AI 核对？")).toBe(true);
+    expect(isWorkflowMetaText("next_stage_after_analysis", "接下来想推进哪一步？")).toBe(true);
+    expect(isWorkflowMetaText("p:D1", "预测变量范围？")).toBe(false);
   });
 });

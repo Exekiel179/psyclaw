@@ -66,7 +66,7 @@ import { panelHub } from "../../panel/hub.js";
 import { formatMcpListing, unwrapMcpResult } from "../../integrations/mcp-format.js";
 import { branchOf, expandSkillCommand, findSkills, firstSentence, invokeSkill, readSkillSection, skillIndexBlock, registrySkillListing, setSkillPathResolver, skillLoaded, type RegisteredSkill } from "../../session/skill-invoke.js";
 import { formatDecisionsBrief, openDecisions, readDecisions, recordAsked, recordDeviation, recordSettled } from "../../research/decisions.js";
-import { appendixCoverage, appendixGaps, askedRows, checkProblems, PRACTICE_PATH, renderPractice, renderPracticeAppendix, rowFor, type PracticeCheck } from "../../research/practice.js";
+import { appendixCoverage, appendixGaps, askedRows, checkProblems, isWorkflowMetaText, PRACTICE_PATH, renderPractice, renderPracticeAppendix, rowFor, type PracticeCheck } from "../../research/practice.js";
 import { confirmIntent, INTENT_FIELDS, intentBrief, quoted, readIntent, recordSaid, renderIntent, restateIntent } from "../../research/intent.js";
 import { decisionMark, MARK_LEGEND, shownQuestion } from "../../research/marks.js";
 import { isPlanPointId, isSharedRq, numberPoints, pointLabel, renderPlanMessage, settleFromReply, stripRecommendTag, type NumberedPoint, type PlanPoint } from "../../research/plan-message.js";
@@ -3124,7 +3124,24 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       installNotes.delete(event.toolCallId);
       const ranScript = scriptRuns.delete(event.toolCallId);
       const decisionNote = ranScript ? await decisionPointsNotice(ctx.cwd).catch(() => undefined) : undefined;
-      const timing = [installNote, shellClock.finish(event.toolCallId), decisionNote, shellClock.budgetNote()].filter(Boolean).join("\n") || undefined;
+      let failedLogTail: string | undefined;
+      if (event.toolName === "bash" && event.isError) {
+        const cmd = String((event.input as { command?: unknown } | undefined)?.command ?? "");
+        const logMatch = /(?:^|[\s&|;])(?:2?>|&>|1>)\s*["']?(\.psyclaw\/logs\/[^\s"'&|;]+)["']?/u.exec(cmd);
+        if (logMatch?.[1]) {
+          const rawText = content.filter((part) => part.type === "text").map((part) => part.text).join("\n").trim();
+          if (!rawText || rawText.startsWith("(no output)")) {
+            const logFullPath = join(ctx.cwd, logMatch[1]);
+            const logBody = await readFile(logFullPath, "utf8").catch(() => "");
+            if (logBody.trim()) {
+              const tailLines = logBody.trimEnd().split(/\r?\n/).slice(-30).join("\n");
+              const clipped = tailLines.length > 2000 ? `...\n${tailLines.slice(-2000)}` : tailLines;
+              failedLogTail = `[psyclaw] Tail of ${logMatch[1]}:\n${clipped}`;
+            }
+          }
+        }
+      }
+      const timing = [failedLogTail, installNote, shellClock.finish(event.toolCallId), decisionNote, shellClock.budgetNote()].filter(Boolean).join("\n") || undefined;
       const lastText = content.map((part) => part.type).lastIndexOf("text");
       const last = content[lastText];
       if (timing && last?.type === "text") {
@@ -4378,7 +4395,17 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         }
         if (params.action === "confirm") {
           const { version } = await confirmIntent(ctx.cwd, params.quote ?? "", params.corrections);
-          return { content: [{ type: "text", text: `研究意图 v${version} 已由研究者确认。${params.corrections?.trim() ? "Take their corrections into the plan. " : ""}Now build the plan against it: psyclaw_plan action=submit.` }], details: { version } };
+          const procNote = forkcheckAvailable() && (await forkcheckEnabled()) ? procedurePointsNote() : undefined;
+          return {
+            content: [{
+              type: "text",
+              text: [
+                `研究意图 v${version} 已由研究者确认。${params.corrections?.trim() ? "Take their corrections into the plan. " : ""}Now build the plan against it: psyclaw_plan action=submit.`,
+                ...(procNote ? ["", procNote] : []),
+              ].join("\n"),
+            }],
+            details: { version },
+          };
         }
         const state = await readIntent(ctx.cwd);
         // Ask openly before restating: with only the brief on record, "how they planned to analyse it" would be a guess.
@@ -4476,7 +4503,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           }
           decisions = await planDecisions();
           const markdown = renderPractice(decisions, askedRows(decisions, intent), checks);
-          mkdirSync(join(ctx.cwd, "analysis"), { recursive: true });
+          mkdirSync(dirname(join(ctx.cwd, PRACTICE_PATH)), { recursive: true });
           writeFileSync(join(ctx.cwd, PRACTICE_PATH), markdown);
           // 决定核对 on: the analysis is done; check in the background which of the plan's choices change a conclusion.
           if (plan && !forkcheckStarted.has(plan.id) && forkcheckAvailable() && (await forkcheckEnabled())) {
@@ -4491,7 +4518,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
             "",
             markdown,
             "",
-            "For the report: load report-checklist with psyclaw_skill first; it gives the structure (main text, then one appendix of process records) and the style.",
+            "For the report: load report-checklist with psyclaw_skill (section=\"all\") first; it gives the structure (main text, then one appendix of process records) and the style.",
             `Section 1 of the report lists each research-question label with one full sentence: ${appendix.coverage.rqs.join("、") || "(none)"}; the main text and the appendix then use the labels.`,
             "附录A 分析决定 is:",
             `1. 分析决定一览: your own plain-language summary of the researcher's decisions, grouped by analysis step (sample and missing data, coding, model, contrasts, inference, sensitivity), one row or sentence per decision with the same choice merged across research questions; name every id in brackets: ${appendix.coverage.ids.join("、")}. Do not paste the 研究者确定的做法 table; say the full record is in ${PRACTICE_PATH}.`,
@@ -4767,6 +4794,12 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           return { content: [{ type: "text", text: `已记录改动 ${event.id}：${event.deviatesFrom?.choice} → ${event.choice}。Tell the researcher in your next message: what they decided, what you do instead and why; it stays under 我改的 until they settle it again.` }], details: { event } };
         }
         if (!params.by || !params.choice) throw new Error("record needs by and choice");
+        if (isWorkflowMetaText(params.id, params.question)) {
+          return {
+            content: [{ type: "text", text: `流程性选择已确认（不计入分析方法决定记录，无需重跑做法对照）：${params.choice}` }],
+            details: { skippedWorkflowMeta: true, id: params.id, choice: params.choice },
+          };
+        }
         const event = await recordSettled(ctx.cwd, {
           ...(params.id === undefined ? {} : { id: params.id }),
           ...(params.question === undefined ? {} : { question: params.question }),
@@ -4876,18 +4909,25 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         }
         const activePlan = await readActiveAnalysisPlan(ctx.cwd).catch(() => null);
         const planId = activePlan && activePlan.status !== "completed" ? activePlan.id : undefined;
-        const asked = await recordAsked(ctx.cwd, {
-          ...(params.id === undefined ? {} : { id: params.id }),
-          question: [wakePrompt.title, params.prompt].filter(Boolean).join("：") || wakePrompt.title,
-          options: wakePrompt.options.map((option) => ({
-            id: option.id,
-            label: option.label,
-            ...(option.description === undefined ? {} : { description: option.description }),
-          })),
-          ...(params.recommendation === undefined ? {} : { recommendation: params.recommendation }),
-          ...(planId ? { planId } : {}),
-        });
-        const stillOpen = `决定 ${asked.id} 仍待定：研究者没有在这里作答。请用文字问研究者，然后用 psyclaw_decide（id=${asked.id}，by=researcher，quote=研究者原话）记录。`;
+        const askQuestion = [wakePrompt.title, params.prompt].filter(Boolean).join("：") || wakePrompt.title;
+        const isMetaWorkflow = isWorkflowMetaText(params.id, askQuestion);
+        const isHumanVerifyCard = /人工核实|人审|核验分析报告|核实结果|核验结果/u.test(askQuestion);
+        const asked = isMetaWorkflow
+          ? { id: params.id ?? wakePrompt.id }
+          : await recordAsked(ctx.cwd, {
+              ...(params.id === undefined ? {} : { id: params.id }),
+              question: askQuestion,
+              options: wakePrompt.options.map((option) => ({
+                id: option.id,
+                label: option.label,
+                ...(option.description === undefined ? {} : { description: option.description }),
+              })),
+              ...(params.recommendation === undefined ? {} : { recommendation: params.recommendation }),
+              ...(planId ? { planId } : {}),
+            });
+        const stillOpen = isMetaWorkflow
+          ? "研究者没有在这里作答。请用简短文字询问，不要重复弹选择框。"
+          : `决定 ${asked.id} 仍待定：研究者没有在这里作答。请用文字问研究者，然后用 psyclaw_decide（id=${asked.id}，by=researcher，quote=研究者原话）记录。`;
         const timeoutMs = Math.max(5_000, new Date(wakePrompt.expiresAt).getTime() - Date.now());
         const panelClients = panelHub.subscriberCount();
         if (ctx.hasUI) {
@@ -4988,7 +5028,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         if (result.status !== "answered") {
           return {
             content: [{ type: "text", text: `${formatWakeResult(result)}\n${stillOpen}` }],
-            details: { ...result, decisionId: asked.id },
+            details: { ...result, ...(isMetaWorkflow ? {} : { decisionId: asked.id }) },
             isError: true,
           };
         }
@@ -4996,10 +5036,12 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         if (result.selectedIds.includes(OWN)) {
           const own = ctx.hasUI ? (await ctx.ui.input(`${wakePrompt.title}：写明你要的做法`, "", { timeout: 300_000 }))?.trim() : "";
           if (own) {
-            await recordSettled(ctx.cwd, { id: asked.id, by: "researcher", choice: own, quote: own, via: "terminal", ...(planId ? { planId } : {}) });
+            if (!isMetaWorkflow) {
+              await recordSettled(ctx.cwd, { id: asked.id, by: "researcher", choice: own, quote: own, via: "terminal", ...(planId ? { planId } : {}) });
+            }
             return {
-              content: [{ type: "text", text: `研究者没有选列出的选项，写的是：「${own}」\n已记入决定 ${asked.id}。照研究者的原话做；原话没说清的地方再问。` }],
-              details: { ...result, decisionId: asked.id, own },
+              content: [{ type: "text", text: `研究者没有选列出的选项，写的是：「${own}」${isMetaWorkflow ? "" : `\n已记入决定 ${asked.id}。`}照研究者的原话做；原话没说清的地方再问。` }],
+              details: { ...result, ...(isMetaWorkflow ? {} : { decisionId: asked.id }), own },
             };
           }
           return {
@@ -5009,17 +5051,25 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           };
         }
         const choice = result.selectedLabels.join("; ") || (wakePrompt.mode === "checklist" ? "（一项都没勾）" : "");
-        await recordSettled(ctx.cwd, {
-          id: asked.id,
-          by: "researcher",
-          choice: [choice, result.notes].filter(Boolean).join(" — ") || "（未选择）",
-          quote: [choice, result.notes].filter(Boolean).join(" — ") || "（未选择）",
-          selectedIds: result.selectedIds,
-          via: result.source === "panel" ? "panel" : "terminal",
-          ...(planId ? { planId } : {}),
-        });
+        if (!isMetaWorkflow) {
+          await recordSettled(ctx.cwd, {
+            id: asked.id,
+            by: "researcher",
+            choice: [choice, result.notes].filter(Boolean).join(" — ") || "（未选择）",
+            quote: [choice, result.notes].filter(Boolean).join(" — ") || "（未选择）",
+            selectedIds: result.selectedIds,
+            via: result.source === "panel" ? "panel" : "terminal",
+            ...(planId ? { planId } : {}),
+          });
+        }
         let planNote = "";
-        if (approveOption && result.selectedIds.includes(approveOption.id)) {
+        if (isHumanVerifyCard && activePlan?.status === "running" && (approveOption ? result.selectedIds.includes(approveOption.id) : /通过|确认|核实|approve/i.test(choice))) {
+          await recordHumanVerification(ctx.cwd, "analysis-complete", choice).catch(() => undefined);
+          const handed = await handOffAnalysis(ctx.cwd).catch(() => undefined);
+          planNote = handed
+            ? `\n已记录人审确认并将方案状态更新为 completed，分析已交接到 ${handed}。直接简短告知研究者本阶段已核实交付并列出核心产物路径即可，不必再追问。`
+            : "\n已记录人审确认。";
+        } else if (approveOption && result.selectedIds.includes(approveOption.id) && activePlan?.status !== "running") {
           const review = reviewNote(planId ? await planReview(ctx, planId, "start") : undefined);
           const status = review.block ? undefined : await approvePlanFromCard(ctx.cwd);
           if (review.block) planNote = "\n" + review.block;
@@ -5027,8 +5077,8 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           else if (status === undefined && planId) planNote = "\n还有待定的决定，方案暂未改为 running：先逐项定完。";
         }
         return {
-          content: [{ type: "text", text: `${formatWakeResult(result)}\n已记入决定 ${asked.id}。${planNote}` }],
-          details: { ...result, decisionId: asked.id },
+          content: [{ type: "text", text: `${formatWakeResult(result)}${isMetaWorkflow ? "" : `\n已记入决定 ${asked.id}。`}${planNote}` }],
+          details: { ...result, ...(isMetaWorkflow ? {} : { decisionId: asked.id }) },
         };
       } catch (error) {
         return {
