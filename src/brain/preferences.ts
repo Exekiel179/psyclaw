@@ -75,6 +75,33 @@ export async function captureCandidates(userBrainDir: string, message: string, w
   return added;
 }
 
+/**
+ * Record a verified error-correction lesson (e.g. caught during substantive check or script debugging)
+ * directly into the candidate pool so the researcher can confirm or discard it with `/brain review`.
+ */
+export async function recordLessonCandidate(
+  userBrainDir: string,
+  lesson: string,
+  options?: { area?: string; where?: string; at?: string },
+): Promise<{ added: boolean; candidate: PreferenceCandidate }> {
+  const text = lesson.replace(/\s+/g, " ").trim().slice(0, 300);
+  if (text.length < 6) throw new Error("lesson must be at least 6 characters");
+  const id = candidateId(text);
+  const existing = (await readCandidates(userBrainDir)).find((c) => c.id === id);
+  if (existing) return { added: false, candidate: existing };
+  await mkdir(join(userBrainDir, "preferences"), { recursive: true });
+  const candidate: PreferenceCandidate = {
+    id,
+    said: text,
+    at: options?.at ?? new Date().toISOString(),
+    area: options?.area?.trim() || areaFor(text),
+    ...(options?.where ? { where: options.where } : {}),
+    state: "new",
+  };
+  await appendJsonl(candidatesPath(userBrainDir), candidate);
+  return { added: true, candidate };
+}
+
 export async function markCandidate(userBrainDir: string, id: string, state: "confirmed" | "discarded"): Promise<void> {
   await appendJsonl(candidatesPath(userBrainDir), { id, state });
 }

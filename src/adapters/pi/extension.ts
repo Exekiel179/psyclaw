@@ -97,7 +97,7 @@ import {
   removeLearnedRule,
   saveLearnedRule,
 } from "../../brain/learn.js";
-import { candidateId, captureCandidates, markCandidate, readCandidates } from "../../brain/preferences.js";
+import { candidateId, captureCandidates, markCandidate, readCandidates, recordLessonCandidate } from "../../brain/preferences.js";
 import {
   classifyIrreversibleHostCommand,
   extractToolCommandText,
@@ -2519,7 +2519,9 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       try {
         await recordHumanVerification(ctx.cwd, scope, trimmed);
         const handed = scope === "analysis-complete" ? await handOffAnalysis(ctx.cwd) : undefined;
-        ctx.ui.notify(handed ? `已记录你的人审确认，分析已交接到 ${handed}，可以接着写论文。` : `已记录你的人审确认（${scope}）。`, "info");
+        const pendingBrain = (await readCandidates(userBrainDir()).catch(() => [])).filter((c) => c.state === "new").length;
+        const brainHint = pendingBrain > 0 ? `\n有 ${pendingBrain} 条新学到的偏好/避坑记录，输入 /brain review 查看确认。` : "";
+        ctx.ui.notify((handed ? `已记录你的人审确认，分析已交接到 ${handed}，可以接着写论文。` : `已记录你的人审确认（${scope}）。`) + brainHint, "info");
       } catch (error) {
         ctx.ui.notify(`人审记录失败：${error instanceof Error ? error.message : String(error)}`, "error");
       }
@@ -3272,6 +3274,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       "3) 方法是否合理：设计、估计目标、检验/模型选择与研究问题是否匹配；",
       "4) 解释边界：相关≠因果、探索/确证区分、过度声称。",
       "汇报要求：分条给出可核对的判断（成立 / 存疑 / 不成立）与简明依据，语言通顺自然，避免内部系统术语；不要连续弹出多个重复审核选择框。",
+      "错误学习：如果本次核查抓出并纠正了实质性的统计/方法错误（例如双重多重比较校正、数据泄漏、模型设定偏差等），请顺手调用 psyclaw_brain(action=\"lesson\", lesson=\"简明避坑规则\", area=\"analysis\") 记入候选池，供研究者后续用 /brain review 确认保留。",
     ],
   };
   if (typeof pi.registerTool === "function") pi.registerTool({
@@ -4337,13 +4340,14 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "psyclaw_brain",
     label: "记忆",
-    description: "PsyClaw's brain: know-how pages (writing, figures, reporting), learned rules (rules), and the researcher's confirmed preferences, one concept per page. action=index (area writing|figures|reporting|preferences|rules, optional) lists pages one line each; action=read id=<id> gives one page (follow its [[links]] only as far as needed); action=search query=<words>; action=remember quote=<the researcher's words> when they state a lasting preference (it becomes a candidate they confirm with /brain review; never record your own guesses).",
+    description: "PsyClaw's brain: know-how pages (writing, figures, reporting), learned rules (rules), and the researcher's confirmed preferences, one concept per page. action=index (area writing|figures|reporting|preferences|rules, optional) lists pages one line each; action=read id=<id> gives one page (follow its [[links]] only as far as needed); action=search query=<words>; action=remember quote=<the researcher's words> when they state a lasting preference; action=lesson lesson=<concise rule> when a substantive statistical/methodological error was caught and corrected (e.g. double multiplicity correction) — both become candidates the researcher confirms with /brain review.",
     parameters: Type.Object({
-      action: Type.Union([Type.Literal("index"), Type.Literal("read"), Type.Literal("search"), Type.Literal("remember")]),
+      action: Type.Union([Type.Literal("index"), Type.Literal("read"), Type.Literal("search"), Type.Literal("remember"), Type.Literal("lesson")]),
       area: Type.Optional(Type.String()),
       id: Type.Optional(Type.String()),
       query: Type.Optional(Type.String()),
       quote: Type.Optional(Type.String({ description: "remember: the researcher's words, unchanged" })),
+      lesson: Type.Optional(Type.String({ description: "lesson: concise, reusable methodological/statistical error-correction lesson" })),
     }),
     executionMode: "sequential",
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
@@ -4362,6 +4366,15 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         if (params.action === "search") {
           const hits = searchBrain(pages, params.query ?? "");
           return { content: [{ type: "text", text: hits.length ? hits.map((p) => `- [[${p.id}]] ${p.title}`).join("\n") : "No page matches." }], details: { hits: hits.map((p) => p.id) } };
+        }
+        if (params.action === "lesson") {
+          const lesson = params.lesson?.trim();
+          if (!lesson) throw new Error("lesson action needs lesson: a concise error-correction rule");
+          const saved = await recordLessonCandidate(userBrainDir(), lesson, { ...(params.area ? { area: params.area } : {}), where: ctx.cwd });
+          return {
+            content: [{ type: "text", text: saved.added ? "已记入本机避坑候选池，收尾时提醒研究者可用 /brain review 确认保留。" : "这条避坑记录已在候选池中。" }],
+            details: { added: saved.added ? 1 : 0, id: saved.candidate.id },
+          };
         }
         const quote = params.quote?.trim();
         if (!quote) throw new Error("remember needs quote: the researcher's words, unchanged");
@@ -5153,8 +5166,10 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         if (isHumanVerifyCard && activePlan?.status === "running" && (approveOption ? result.selectedIds.includes(approveOption.id) : /通过|确认|核实|approve/i.test(choice))) {
           await recordHumanVerification(ctx.cwd, "analysis-complete", choice).catch(() => undefined);
           const handed = await handOffAnalysis(ctx.cwd).catch(() => undefined);
+          const pendingBrain = (await readCandidates(userBrainDir()).catch(() => [])).filter((c) => c.state === "new").length;
+          const brainHint = pendingBrain > 0 ? `并附上一句提醒：有 ${pendingBrain} 条新学到的偏好/避坑记录，输入 /brain review 查看确认。` : "";
           planNote = handed
-            ? `\n已记录人审确认并将方案状态更新为 completed，分析已交接到 ${handed}。直接简短告知研究者本阶段已核实交付、列出核心产物路径，并顺带询问是否需要导出 Word 文档（outputs/report.docx），不必再追问其他流程问题。`
+            ? `\n已记录人审确认并将方案状态更新为 completed，分析已交接到 ${handed}。直接简短告知研究者本阶段已核实交付、列出核心产物路径，顺带询问是否需要导出 Word 文档（outputs/report.docx），${brainHint}不必再追问其他流程问题。`
             : "\n已记录人审确认。";
         } else if (approveOption && result.selectedIds.includes(approveOption.id) && activePlan?.status !== "running") {
           const review = reviewNote(planId ? await planReview(ctx, planId, "start") : undefined);

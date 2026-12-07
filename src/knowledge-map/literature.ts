@@ -148,13 +148,15 @@ function cleanSearchQuery(query: string): string {
 
 /**
  * Fetch 3–5 real candidate papers from OpenAlex (free public API, no key required).
- * Returns [] gracefully when offline or timed out.
+ * Filters to peer-reviewed articles/reviews/preprints and drops low-relevance noise
+ * so irrelevant papers never pollute downstream analysis planning.
  */
 export async function searchOpenAlexPapers(query: string, limit = 5): Promise<RecommendedPaper[]> {
   const cleaned = cleanSearchQuery(query);
   if (!cleaned) return [];
   try {
-    const url = `https://api.openalex.org/works?search=${encodeURIComponent(cleaned)}&per-page=${Math.min(Math.max(limit, 1), 8)}&sort=relevance_score:desc&select=display_name,publication_year,doi,id,primary_location,open_access,best_oa_location`;
+    const filter = "type:article|review|preprint,is_paratext:false";
+    const url = `https://api.openalex.org/works?search=${encodeURIComponent(cleaned)}&filter=${encodeURIComponent(filter)}&per-page=${Math.min(Math.max(limit * 2, 5), 10)}&sort=relevance_score:desc&select=display_name,publication_year,doi,id,primary_location,open_access,best_oa_location,cited_by_count,relevance_score`;
     const res = await fetch(url, {
       headers: { "User-Agent": "PsyClaw/0.35 (mailto:psyclaw@users.noreply.github.com)" },
       signal: AbortSignal.timeout(6_000),
@@ -166,6 +168,8 @@ export async function searchOpenAlexPapers(query: string, limit = 5): Promise<Re
         publication_year?: number;
         doi?: string;
         id?: string;
+        cited_by_count?: number;
+        relevance_score?: number;
         primary_location?: { source?: { display_name?: string }; landing_page_url?: string };
         open_access?: { is_oa?: boolean; oa_url?: string };
         best_oa_location?: { pdf_url?: string; landing_page_url?: string };
@@ -174,7 +178,11 @@ export async function searchOpenAlexPapers(query: string, limit = 5): Promise<Re
     const out: RecommendedPaper[] = [];
     for (const w of data.results ?? []) {
       const title = w.display_name?.trim();
-      if (!title) continue;
+      if (!title || title.length < 12) continue;
+      // Drop weak lexical matches so off-topic hits never mislead the analysis plan.
+      if (typeof w.relevance_score === "number" && w.relevance_score < 5) continue;
+      const venue = w.primary_location?.source?.display_name?.trim();
+      if (!venue && !w.doi && (w.cited_by_count ?? 0) === 0) continue;
       const link = w.doi || w.primary_location?.landing_page_url || w.best_oa_location?.landing_page_url || w.id;
       if (!link) continue;
       const oaPdfUrl = w.best_oa_location?.pdf_url
@@ -183,13 +191,14 @@ export async function searchOpenAlexPapers(query: string, limit = 5): Promise<Re
       out.push({
         title,
         ...(w.publication_year ? { year: w.publication_year } : {}),
-        ...(w.primary_location?.source?.display_name ? { venue: w.primary_location.source.display_name } : {}),
+        ...(venue ? { venue } : {}),
         url: link,
         isOa,
         ...(oaPdfUrl ? { oaPdfUrl } : {}),
       });
+      if (out.length >= limit) break;
     }
-    return out.slice(0, limit);
+    return out;
   } catch {
     return [];
   }
@@ -253,7 +262,7 @@ export function literatureTip(
     .join("  ·  ");
   const recLines = papers.length > 0
     ? [
-        "· 为你检索到以下相近参考论文（点击标题跳转）：",
+        "· 为你检索到以下相近参考论文（点击标题跳转；若与你的研究主题不贴合，请直接忽略以免干扰后续方案）：",
         ...papers.map((p, i) => {
           const meta = [p.year ? String(p.year) : "", p.venue ?? ""].filter(Boolean).join(" · ");
           const tag = p.oaPdfUrl ? "[OA 可授权下载]" : p.isOa ? "[OA 网页]" : "[需机构权限，请自行下载]";
@@ -261,7 +270,7 @@ export function literatureTip(
           return `  ${i + 1}. ${clickable}${meta ? `（${meta}）` : ""} ${tag}\n     ${p.url}`;
         }),
       ]
-    : [];
+    : ["· 当前关键词未检出高相关公开论文（宁缺毋滥，建议直接按领域惯例推进，或换用更精准的英文检索词）。"];
   return [
     head,
     ...recLines,
