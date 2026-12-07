@@ -51,24 +51,6 @@
       "installHint": "优先安装 .codex/skills/beautify-chart；若不存在再采用 .claude/skills/beautify-chart。"
     },
     {
-      "id": "zotero-translators",
-      "name": "Zotero Translators",
-      "kind": "skill",
-      "stage": "题录",
-      "description": "Zotero 官方 translators 仓库：从网页抓取规范题录字段的翻译器集合（不是单一 PsyClaw 叶子 Skill）。适用于开发/调试网站翻译器或理解题录抓取规则；日常入库仍依赖本机 Zotero。仓库另含 .agent/skills/* 供翻译器开发，勿误当作全文检索技能。",
-      "sourceRef": "https://github.com/zotero/translators",
-      "installHint": "本条目不是可一键启用的单文件 SKILL。若只需翻译器：按 Zotero 文档使用本仓库。若开发翻译器：参考仓库 .agent/skills/（如 develop-web-translator）。不要把整个 translators 树当 PsyClaw Skill 目录安装。"
-    },
-    {
-      "id": "scansci-pdf",
-      "name": "ScanSci PDF",
-      "kind": "skill",
-      "stage": "全文获取",
-      "description": "学术文献检索、DOI/arXiv 校验、题录导出与经配置的开放获取/出版社/机构授权渠道取全文。适用于已有标识或清单、需合法补齐 PDF 与组织文献列表的场景；不得绕过付费墙或未经授权复用他人会话。",
-      "sourceRef": "https://github.com/Rimagination/scansci-pdf",
-      "installHint": "只安装仓库中的 skills/scansci-pdf 完整目录（含 SKILL.md）；该叶子主要路由到仓库配套的 scansci-pdf MCP server，单独复制目录不会安装或配置服务器。启用前须按上游说明配置并验证 MCP；不要整仓当单一 Skill 混装。"
-    },
-    {
       "id": "paper2zotero",
       "name": "Paper to Zotero",
       "kind": "skill",

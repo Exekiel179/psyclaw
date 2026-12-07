@@ -830,7 +830,12 @@ export function skillSourceLabel(path: string | undefined, cwd = process.cwd()):
  */
 export function skillManagerItems(rows: SkillManagerRow[], served: ReturnType<typeof knownMcpSkills> = [], cwd = process.cwd()): SkillManagerItem[] {
   const servedNames = new Set(served.map((skill) => skill.name.toLowerCase()));
-  const shown = rows.filter((row) => !servedNames.has(row.name.toLowerCase()) && !mcpSkillNamed(row.name));
+  // Hide skills served by connected MCP servers and uninstalled MNE-MCP companion skills (managed via /mcp or /biosignal).
+  const shown = rows.filter((row) =>
+    !servedNames.has(row.name.toLowerCase())
+    && !mcpSkillNamed(row.name)
+    && !(row.source === "recommended" && !row.installed && /^mne-/i.test(row.id))
+  );
   const installed = shown.filter((row) => row.installed || row.blocked).sort((a, b) => a.name.localeCompare(b.name));
   const recommended = shown.filter((row) => !row.installed && !row.blocked);
   const item = (row: SkillManagerRow, group: string, tag: string): SkillManagerItem => ({
@@ -3491,14 +3496,17 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     } catch (error) { await notifyError(ctx, error); }
   };
   if (!legacyTestApi) pi.registerCommand("plugin", {
-    description: "插件：推荐与管理（MCP 在 /mcp，skill 在 /skill）",
+    description: "底层插件接口（日常科研能力建议优先使用更轻便的 /skill 与 /mcp）",
     handler: async (args, ctx) => {
       try {
         // Old shortcuts still work: /plugin mcp, /plugin biosignal.
         const sub = args.trim().toLowerCase();
         if (sub === "mcp") await showMcpManager(pi, ctx);
         else if (sub === "biosignal") await showBiosignalPack(pi, ctx);
-        else await showPluginManager(ctx);
+        else {
+          ctx.ui.notify("提示：日常科研扩展建议优先使用 /skill（按目录轻量拆包，体积小、不拉大仓库示例）和 /mcp；/plugin 保留用于底层 Pi 扩展包。", "info");
+          await showPluginManager(ctx);
+        }
       } catch (error) { await notifyError(ctx, error); }
     },
   });

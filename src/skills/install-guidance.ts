@@ -53,8 +53,8 @@ function buildDefaultInstallTask(options: RecommendedSkillInstallGuidanceOptions
     ...(hint ? [`入口提示：${hint}`] : []),
     `目标（唯一）：${options.target}（${options.scopeLabel}）`,
     "用户已授权。直接下载并落盘；不要再要权限；不要动 data/raw、.git。",
-    "优先 codeload 源码包；不通再镜像。Windows 临时目录用 %TEMP% 绝对路径，禁止 /tmp 混用；拷完文件数必须 > 0。",
-    "跳过演示大图与 >1MiB 媒体。安装阶段不要跑上游 check_*/e2e/eval。",
+    "优先用 GitHub codeload 源码包按目标子目录拆包提取（如 curl -sL https://codeload.github.com/<owner>/<repo>/tar.gz/HEAD | tar 仅解目标目录）；若必须用 git，必须使用 `git clone --depth 1 --filter=blob:none --sparse` 只检出目标子目录，严禁普通整仓 git clone（避免拉取几十 MB 示例图与历史）。不通再走镜像；Windows 临时目录用 %TEMP% 绝对路径，禁止 /tmp 混用；拷完文件数必须 > 0。",
+    "跳过 assets/ 演示大图、示例输出（output/、demos/、gallery/）与 >1MiB 媒体。安装阶段不要跑上游 check_*/e2e/eval。",
     options.collection
       ? "套件：子目录含 SKILL.md 即可；保留相对结构；源码无 .git/符号链接/凭据文件。允许随后创建 .venv（PsyClaw 校验会忽略）。"
       : "叶子：目标直接含有效 SKILL.md；源码无 .git/符号链接/凭据文件。允许随后创建 .venv（PsyClaw 校验会忽略）。",
