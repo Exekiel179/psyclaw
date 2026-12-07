@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.35.0-preview.22 - 2026-12-07（预览版，npm install -g psyclaw@preview）
+
+- 清理 /skill 推荐列表：移除 zotero-translators 与 scansci-pdf，并在通用 /skill 列表隐藏未安装的 MNE-MCP 配套子 Skill（保留 /biosignal 正常可用）
+- 强化 Skill 安装拆包规则：优先 codeload 按子目录解压或 git sparse 浅克隆，跳过示例大图与演示输出，杜绝几十 MB 整仓克隆
+- 保留 /plugin 作为底层扩展接口，但输入 /plugin 时优先提示使用更轻便的 /skill 与 /mcp
+
 ## 0.35.0-preview.21 - 2026-12-07（预览版，npm install -g psyclaw@preview）
 
 - /skill 挑选提问改为「你想做什么？」，推荐下载严格按需求精准匹配（例如只说绘图就只推绘图类，不再混入文献类）
