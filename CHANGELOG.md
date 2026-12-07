@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.35.0-preview.17 - 2026-12-07（预览版，npm install -g psyclaw@preview）
+
+- 分析常驻提示新增：禁止叠加双重多重比较校正（如 Games–Howell/Tukey HSD 不再叠 Holm/Bonferroni），并在主模型旁同步记录分布/方差/独立性假设诊断摘要
+- 分析流程提示补强：核查或研究者改选统计做法后，写最终报告前主动重跑一次做法对照，避免交付后再返工
+
 ## 0.35.0-preview.16 - 2026-12-07（预览版，npm install -g psyclaw@preview）
 
 - 文献检索阶段与 /skill 按方向挑选时，自动推荐文献检索类（paper-lookup、scansci-pdf、paper2zotero、scholarbridge、literature-review）与科研绘图类（scientific-visualization、academic-figure-skill、figure-generation、beautify-chart）可选 Skill，并说明不安装也可以
