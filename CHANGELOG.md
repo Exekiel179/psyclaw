@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.35.0-preview.16 - 2026-12-07（预览版，npm install -g psyclaw@preview）
+
+- 文献检索阶段与 /skill 按方向挑选时，自动推荐文献检索类（paper-lookup、scansci-pdf、paper2zotero、scholarbridge、literature-review）与科研绘图类（scientific-visualization、academic-figure-skill、figure-generation、beautify-chart）可选 Skill，并说明不安装也可以
+
 ## 0.35.0-preview.15 - 2026-12-07（预览版，npm install -g psyclaw@preview）
 
 - 文献检索过滤低相关与非论文噪音，宁缺毋滥，并明确提醒与主题不贴合时直接忽略以免干扰分析方案
