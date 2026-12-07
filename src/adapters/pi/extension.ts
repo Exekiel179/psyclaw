@@ -1354,10 +1354,14 @@ async function showSkillManager(
         await chooseLocalSkills(ctx.cwd, picked.names, "auto", intent).catch(() => undefined);
       }
       const uninstalled = rows.filter((r) => r.source === "recommended" && !r.installed && !r.blocked && r.sourceRef);
-      const litOrder = ["paper-lookup", "scansci-pdf", "paper2zotero", "scholarbridge", "literature-review", "journal-frontier-radar"];
-      const figOrder = ["scientific-visualization", "academic-figure-skill", "figure-generation", "beautify-chart"];
+      const litOrder = ["paper-lookup", "literature-review", "paper2zotero", "scholarbridge", "journal-frontier-radar", "research-lookup"];
+      const figOrder = ["nature-figure", "scientific-visualization", "academic-figure-skill", "figure-generation", "beautify-chart"];
+      const docOrder = ["nature-paper2word", "nature-paper2ppt", "huashu-md-html", "huashu-excel"];
+      const writeOrder = ["nature-writing", "nature-polishing", "scientific-writing", "supervisor-skills"];
       const wantsLit = /文献|查资料|综述|引文|引用|题录|zotero|pdf|paper|literature|scholar|pubmed/i.test(intent);
       const wantsFig = /绘图|画图|图表|出图|可视化|配色|美化|figure|plot|chart|visual/i.test(intent);
+      const wantsDoc = /word|docx|ppt|幻灯片|答辩|汇报|导出|排版|excel/i.test(intent);
+      const wantsWrite = /写作|润色|初稿|修改稿|表达|polishing|writing/i.test(intent);
       const wantsReview = /审稿|回复|rebuttal|review|nature/i.test(intent);
       const tokens = intent.toLowerCase().split(/[\s,，、；;]+/).filter((t) => t.length >= 2);
       const candidateRows: SkillManagerRow[] = [];
@@ -1369,6 +1373,8 @@ async function showSkillManager(
       };
       if (wantsFig) pushUnique(figOrder.map((id) => uninstalled.find((r) => r.id === id)).filter((r): r is SkillManagerRow => !!r), 4);
       if (wantsLit) pushUnique(litOrder.map((id) => uninstalled.find((r) => r.id === id)).filter((r): r is SkillManagerRow => !!r), 4);
+      if (wantsDoc) pushUnique(docOrder.map((id) => uninstalled.find((r) => r.id === id)).filter((r): r is SkillManagerRow => !!r), 4);
+      if (wantsWrite) pushUnique(writeOrder.map((id) => uninstalled.find((r) => r.id === id)).filter((r): r is SkillManagerRow => !!r), 4);
       if (wantsReview) pushUnique(uninstalled.filter((r) => r.id === "nature-review-studio" || /审稿|review/i.test(`${r.stage ?? ""} ${r.description}`)), 4);
       pushUnique(
         uninstalled.filter((r) => tokens.some((t) => `${r.id} ${r.name} ${r.stage ?? ""} ${r.description}`.toLowerCase().includes(t))),

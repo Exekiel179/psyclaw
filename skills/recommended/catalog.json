@@ -6,13 +6,14 @@
   "sourceRef": "local-user-curated",
   "items": [
     {
-      "id": "mac-computer-use",
-      "name": "Mac Computer Use",
+      "id": "nature-figure",
+      "name": "Nature Figure",
       "kind": "skill",
-      "stage": "电脑操控",
-      "description": "操控无 API 的 macOS 原生应用并留下可复现取证：指定窗口截图（含后台遮挡）、点击输入、探测是否可自动化；内嵌 Chromium 的应用可走 CDP 零焦点操控。适用于必须 GUI 操作且用户已明确授权本机辅助功能/屏幕录制的任务。浏览器内网页操作不属本技能范围。",
-      "sourceRef": "https://github.com/alchaincyf/huashu-mac-use",
-      "installHint": "安装仓库根目录完整 Skill（上游名 huashu-mac-use）。启用前须本机辅助功能与屏幕录制权限，并经用户明确批准。"
+      "stage": "科研绘图",
+      "description": "从 nature-skills 拆包：Nature 顶刊配色、字体、多面板排版与科研绘图规范（纯代码与规范约 586 KB，跳过 33 MB 示例图）。适用于需要出版级科研配图的场景。",
+      "sourceRef": "https://github.com/Yuan1z0825/nature-skills",
+      "installHint": "只提取仓库中的 skills/nature-figure/（使用 git clone --depth 1 --filter=blob:none --sparse 或 codeload 拆包），并跳过其中所有示例 PNG/JPG 大图（约 33 MB）与根目录 assets/；勿整仓克隆。",
+      "license": "Apache-2.0"
     },
     {
       "id": "scientific-visualization",
@@ -45,157 +46,10 @@
       "id": "beautify-chart",
       "name": "Science Plot Formatter",
       "kind": "skill",
-      "stage": "图表美化",
+      "stage": "科研绘图",
       "description": "在已有 Matplotlib 脚本上按目标会议/期刊版式做紧约束美化：需提供脚本路径、venue 与栏宽占比；先渲染再改、再渲染对照。适用于已有可运行绘图代码、而非从零生成图型。",
       "sourceRef": "https://github.com/preordinary/science-plot-formatter",
       "installHint": "优先安装 .codex/skills/beautify-chart；若不存在再采用 .claude/skills/beautify-chart。"
-    },
-    {
-      "id": "paper2zotero",
-      "name": "Paper to Zotero",
-      "kind": "skill",
-      "stage": "文献入库",
-      "description": "Timisic paper2zotero-skill 套件：自然语言意图或 DOI/URL/PDF → 检索筛选 → 用户确认 → 获取源 PDF、可选 MinerU 转 Markdown、按论文语种写结构化阅读笔记，并写入/核验 Zotero；另含 discussion-drafter，基于指定 Zotero 集合撰写讨论与 APA 参考文献。适用于需要可审计入库与阅读笔记的文献整理；不负责跨文献综述写作。依赖 OpenAlex、Zotero Web API，以及可选 MinerU / Kimi WebBridge 机构全文。",
-      "sourceRef": "https://github.com/Timisic/paper2zotero-skill",
-      "installHint": "从 https://github.com/Timisic/paper2zotero-skill 安装多 Skill 套件：保留 paper-to-zotero/（SKILL.md、scripts、references、agents）与 discussion-drafter/（SKILL.md、agents）相对结构。PsyClaw 系统级目标为 ~/.psyclaw/agent/skills/paper2zotero/；项目级为 <project>/.psyclaw/imports/recommended/paper2zotero/。账号写入 ~/.config/literature-to-zotero/；装完用 configure.py --check / --verify 只报通过或待完成，勿把密钥贴进聊天、日志或命令参数。可选参照 install/AGENT_SETUP.md 配置 Zotero、OpenAlex 及 MinerU / Kimi。上游无 Release/tag；截至 2026-09-23 HEAD 2294e7f；license=unknown。",
-      "skillLayout": "collection",
-      "license": "unknown"
-    },
-    {
-      "id": "scholarbridge",
-      "name": "ScholarBridge",
-      "kind": "skill",
-      "stage": "文献质控",
-      "description": "批量规范化、下载、核验并归档学术 PDF，再生成 Zotero 交接任务：支持 DOI/PMCID/arXiv/PDF URL/BibTeX/RIS/CSV 等；开放来源基础链路可运行，并提供 Kimi WebBridge / Playwright 授权浏览器通用执行器。授权数据库与 Zotero 闭环仍须按平台和本机环境逐项验证；不得把题录命中、浏览器点击或任务生成表述为全文下载或 Zotero 写入成功。",
-      "sourceRef": "https://github.com/LHT666-hub/ScholarBridge",
-      "installHint": "安装仓库根目录完整 Skill（SKILL.md 及配套 scripts/references/assets）。启用前运行上游 doctor；开放来源与授权浏览器路线分别验收。当前部分平台仅验证到检索结果页，且只读 Zotero MCP 不能给已有条目自动挂附件，须使用受支持的 Connector/写入插件或人工交接。"
-    },
-    {
-      "id": "mentorforge",
-      "name": "MentorForge",
-      "kind": "skill",
-      "stage": "方法蒸馏",
-      "description": "把真实学者/导师/实验室的公开论文、主页、报告与访谈蒸馏为有证据依据的「赛博导师」镜头 Skill。适用于希望按某研究者方法路径追问的场景；蒸馏结果须可回溯来源，禁止无依据人格化断言。",
-      "sourceRef": "https://github.com/qwqalice/MentorForge",
-      "installHint": "只安装仓库中的 research-mentor-distiller/ 完整目录（含 SKILL.md）；不要默认安装整仓其他内容。"
-    },
-    {
-      "id": "supervisor-skills",
-      "name": "Supervisor-Skills",
-      "kind": "skill",
-      "stage": "研究写作",
-      "description": "港科大 Dial 实验室「科研副导师」技能套件：含 idea 评估、深研、写作/润色、图表、预投稿审阅、rebuttal 等子技能。适用于端到端导师式辅导；请按任务选用子目录，勿把整套当成单一叶子。",
-      "sourceRef": "https://github.com/HKUSTDial/Supervisor-Skills",
-      "installHint": "这是多 Skill 套件：安装仓库 skills/ 下所需子目录（各含 SKILL.md），或按用户明确要求安装整套 skills/；保留相对结构，执行 /reload。",
-      "skillLayout": "collection",
-      "license": "CC-BY-NC-SA-4.0"
-    },
-    {
-      "id": "academic-reference-matcher",
-      "name": "Academic Reference Matcher",
-      "kind": "skill",
-      "stage": "引用核验",
-      "description": "针对用户提供的学术正文、既有引用或书目：做 Claim–来源匹配、引用支持核验、替换与常见格式整理。适用于投稿前核对、审稿回应；不适用于开放式「随便找文献」或一般事实核查。无法核验标 uncertain。",
-      "sourceRef": "https://github.com/keros68/xiaoyu-skill",
-      "installHint": "原仓库已归档；从后继仓库只安装 skills/academic-reference-matcher/ 完整目录，并保留 LICENSE 与 NOTICE.md。"
-    },
-    {
-      "id": "journal-frontier-radar",
-      "name": "Journal Frontier Radar",
-      "kind": "skill",
-      "stage": "文献前沿",
-      "description": "对用户选定期刊在固定窗口（1/2/3/6 个月或 1/2 年）做可追溯前沿分析：枚举近期文章、主题与关键词、对照领域前沿并提炼未解决问题。依赖 Kimi WebBridge；须先 status 确认 extension_connected。",
-      "sourceRef": "https://github.com/kingfly51/journal-frontier-radar",
-      "prerequisites": [
-        "kimi-webbridge"
-      ],
-      "requiresExternalTools": [
-        "kimi-webbridge"
-      ],
-      "installHint": "安装仓库中的 skills/journal-frontier-radar 完整目录。启用前须安装 Kimi Browser Extension（兼容 id: kimi-webbridge），先用 `kimi-webbridge status` 确认 extension_connected: true，再执行一次无副作用的 `list_tabs` 端到端预检；不要把本机 Downloads 解压扩展当 PsyClaw Plugin 安装。"
-    },
-    {
-      "id": "manuscript-statistical-forensics",
-      "name": "Manuscript Statistical Forensics",
-      "kind": "skill",
-      "stage": "统计审查",
-      "description": "对必填论文 PDF（可选审稿材料与原始数据）做数值一致性、统计/方法问题与可疑模式筛查，服务研究诚信与投稿前后自查。单一异常不得直接判定学术不端；必须提供可读取 PDF。",
-      "sourceRef": "https://github.com/kingfly51/manuscript-statistical-forensics",
-      "installHint": "安装仓库根目录的 SKILL.md 及配套文件；使用时必须提供可读取的论文 PDF。",
-      "license": "unknown"
-    },
-    {
-      "id": "nature-review-studio",
-      "name": "Nature Review Studio",
-      "kind": "skill",
-      "stage": "审稿与回复",
-      "description": "基于 1287 份 Nature 开放审稿意见（2025–2026）蒸馏的多视角审稿与逐条审稿回复 Skill：覆盖 12 个审稿维度、6 种稿件审稿人分工、21 种回复策略、8 种修订状态与对抗式自检清单。适用于投稿前模拟审稿与大修/小修逐条回复（rebuttal）。",
-      "sourceRef": "https://github.com/mumdark/nature-review-studio",
-      "installHint": "只安装仓库中的 skill/ 目录（含 SKILL.md 与 references/ 下 6 份文档，约 40 KB）；跳过 scripts/python_docx、output/ 与指针文件，勿整仓克隆。注意：上游 SKILL.md 引用的 nature_open_peer_review/build/pipeline/render_review_docx.py 路径在公开仓库中不存在，在 PsyClaw 中直接按 references 生成 Markdown 审稿/回复报告（需要 Word 时再由本机 pandoc 或 python-docx 导出）。上游无 LICENSE。",
-      "license": "unknown"
-    },
-    {
-      "id": "huashu-excel",
-      "name": "Excel Research Data",
-      "kind": "skill",
-      "stage": "数据与文档",
-      "description": "表格数据全流程：脏表体检、清洗、定口径、算指标、对账、出报告（Excel/CSV/系统导出）。核心是让数字经得起追问；统计推断仍应委托成熟库或受信任 MCP。幻灯片/PPT 不属本技能。",
-      "sourceRef": "https://github.com/alchaincyf/huashu-excel",
-      "installHint": "安装仓库根目录完整 Skill（SKILL.md 及配套脚本）。"
-    },
-    {
-      "id": "huashu-md-html",
-      "name": "Markdown Publishing",
-      "kind": "skill",
-      "stage": "数据与文档",
-      "description": "md/html/docx/pdf/epub 多向流水线：任意文件或 URL 转干净 Markdown，再导出出版级 HTML/DOCX/PDF/EPUB；含模板与设计师模式。适用于「md 生产、多端消费」；不负责新生成配图或单纯截图压缩。",
-      "sourceRef": "https://github.com/alchaincyf/huashu-md-html",
-      "installHint": "安装仓库根目录完整 Skill（SKILL.md 及配套脚本/模板）。按所用转换链准备 MarkItDown >=0.1.5、Pandoc、Playwright、python-docx 或 ebooklib；安装目录存在不代表这些运行依赖已就绪。"
-    },
-    {
-      "id": "huashu-report",
-      "name": "Research Report Pipeline",
-      "kind": "skill",
-      "stage": "研究与写作",
-      "description": "机构级研究报告与学术文稿流水线（行业报告、白皮书、调研、数据洞察、arXiv 向论文，含 16:9 咨询 deck）。定结构、写发现、建图表视觉系统；单篇随笔或纯演示 PPT 不适用。Claim 与数值须可回溯。",
-      "sourceRef": "https://github.com/alchaincyf/huashu-report",
-      "installHint": "安装仓库根目录完整 Skill（SKILL.md 及配套脚本）。"
-    },
-    {
-      "id": "distill-scholar",
-      "name": "Distill Scholar",
-      "kind": "skill",
-      "stage": "方法蒸馏",
-      "description": "PsyClaw Distill · 学者蒸馏：把学者/学派公开著作与言论提炼为可运行方法学镜头（心智模型、启发式、表达 DNA、反模式、诚实边界）。非数字分身、非治疗。只安装 distill-scholar/。",
-      "sourceRef": "https://github.com/Exekiel179/distill-skills",
-      "installHint": "只安装仓库中的 distill-scholar/ 目录（SKILL.md + references）。"
-    },
-    {
-      "id": "distill-journal",
-      "name": "Distill Journal",
-      "kind": "skill",
-      "stage": "方法蒸馏",
-      "description": "PsyClaw Distill · 期刊/文体风格蒸馏：从本地论文提炼某刊或某类文体的结构、语气、必检项与禁写项。硬门槛：本地至少 3 篇目标全文（建议 8–12 篇，覆盖类型与年份）。只安装 distill-journal/。",
-      "sourceRef": "https://github.com/Exekiel179/distill-skills",
-      "installHint": "只安装 distill-journal/。蒸馏前在 literature/pdfs 或用户指定路径准备 ≥3 篇目标 venue 全文。"
-    },
-    {
-      "id": "psytrainer-ml",
-      "name": "PsyTrainer ML",
-      "kind": "skill",
-      "stage": "机器学习",
-      "description": "检查特征/标签 CSV，配置 PsyTrainer 分类或回归，训练防泄漏表格 Pipeline（支持 group/time 划分），预测并导出实测图与 Word 报告。须使用 CPython 3.12–3.14 并由安装脚本生成 runtime.json；优先 scripts/pipeline_train.py。禁止用留出集结果选模型/特征。",
-      "sourceRef": "https://github.com/Exekiel179/psytrainer-ml-skill",
-      "installHint": "克隆仓库到目标目录后，macOS/Linux 运行 `python3 scripts/install_runtime.py`，Windows 运行配套 PowerShell 安装脚本，创建 .venv 并写 runtime.json；PsyTrainer wheel 仅用于 `--legacy --wheel` 兼容路径，不是默认安装依赖。任务中禁止再 pip install。保留 vendor/；不要嵌套进 psyclaw 源码树。"
-    },
-    {
-      "id": "literature-review",
-      "name": "Literature Review",
-      "kind": "skill",
-      "stage": "文献综述",
-      "description": "K-Dense 系统文献综述（v1.8）：跨 PubMed、arXiv、bioRxiv、Semantic Scholar 等做系统综述/合成检索，产出可追溯 markdown/PDF 结构。适用于系统综述、荟萃准备或全面检索；探索性「随便找几篇」请用 paper-lookup。只安装 skills/literature-review，勿整仓安装。",
-      "sourceRef": "https://github.com/K-Dense-AI/scientific-agent-skills",
-      "installHint": "安装 skills/literature-review 完整目录，并另行安装/启用同仓库的 skills/parallel-web 与 skills/scientific-schematics；仅复制 literature-review 叶子不足以满足当前上游检索与制图依赖。不要安装整个仓库。"
     },
     {
       "id": "paper-lookup",
@@ -207,22 +61,246 @@
       "installHint": "只安装仓库中的 skills/paper-lookup 完整目录，包含其 SKILL.md、scripts、assets 与 references；不要安装整个仓库。优先用捆绑脚本调用 API；可选环境变量 NCBI_API_KEY、S2_API_KEY、CORE_API_KEY、OPENALEX_API_KEY 仅用于提高限额，不是硬性准入。"
     },
     {
+      "id": "literature-review",
+      "name": "Literature Review",
+      "kind": "skill",
+      "stage": "文献检索",
+      "description": "K-Dense 系统文献综述（v1.8）：跨 PubMed、arXiv、bioRxiv、Semantic Scholar 等做系统综述/合成检索，产出可追溯 markdown/PDF 结构。适用于系统综述、荟萃准备或全面检索；探索性「随便找几篇」请用 paper-lookup。只安装 skills/literature-review，勿整仓安装。",
+      "sourceRef": "https://github.com/K-Dense-AI/scientific-agent-skills",
+      "installHint": "安装 skills/literature-review 完整目录，并另行安装/启用同仓库的 skills/parallel-web 与 skills/scientific-schematics；仅复制 literature-review 叶子不足以满足当前上游检索与制图依赖。不要安装整个仓库。"
+    },
+    {
+      "id": "paper2zotero",
+      "name": "Paper to Zotero",
+      "kind": "skill",
+      "stage": "文献检索",
+      "description": "Timisic paper2zotero-skill 套件：自然语言意图或 DOI/URL/PDF → 检索筛选 → 用户确认 → 获取源 PDF、可选 MinerU 转 Markdown、按论文语种写结构化阅读笔记，并写入/核验 Zotero；另含 discussion-drafter，基于指定 Zotero 集合撰写讨论与 APA 参考文献。适用于需要可审计入库与阅读笔记的文献整理；不负责跨文献综述写作。依赖 OpenAlex、Zotero Web API，以及可选 MinerU / Kimi WebBridge 机构全文。",
+      "sourceRef": "https://github.com/Timisic/paper2zotero-skill",
+      "installHint": "从 https://github.com/Timisic/paper2zotero-skill 安装多 Skill 套件：保留 paper-to-zotero/（SKILL.md、scripts、references、agents）与 discussion-drafter/（SKILL.md、agents）相对结构。PsyClaw 系统级目标为 ~/.psyclaw/agent/skills/paper2zotero/；项目级为 <project>/.psyclaw/imports/recommended/paper2zotero/。账号写入 ~/.config/literature-to-zotero/；装完用 configure.py --check / --verify 只报通过或待完成，勿把密钥贴进聊天、日志或命令参数。可选参照 install/AGENT_SETUP.md 配置 Zotero、OpenAlex 及 MinerU / Kimi。上游无 Release/tag；截至 2026-09-23 HEAD 2294e7f；license=unknown。",
+      "skillLayout": "collection",
+      "license": "unknown"
+    },
+    {
+      "id": "scholarbridge",
+      "name": "ScholarBridge",
+      "kind": "skill",
+      "stage": "文献检索",
+      "description": "批量规范化、下载、核验并归档学术 PDF，再生成 Zotero 交接任务：支持 DOI/PMCID/arXiv/PDF URL/BibTeX/RIS/CSV 等；开放来源基础链路可运行，并提供 Kimi WebBridge / Playwright 授权浏览器通用执行器。授权数据库与 Zotero 闭环仍须按平台和本机环境逐项验证；不得把题录命中、浏览器点击或任务生成表述为全文下载或 Zotero 写入成功。",
+      "sourceRef": "https://github.com/LHT666-hub/ScholarBridge",
+      "installHint": "安装仓库根目录完整 Skill（SKILL.md 及配套 scripts/references/assets）。启用前运行上游 doctor；开放来源与授权浏览器路线分别验收。当前部分平台仅验证到检索结果页，且只读 Zotero MCP 不能给已有条目自动挂附件，须使用受支持的 Connector/写入插件或人工交接。"
+    },
+    {
+      "id": "journal-frontier-radar",
+      "name": "Journal Frontier Radar",
+      "kind": "skill",
+      "stage": "文献检索",
+      "description": "对用户选定期刊在固定窗口（1/2/3/6 个月或 1/2 年）做可追溯前沿分析：枚举近期文章、主题与关键词、对照领域前沿并提炼未解决问题。依赖 Kimi WebBridge；须先 status 确认 extension_connected。",
+      "sourceRef": "https://github.com/kingfly51/journal-frontier-radar",
+      "prerequisites": [
+        "kimi-webbridge"
+      ],
+      "requiresExternalTools": [
+        "kimi-webbridge"
+      ],
+      "installHint": "安装仓库中的 skills/journal-frontier-radar 完整目录。启用前须安装 Kimi Browser Extension（兼容 id: kimi-webbridge），先用 `kimi-webbridge status` 确认 extension_connected: true，再执行一次无副作用的 `list_tabs` 端到端预检；不要把本机 Downloads 解压扩展当 PsyClaw Plugin 安装。"
+    },
+    {
       "id": "research-lookup",
       "name": "Research Lookup",
       "kind": "skill",
-      "stage": "文稿证据包",
+      "stage": "文献检索",
       "description": "K-Dense 手稿证据编译（v1.5）：默认经 Parallel Search/Extract 汇编约 60 条可核验参考文献，产出 packet、evidence-matrix、claim-source-map 等结构化证据包。适用于已明确要为文稿系统搜集背景/对立证据的场景，而非轻量「查几篇论文」。需 parallel-cli（建议 parallel-web-tools[cli]==0.7.1）与 Parallel 鉴权（CLI login 或 PARALLEL_API_KEY）；可选 OPENROUTER_API_KEY 仅作显式 Perplexity 回退。日常检索请优先 paper-lookup；系统综述协议请用 literature-review。只安装 skills/research-lookup，勿整仓安装。",
       "sourceRef": "https://github.com/K-Dense-AI/scientific-agent-skills",
       "installHint": "只安装仓库中的 skills/research-lookup 完整目录，包含其 SKILL.md、scripts、assets 与 references；不要安装整个仓库。启用前建议安装 parallel-web-tools[cli]>=0.7.1 并完成 `parallel-cli login`（或配置 PARALLEL_API_KEY）；不要在命令行参数中打印密钥。"
     },
     {
+      "id": "nature-writing",
+      "name": "Nature Writing",
+      "kind": "skill",
+      "stage": "论文写作",
+      "description": "从 nature-skills 拆包：Nature 系列期刊论文写作框架、摘要/引言/结果/讨论结构与学术叙事规范（约 207 KB）。",
+      "sourceRef": "https://github.com/Yuan1z0825/nature-skills",
+      "installHint": "只提取仓库中的 skills/nature-writing/（使用 git clone --depth 1 --filter=blob:none --sparse 或 codeload 拆包）；勿整仓克隆。",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "nature-polishing",
+      "name": "Nature Polishing",
+      "kind": "skill",
+      "stage": "论文写作",
+      "description": "从 nature-skills 拆包：Nature 风格学术英语润色、句式凝练与精准表达优化（约 85 KB）。适用于初稿完成后的语言精修。",
+      "sourceRef": "https://github.com/Yuan1z0825/nature-skills",
+      "installHint": "只提取仓库中的 skills/nature-polishing/（使用 git clone --depth 1 --filter=blob:none --sparse 或 codeload 拆包）；勿整仓克隆。",
+      "license": "Apache-2.0"
+    },
+    {
       "id": "scientific-writing",
       "name": "Scientific Writing",
       "kind": "skill",
-      "stage": "科学写作",
+      "stage": "论文写作",
       "description": "K-Dense 科学写作（v2.1）：起草/修订/审计手稿或报告，强调证据 provenance、报告规范覆盖、作者责任、保密与本地一致性检查。适用于已有结果材料、需要可追溯成稿的场景；数值与引用须可回溯。只安装 skills/scientific-writing。",
       "sourceRef": "https://github.com/K-Dense-AI/scientific-agent-skills",
       "installHint": "只安装仓库中的 skills/scientific-writing 完整目录（SKILL.md、scripts、assets、references）；不要安装整个仓库。"
+    },
+    {
+      "id": "supervisor-skills",
+      "name": "Supervisor-Skills",
+      "kind": "skill",
+      "stage": "论文写作",
+      "description": "港科大 Dial 实验室「科研副导师」技能套件：含 idea 评估、深研、写作/润色、图表、预投稿审阅、rebuttal 等子技能。适用于端到端导师式辅导；请按任务选用子目录，勿把整套当成单一叶子。",
+      "sourceRef": "https://github.com/HKUSTDial/Supervisor-Skills",
+      "installHint": "这是多 Skill 套件：安装仓库 skills/ 下所需子目录（各含 SKILL.md），或按用户明确要求安装整套 skills/；保留相对结构，执行 /reload。",
+      "skillLayout": "collection",
+      "license": "CC-BY-NC-SA-4.0"
+    },
+    {
+      "id": "huashu-report",
+      "name": "Research Report Pipeline",
+      "kind": "skill",
+      "stage": "论文写作",
+      "description": "机构级研究报告与学术文稿流水线（行业报告、白皮书、调研、数据洞察、arXiv 向论文，含 16:9 咨询 deck）。定结构、写发现、建图表视觉系统；单篇随笔或纯演示 PPT 不适用。Claim 与数值须可回溯。",
+      "sourceRef": "https://github.com/alchaincyf/huashu-report",
+      "installHint": "安装仓库根目录完整 Skill（SKILL.md 及配套脚本）。"
+    },
+    {
+      "id": "nature-review-studio",
+      "name": "Nature Review Studio",
+      "kind": "skill",
+      "stage": "审稿与核验",
+      "description": "基于 1287 份 Nature 开放审稿意见（2025–2026）蒸馏的多视角审稿与逐条审稿回复 Skill：覆盖 12 个审稿维度、6 种稿件审稿人分工、21 种回复策略、8 种修订状态与对抗式自检清单。适用于投稿前模拟审稿与大修/小修逐条回复（rebuttal）。",
+      "sourceRef": "https://github.com/mumdark/nature-review-studio",
+      "installHint": "只安装仓库中的 skill/ 目录（含 SKILL.md 与 references/ 下 6 份文档，约 40 KB）；跳过 scripts/python_docx、output/ 与指针文件，勿整仓克隆。注意：上游 SKILL.md 引用的 nature_open_peer_review/build/pipeline/render_review_docx.py 路径在公开仓库中不存在，在 PsyClaw 中直接按 references 生成 Markdown 审稿/回复报告（需要 Word 时再由本机 pandoc 或 python-docx 导出）。上游无 LICENSE。",
+      "license": "unknown"
+    },
+    {
+      "id": "manuscript-statistical-forensics",
+      "name": "Manuscript Statistical Forensics",
+      "kind": "skill",
+      "stage": "审稿与核验",
+      "description": "对必填论文 PDF（可选审稿材料与原始数据）做数值一致性、统计/方法问题与可疑模式筛查，服务研究诚信与投稿前后自查。单一异常不得直接判定学术不端；必须提供可读取 PDF。",
+      "sourceRef": "https://github.com/kingfly51/manuscript-statistical-forensics",
+      "installHint": "安装仓库根目录的 SKILL.md 及配套文件；使用时必须提供可读取的论文 PDF。",
+      "license": "unknown"
+    },
+    {
+      "id": "academic-reference-matcher",
+      "name": "Academic Reference Matcher",
+      "kind": "skill",
+      "stage": "审稿与核验",
+      "description": "针对用户提供的学术正文、既有引用或书目：做 Claim–来源匹配、引用支持核验、替换与常见格式整理。适用于投稿前核对、审稿回应；不适用于开放式「随便找文献」或一般事实核查。无法核验标 uncertain。",
+      "sourceRef": "https://github.com/keros68/xiaoyu-skill",
+      "installHint": "原仓库已归档；从后继仓库只安装 skills/academic-reference-matcher/ 完整目录，并保留 LICENSE 与 NOTICE.md。"
+    },
+    {
+      "id": "nature-paper2word",
+      "name": "Nature Paper to Word",
+      "kind": "skill",
+      "stage": "文档与汇报",
+      "description": "从 nature-skills 拆包：将 Markdown 分析报告或论文稿件转换为排版规范的 Word（.docx）文档（约 47 KB）。",
+      "sourceRef": "https://github.com/Yuan1z0825/nature-skills",
+      "installHint": "只提取仓库中的 skills/nature-paper2word/（使用 git clone --depth 1 --filter=blob:none --sparse 或 codeload 拆包）；勿整仓克隆。",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "nature-paper2ppt",
+      "name": "Nature Paper to PPT",
+      "kind": "skill",
+      "stage": "文档与汇报",
+      "description": "从 nature-skills 拆包：将论文或分析报告自动提炼为结构清晰的学术汇报/答辩 PPT（约 76 KB）。",
+      "sourceRef": "https://github.com/Yuan1z0825/nature-skills",
+      "installHint": "只提取仓库中的 skills/nature-paper2ppt/（使用 git clone --depth 1 --filter=blob:none --sparse 或 codeload 拆包）；勿整仓克隆。",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "huashu-md-html",
+      "name": "Markdown Publishing",
+      "kind": "skill",
+      "stage": "文档与汇报",
+      "description": "md/html/docx/pdf/epub 多向流水线：任意文件或 URL 转干净 Markdown，再导出出版级 HTML/DOCX/PDF/EPUB；含模板与设计师模式。适用于「md 生产、多端消费」；不负责新生成配图或单纯截图压缩。",
+      "sourceRef": "https://github.com/alchaincyf/huashu-md-html",
+      "installHint": "安装仓库根目录完整 Skill（SKILL.md 及配套脚本/模板）。按所用转换链准备 MarkItDown >=0.1.5、Pandoc、Playwright、python-docx 或 ebooklib；安装目录存在不代表这些运行依赖已就绪。"
+    },
+    {
+      "id": "huashu-excel",
+      "name": "Excel Research Data",
+      "kind": "skill",
+      "stage": "文档与汇报",
+      "description": "表格数据全流程：脏表体检、清洗、定口径、算指标、对账、出报告（Excel/CSV/系统导出）。核心是让数字经得起追问；统计推断仍应委托成熟库或受信任 MCP。幻灯片/PPT 不属本技能。",
+      "sourceRef": "https://github.com/alchaincyf/huashu-excel",
+      "installHint": "安装仓库根目录完整 Skill（SKILL.md 及配套脚本）。"
+    },
+    {
+      "id": "nature-social-science",
+      "name": "Nature Social Science",
+      "kind": "skill",
+      "stage": "社科与方法",
+      "description": "从 nature-skills 拆包：面向社会科学研究的论文结构、方法规范与实证表达指南（约 240 KB）。与 PsyClaw 社科研究流程高度互补。",
+      "sourceRef": "https://github.com/Yuan1z0825/nature-skills",
+      "installHint": "只提取仓库中的 skills/nature-social-science/（使用 git clone --depth 1 --filter=blob:none --sparse 或 codeload 拆包）；勿整仓克隆。",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "psytrainer-ml",
+      "name": "PsyTrainer ML",
+      "kind": "skill",
+      "stage": "社科与方法",
+      "description": "检查特征/标签 CSV，配置 PsyTrainer 分类或回归，训练防泄漏表格 Pipeline（支持 group/time 划分），预测并导出实测图与 Word 报告。须使用 CPython 3.12–3.14 并由安装脚本生成 runtime.json；优先 scripts/pipeline_train.py。禁止用留出集结果选模型/特征。",
+      "sourceRef": "https://github.com/Exekiel179/psytrainer-ml-skill",
+      "installHint": "克隆仓库到目标目录后，macOS/Linux 运行 `python3 scripts/install_runtime.py`，Windows 运行配套 PowerShell 安装脚本，创建 .venv 并写 runtime.json；PsyTrainer wheel 仅用于 `--legacy --wheel` 兼容路径，不是默认安装依赖。任务中禁止再 pip install。保留 vendor/；不要嵌套进 psyclaw 源码树。"
+    },
+    {
+      "id": "mentorforge",
+      "name": "MentorForge",
+      "kind": "skill",
+      "stage": "社科与方法",
+      "description": "把真实学者/导师/实验室的公开论文、主页、报告与访谈蒸馏为有证据依据的「赛博导师」镜头 Skill。适用于希望按某研究者方法路径追问的场景；蒸馏结果须可回溯来源，禁止无依据人格化断言。",
+      "sourceRef": "https://github.com/qwqalice/MentorForge",
+      "installHint": "只安装仓库中的 research-mentor-distiller/ 完整目录（含 SKILL.md）；不要默认安装整仓其他内容。"
+    },
+    {
+      "id": "distill-scholar",
+      "name": "Distill Scholar",
+      "kind": "skill",
+      "stage": "社科与方法",
+      "description": "PsyClaw Distill · 学者蒸馏：把学者/学派公开著作与言论提炼为可运行方法学镜头（心智模型、启发式、表达 DNA、反模式、诚实边界）。非数字分身、非治疗。只安装 distill-scholar/。",
+      "sourceRef": "https://github.com/Exekiel179/distill-skills",
+      "installHint": "只安装仓库中的 distill-scholar/ 目录（SKILL.md + references）。"
+    },
+    {
+      "id": "distill-journal",
+      "name": "Distill Journal",
+      "kind": "skill",
+      "stage": "社科与方法",
+      "description": "PsyClaw Distill · 期刊/文体风格蒸馏：从本地论文提炼某刊或某类文体的结构、语气、必检项与禁写项。硬门槛：本地至少 3 篇目标全文（建议 8–12 篇，覆盖类型与年份）。只安装 distill-journal/。",
+      "sourceRef": "https://github.com/Exekiel179/distill-skills",
+      "installHint": "只安装 distill-journal/。蒸馏前在 literature/pdfs 或用户指定路径准备 ≥3 篇目标 venue 全文。"
+    },
+    {
+      "id": "neurokit2",
+      "name": "NeuroKit2",
+      "kind": "skill",
+      "stage": "生理信号",
+      "description": "K-Dense NeuroKit2（v1.2）：外周生理时序预处理、事件/间期、多模态对齐、变异性与复杂度工作流（钉选 NeuroKit2 0.2.13 思路）。适用于 ECG/PPG/HRV 等，而非 EEG/MEG 主流程；不可用于临床诊断。只安装 skills/neurokit2。",
+      "sourceRef": "https://github.com/K-Dense-AI/scientific-agent-skills",
+      "installHint": "只安装仓库中的 skills/neurokit2 完整目录（SKILL.md、scripts、assets、references）；不要安装整个仓库。"
+    },
+    {
+      "id": "bids",
+      "name": "BIDS",
+      "kind": "skill",
+      "stage": "生理信号",
+      "description": "K-Dense BIDS（v1.1）：组织与核验脑影像/生理等 BIDS 数据集（MRI、EEG、MEG、iEEG、PET、NIRS、行为等）。适用于入库、共享与结构校验。只安装 skills/bids。",
+      "sourceRef": "https://github.com/K-Dense-AI/scientific-agent-skills",
+      "installHint": "只安装仓库中的 skills/bids 完整目录（SKILL.md、scripts、assets、references）；不要安装整个仓库。按任务另行准备 pybids、BIDS validator，以及可选的数据转换工具；复制 Skill 不代表运行依赖已就绪。"
+    },
+    {
+      "id": "mac-computer-use",
+      "name": "Mac Computer Use",
+      "kind": "skill",
+      "stage": "效率工具",
+      "description": "操控无 API 的 macOS 原生应用并留下可复现取证：指定窗口截图（含后台遮挡）、点击输入、探测是否可自动化；内嵌 Chromium 的应用可走 CDP 零焦点操控。适用于必须 GUI 操作且用户已明确授权本机辅助功能/屏幕录制的任务。浏览器内网页操作不属本技能范围。",
+      "sourceRef": "https://github.com/alchaincyf/huashu-mac-use",
+      "installHint": "安装仓库根目录完整 Skill（上游名 huashu-mac-use）。启用前须本机辅助功能与屏幕录制权限，并经用户明确批准。"
     },
     {
       "id": "mne-analyst",
@@ -304,24 +382,6 @@
       "description": "MNE 源定位分册：噪声协方差、正向模型、最小范数/波束形成等源空间分析。只安装 skills/mne-source。",
       "sourceRef": "https://github.com/Exekiel179/MNE-MCP",
       "installHint": "只安装仓库中的 skills/mne-source 完整目录；运行环境要求 Python 3.12+ 与 mne-mcp 0.4.3。优先按 https://github.com/Exekiel179/MNE-MCP/blob/v0.4.3/INSTALL_AGENT.md 安装；仓库现有 14 个配套 Skill，PsyClaw 仅策展其中 9 个。"
-    },
-    {
-      "id": "neurokit2",
-      "name": "NeuroKit2",
-      "kind": "skill",
-      "stage": "生理信号",
-      "description": "K-Dense NeuroKit2（v1.2）：外周生理时序预处理、事件/间期、多模态对齐、变异性与复杂度工作流（钉选 NeuroKit2 0.2.13 思路）。适用于 ECG/PPG/HRV 等，而非 EEG/MEG 主流程；不可用于临床诊断。只安装 skills/neurokit2。",
-      "sourceRef": "https://github.com/K-Dense-AI/scientific-agent-skills",
-      "installHint": "只安装仓库中的 skills/neurokit2 完整目录（SKILL.md、scripts、assets、references）；不要安装整个仓库。"
-    },
-    {
-      "id": "bids",
-      "name": "BIDS",
-      "kind": "skill",
-      "stage": "生理信号",
-      "description": "K-Dense BIDS（v1.1）：组织与核验脑影像/生理等 BIDS 数据集（MRI、EEG、MEG、iEEG、PET、NIRS、行为等）。适用于入库、共享与结构校验。只安装 skills/bids。",
-      "sourceRef": "https://github.com/K-Dense-AI/scientific-agent-skills",
-      "installHint": "只安装仓库中的 skills/bids 完整目录（SKILL.md、scripts、assets、references）；不要安装整个仓库。按任务另行准备 pybids、BIDS validator，以及可选的数据转换工具；复制 Skill 不代表运行依赖已就绪。"
     }
   ],
   "plugins": [
@@ -329,8 +389,8 @@
       "id": "nature-skills-plugin",
       "name": "Nature Skills Suite",
       "kind": "plugin",
-      "stage": "研究全流程",
-      "description": "Nature Skills Suite（当前上游 19 个 Skill），覆盖检索、精读、统计、绘图、写作和评审等任务。适用于希望启用完整 Nature 风格科研工作流、或按需选择叶子 Skill 的场景。",
+      "stage": "原仓整包备用",
+      "description": "Yuan1z0825/nature-skills 原仓库整包（约 45 MB，含 25 个子技能与示例大图）；仅作整仓备用，日常建议优先在 /skill 中按需轻量拆包安装单个子技能（nature-figure、nature-writing、nature-polishing、nature-paper2word 等）。",
       "sourceRef": "https://github.com/Yuan1z0825/nature-skills",
       "installHint": "按上游支持的 skills CLI 安装：先运行 `npx skills add Yuan1z0825/nature-skills --list` 查看条目；整套安装用 `--all`，按需安装用 `--skill <name>`。不要假定仓库已提供 Pi 原生 Plugin manifest。",
       "license": "Apache-2.0"
@@ -358,8 +418,8 @@
       "id": "k-dense-scientific-skills",
       "name": "K-Dense Scientific Agent Skills",
       "kind": "plugin",
-      "stage": "科学技能库",
-      "description": "K-Dense scientific-agent-skills 是约 160+ 科研叶子技能的 monorepo Hub。PsyClaw 默认只推荐已策展叶子（scientific-visualization、paper-lookup、literature-review、research-lookup、scientific-writing、neurokit2、bids 等），请按叶子 installHint 安装 skills/<id>。不要默认安装整棵仓库；整套 Plugin 须用户显式要求。",
+      "stage": "原仓整包备用",
+      "description": "K-Dense-AI/scientific-agent-skills 原仓库整包（含 100+ 科学技能，体积较大）；仅作整仓备用，日常建议优先在 /skill 中按需轻量拆包安装单个子技能（scientific-visualization、paper-lookup、literature-review 等）。",
       "sourceRef": "https://github.com/K-Dense-AI/scientific-agent-skills",
       "installHint": "警告：不要默认 git clone / 安装整个仓库。优先按 catalog 中各叶子条目的 installHint，只安装 skills/<id> 对应目录。仅当用户明确要求启用整套 K-Dense 套件时，才可按 Plugin 方式安装完整仓库，并先阅读 README。"
     }
