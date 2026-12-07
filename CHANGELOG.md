@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.35.0-preview.12 - 2026-12-07（预览版，npm install -g psyclaw@preview）
+
+- 流程性提问与选择（AI 核对、下一步、人工核实等）不再写入分析决定记录，彻底避免做法对照误判过时与反复返工
+- 人工核实卡片通过后自动完成人审与交接并将方案置为 completed，不再多轮追问
+- psyclaw_data_profile 按文件 mtime 与 size 缓存全列结果，后续带 query 查询直接内存命中
+- 移除过时的 No verdict rules recorded 误报，兼容 compare 的 RQ1→I1 映射，并自动降级纯序号 intent quote
+- 修复 compare 建目录路径错误，脚本重定向日志失败时自动回传日志尾部，report-checklist 一步加载全文，macOS 提示使用 python3
+
 ## 0.35.0-preview.11 - 2026-12-07（预览版，npm install -g psyclaw@preview）
 
 - 优化选择框边距、分隔线与折行对齐，将生硬提示改为「影响：」
