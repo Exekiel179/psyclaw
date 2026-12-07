@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.35.0-preview.26 - 2026-12-07（预览版，npm install -g psyclaw@preview）
+
+- 新增专用 psyclaw_install_skill 工具（浅层稀疏检出 + 自动跳过演示大图 + SKILL.md 校验），模型一步完成 Skill 安装，不再编写临时安装脚本或反复找文件
+- 新增启动后台新版本检查（每 12 小时缓存一次、3 秒超时、断网静默跳过），有新版时轻量提示执行 psyclaw update 升级
+- 精简 0.35.0 更新横幅为一句话，突出「事前意图校准 + 事后做法对照与决定核对」降低意图债
+
 ## 0.35.0-preview.25 - 2026-12-07（预览版，npm install -g psyclaw@preview）
 
 - /skill 管理页与研究模式下首次 /<外部skill> 点名调用时，清晰提示：专业能力型 Skill 在研究模式直接用，自带独立大流程的重型 Skill 可按 Shift+Tab 切基础模式原汁原味运行
