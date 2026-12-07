@@ -42,6 +42,8 @@ import type { ResearchParadigm } from "../../core/contracts.js";
 import { fileURLToPath } from "node:url";
 import { coreSkillNames, enabledRecommendedSkillPaths, normalizeRecommendedSkillId, readRecommendationState, readRecommendedCatalog, recommendedSkillTarget, saveRecommendationState, setRecommendedSkillEnabled, validateModelInstalledRecommendedSkill, RecommendedSkillUnavailableError, type RecommendedSkillScope, type RecommendationState } from "../../skills/recommended.js";
 import { buildRecommendedSkillInstallTask } from "../../skills/install-guidance.js";
+import { installSkillFromGit } from "../../skills/install-tool.js";
+import { checkStartupUpdate } from "../../updates/startup-check.js";
 import { SkillManagerComponent, type SkillManagerAction, type SkillManagerItem } from "../../tui/skill-manager.js";
 import { BiosignalWizardComponent, type BiosignalWizardResult } from "../../tui/biosignal-wizard.js";
 import {
@@ -2287,6 +2289,13 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   }
   if (!legacyTestApi && typeof pi.on === "function") pi.on("session_start", async (_event, ctx) => {
     offerPapersSoon(ctx, 1500);
+    if (ctx.hasUI) {
+      void checkStartupUpdate(PSYCLAW_VERSION, getAgentDir()).then((latest) => {
+        if (latest) {
+          ctx.ui.notify(`PsyClaw 有新版本 v${latest}（当前 v${PSYCLAW_VERSION}），在终端执行 psyclaw update 即可升级。`, "info");
+        }
+      }).catch(() => undefined);
+    }
     arsUiContext = ctx;
     workspaceUiContext = ctx;
     // Start the local decision model if PsyClaw installed it (/settings, 12-02), then warm it (not awaited), so
@@ -4232,6 +4241,42 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       } catch (error) {
         return { content: [{ type: "text", text: `Creation failed: ${error instanceof Error ? error.message : String(error)}` }], details: { status: "failed" }, isError: true };
       }
+    },
+  });
+
+  pi.registerTool({
+    name: "psyclaw_install_skill",
+    label: "安装 Skill",
+    description: "Deterministically install one Skill (or skill collection) from a GitHub repository into a target directory using shallow sparse checkout (`git clone --depth 1 --filter=blob:none --sparse`), automatically skipping .git, assets/demo images, and >1MiB media files. Always prefer this tool over writing custom Python/bash install scripts.",
+    parameters: Type.Object({
+      sourceUrl: Type.String({ description: "GitHub repository URL, e.g. https://github.com/Yuan1z0825/nature-skills" }),
+      targetDir: Type.String({ description: "Absolute target directory where the Skill should be installed" }),
+      subpath: Type.Optional(Type.String({ description: "Optional relative subdirectory inside the repo, e.g. skills/nature-figure or strategist" })),
+      skipAssets: Type.Optional(Type.Boolean({ description: "Skip demo/assets/examples directories and >1MiB media files (default: true)" })),
+    }),
+    executionMode: "sequential",
+    async execute(_toolCallId, params) {
+      const result = await installSkillFromGit({
+        sourceUrl: params.sourceUrl,
+        targetDir: params.targetDir,
+        ...(params.subpath ? { subpath: params.subpath } : {}),
+        ...(params.skipAssets === undefined ? {} : { skipAssets: params.skipAssets }),
+      });
+      if (!result.ok) {
+        const avail = result.availableSubpaths?.length ? `\nAvailable subpaths: ${result.availableSubpaths.join(", ")}` : "";
+        return {
+          content: [{ type: "text", text: `Skill 安装失败：${result.error ?? "unknown error"}${avail}` }],
+          details: result,
+          isError: true,
+        };
+      }
+      return {
+        content: [{
+          type: "text",
+          text: `已安装 Skill 到 ${result.targetDir}（复制 ${result.filesCopied} 个文件，跳过 ${result.skippedAssets} 个演示/大文件，已校验 SKILL.md 存在）。请简短告知用户安装完成并提醒执行一次 /reload。`,
+        }],
+        details: result,
+      };
     },
   });
 

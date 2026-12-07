@@ -82,6 +82,7 @@ export function toolActivity(toolName: string, args: any): string {
       return "写入学习规则";
     }
     case "psyclaw_skill": return "查方法说明";
+    case "psyclaw_install_skill": return "安装 Skill";
     case "psyclaw_check": return "核查分析结果";
     case "psyclaw_verify": return "记录核验状态";
     case "recall_output": return "回看前面输出";

@@ -11,6 +11,9 @@ import { dirname } from "node:path";
  * (0.34.0-preview.6) shows its own entry if it has one, else the entry of the release it previews (0.34.0).
  */
 export const WHATS_NEW: Record<string, readonly string[]> = {
+  "0.35.0": [
+    "分析流程更少打断、缓存更快，核心升级「事前意图校准 + 事后做法对照与决定核对」双端闭环，系统性降低研究意图债。",
+  ],
   "0.35.0-preview.10": [
     "分析报告改为正文加一个附录：正文用书面学术中文写，做法对照、决定核对、结果核查和可复现文件集中放在附录A–D",
     "报告第 1 节逐条列出研究问题标签（RQ1、RQ1a …），正文和附录都用这些标签",
