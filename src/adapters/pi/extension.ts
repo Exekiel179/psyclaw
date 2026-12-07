@@ -1338,7 +1338,16 @@ async function showSkillManager(
       if (!onPick || !ctx.hasUI || typeof ctx.ui.input !== "function") return;
       const intent = ((await ctx.ui.input("你主要做什么研究？（例如：问卷调查的中介分析；临床预测模型；EEG 的 ERP 分析）")) ?? "").trim();
       if (!intent) return;
-      const picked = await onPick(intent);
+      ctx.ui.setWorkingMessage?.(`正在按「${intent.slice(0, 24)}」挑选适配的 Skill…`);
+      let picked: { names: string[] } | undefined;
+      try {
+        picked = await onPick(intent);
+      } finally {
+        ctx.ui.setWorkingMessage?.();
+      }
+      if (picked && picked.names.length > 0) {
+        await chooseLocalSkills(ctx.cwd, picked.names, "auto", intent).catch(() => undefined);
+      }
       const uninstalled = rows.filter((r) => r.source === "recommended" && !r.installed && !r.blocked);
       const litIds = new Set(["paper-lookup", "scansci-pdf", "paper2zotero", "scholarbridge", "literature-review", "journal-frontier-radar"]);
       const figIds = new Set(["scientific-visualization", "academic-figure-skill", "figure-generation", "beautify-chart"]);
@@ -1782,7 +1791,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         const prompt = pickPrompt(task, rows);
         const reply = await Promise.race([
           registryApi.complete(model, { systemPrompt: prompt.system, messages: [{ role: "user", content: prompt.user, timestamp: Date.now() }] }, { maxTokens: 400 }),
-          new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 30_000)),
+          new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 12_000)),
         ]);
         if (reply) {
           usage = reply.usage;
@@ -3366,7 +3375,17 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           if (!intent) { ctx.ui.notify("用法：/skill pick 你的研究方向，例如 /skill pick 问卷调查的中介分析", "info"); return; }
           const state = await readUserSkillState(ctx.cwd);
           if (state.chosen) { ctx.ui.notify("你已经在 /skill 里自己选过 skill，后台挑选不会覆盖它；要改请直接在 /skill 里勾选。", "info"); return; }
-          const picked = await pickSkillsFor(ctx, intent);
+          ctx.ui.setWorkingMessage?.(`正在按「${intent.slice(0, 24)}」挑选适配的 Skill…`);
+          let picked: { names: string[] } | undefined;
+          try {
+            picked = await pickSkillsFor(ctx, intent);
+          } finally {
+            ctx.ui.setWorkingMessage?.();
+          }
+          if (picked && picked.names.length > 0) {
+            await chooseLocalSkills(ctx.cwd, picked.names, "auto", intent).catch(() => undefined);
+            skillState = await readUserSkillState(ctx.cwd).catch(() => skillState);
+          }
           ctx.ui.notify(!picked ? "没有找到本地 skill。" : picked.names.length
             ? `按「${intent}」挑出 ${picked.names.length} 个 skill：${picked.names.join("、")}。模型只看到它们的名字和一句话说明，需要时再按节读；其余的连说明都不载入。`
             : `按「${intent}」没有挑出用得上的本地 skill。`, "info");
