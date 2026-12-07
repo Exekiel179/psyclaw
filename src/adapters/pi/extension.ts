@@ -861,8 +861,8 @@ async function openSkillManager(ctx: ExtensionCommandContext, rows: SkillManager
     id: "__pick__",
     group: "快捷挑选",
     tag: "Space / Enter 立即挑选",
-    name: "✦ 帮我按研究方向挑选 Skill",
-    description: "输入你的研究方向，自动从本机已有 Skill 里挑出适配项；推荐列表中的外部 Skill 不安装也可以，效果不一定比内置流程更优。",
+    name: "✦ 帮我按需求挑选 Skill",
+    description: "输入你想做什么（如科研绘图、查文献、统计分析、审稿回复），自动挑选本机 Skill 并推荐相关安装；不安装外部 Skill 也可以。",
     status: "disabled",
   };
   return ctx.ui.custom((tui, theme, keybindings, done) => (
@@ -1336,7 +1336,7 @@ async function showSkillManager(
     if (action.type === "close") return;
     if (action.type === "pick") {
       if (!onPick || !ctx.hasUI || typeof ctx.ui.input !== "function") return;
-      const intent = ((await ctx.ui.input("你主要做什么研究？（例如：问卷调查的中介分析；临床预测模型；EEG 的 ERP 分析）")) ?? "").trim();
+      const intent = ((await ctx.ui.input("你想做什么？（例如：科研绘图、查文献、问卷中介分析、写审稿回复）")) ?? "").trim();
       if (!intent) return;
       ctx.ui.setWorkingMessage?.(`正在按「${intent.slice(0, 24)}」挑选适配的 Skill…`);
       let picked: { names: string[] } | undefined;
@@ -1351,18 +1351,24 @@ async function showSkillManager(
       const uninstalled = rows.filter((r) => r.source === "recommended" && !r.installed && !r.blocked && r.sourceRef);
       const litOrder = ["paper-lookup", "scansci-pdf", "paper2zotero", "scholarbridge", "literature-review", "journal-frontier-radar"];
       const figOrder = ["scientific-visualization", "academic-figure-skill", "figure-generation", "beautify-chart"];
-      const litSet = new Set(litOrder);
-      const figSet = new Set(figOrder);
+      const wantsLit = /文献|查资料|综述|引文|引用|题录|zotero|pdf|paper|literature|scholar|pubmed/i.test(intent);
+      const wantsFig = /绘图|画图|图表|出图|可视化|配色|美化|figure|plot|chart|visual/i.test(intent);
+      const wantsReview = /审稿|回复|rebuttal|review|nature/i.test(intent);
       const tokens = intent.toLowerCase().split(/[\s,，、；;]+/).filter((t) => t.length >= 2);
-      const topicRows = uninstalled
-        .filter((r) => !litSet.has(r.id) && !figSet.has(r.id) && tokens.some((t) => `${r.id} ${r.name} ${r.stage ?? ""} ${r.description}`.toLowerCase().includes(t)))
-        .slice(0, 3);
-      const litRows = litOrder.map((id) => uninstalled.find((r) => r.id === id)).filter((r): r is SkillManagerRow => !!r).slice(0, 2);
-      const figRows = figOrder.map((id) => uninstalled.find((r) => r.id === id)).filter((r): r is SkillManagerRow => !!r).slice(0, 2);
       const candidateRows: SkillManagerRow[] = [];
-      for (const r of [...topicRows, ...litRows, ...figRows]) {
-        if (!candidateRows.some((x) => x.id === r.id)) candidateRows.push(r);
-      }
+      const pushUnique = (list: SkillManagerRow[], cap: number) => {
+        for (const r of list) {
+          if (candidateRows.length >= cap) break;
+          if (!candidateRows.some((x) => x.id === r.id)) candidateRows.push(r);
+        }
+      };
+      if (wantsFig) pushUnique(figOrder.map((id) => uninstalled.find((r) => r.id === id)).filter((r): r is SkillManagerRow => !!r), 4);
+      if (wantsLit) pushUnique(litOrder.map((id) => uninstalled.find((r) => r.id === id)).filter((r): r is SkillManagerRow => !!r), 4);
+      if (wantsReview) pushUnique(uninstalled.filter((r) => r.id === "nature-review-studio" || /审稿|review/i.test(`${r.stage ?? ""} ${r.description}`)), 4);
+      pushUnique(
+        uninstalled.filter((r) => tokens.some((t) => `${r.id} ${r.name} ${r.stage ?? ""} ${r.description}`.toLowerCase().includes(t))),
+        4,
+      );
       const head = !picked
         ? "没有找到本机已安装的外部 Skill（内置科研流程已够用）。"
         : picked.names.length
@@ -2226,13 +2232,14 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     }
     return { systemPrompt: `${registry(event.systemPrompt)}\n\n${modeBlock}` };
   });
-  // Skills by their own name (11-30): "/<name> …" for an installed skill becomes "/skill:<name> …", which Pi
-  // expands. A registered command of the same name wins (it never reaches this handler). Your own skills
-  // are also offered in the "/" completion list; the bundled ones are not, to keep the list short.
-  let ownSkills: Array<{ name: string; description: string }> = [];
+  // Skills by their own name (11-30): every installed local skill (even if not enabled for background auto-loading)
+  // appears in "/" autocomplete and can be explicitly invoked via "/<name> …".
+  let ownSkills: Array<{ name: string; description: string; path: string }> = [];
   const refreshOwnSkills = async (cwd: string) => {
-    const local = await enabledLocalSkillPaths(cwd, { excludedNames: coreSkillNames(), everything: true }).catch(() => undefined);
-    ownSkills = (local?.loaded ?? []).map((skill) => ({ name: skill.name, description: skill.description }));
+    const scanned = await scanLocalSkills(cwd, { includeManaged: true }).catch(() => []);
+    ownSkills = scanned
+      .filter((skill) => !CORE_SKILLS.has(skill.name) && !mcpSkillNamed(skill.name))
+      .map((skill) => ({ name: skill.name, description: skill.description, path: skill.path }));
   };
   const skillByName = (name: string): string | undefined => {
     if (mcpSkillNamed(name)) return undefined; // served by an MCP server: handled on input below
@@ -2393,6 +2400,15 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       }
       const name = skillByName(match[1]!);
       if (!name) return;
+      const inPiRegistry = Boolean(bundledSkillFile(name) || skillRegistry.some((skill) => skill.name === name));
+      if (!inPiRegistry) {
+        const own = ownSkills.find((skill) => skill.name.toLowerCase() === name.toLowerCase());
+        if (own) {
+          const note = `[psyclaw] The researcher explicitly invoked the local skill ${own.name} via /${own.name}. Load it now with psyclaw_skill name=${own.name} and follow it for this request.`;
+          pendingTurnNote = pendingTurnNote ? `${pendingTurnNote}\n\n${note}` : note;
+          return;
+        }
+      }
       return { action: "transform", text: `/skill:${name}${match[2] ?? ""}` };
     });
   // After the skill-name handler and before the main one (handler order is relied on).
@@ -3417,7 +3433,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       if (sub === "pick") {
         try {
           let intent = rest.join(" ").trim();
-          if (!intent && ctx.hasUI && typeof ctx.ui.input === "function") intent = ((await ctx.ui.input("你主要做什么研究？（例如：问卷调查的中介分析；EEG 的 ERP 分析）")) ?? "").trim();
+          if (!intent && ctx.hasUI && typeof ctx.ui.input === "function") intent = ((await ctx.ui.input("你想做什么？（例如：科研绘图、查文献、问卷中介分析、写审稿回复）")) ?? "").trim();
           if (!intent) { ctx.ui.notify("用法：/skill pick 你的研究方向，例如 /skill pick 问卷调查的中介分析", "info"); return; }
           const state = await readUserSkillState(ctx.cwd);
           if (state.chosen) { ctx.ui.notify("你已经在 /skill 里自己选过 skill，后台挑选不会覆盖它；要改请直接在 /skill 里勾选。", "info"); return; }
@@ -4243,7 +4259,10 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       }
       const name = (params.name ?? "").trim();
       const listed = skillRegistry.find((skill) => skill.name === name);
-      const path = CORE_SKILLS.has(name) ? coreSkillPath(name) : listed?.location;
+      const ownMatch = ownSkills.find((skill) => skill.name.toLowerCase() === name.toLowerCase());
+      const path = CORE_SKILLS.has(name)
+        ? coreSkillPath(name)
+        : listed?.location ?? (ownMatch ? join(ownMatch.path, "SKILL.md") : undefined);
       if (!path) {
         return {
           content: [{ type: "text", text: `No skill named ${name || "(none)"}. Use action=find to look one up.` }],
