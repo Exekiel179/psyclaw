@@ -51,23 +51,31 @@ export class WakeOptionsComponent {
     );
     const visible = this.items.slice(start, start + MAX_VISIBLE);
     const lines = [
-      this.theme.fg("accent", this.theme.bold(truncateToWidth(`选择框 · ${this.title}`, contentWidth))),
+      `  ${this.theme.fg("accent", this.theme.bold(truncateToWidth(`选择框 · ${this.title}`, Math.max(24, contentWidth - 2))))}`,
       "",
     ];
+    const bodyWidth = Math.max(24, contentWidth - 2);
     if (this.prompt) {
       for (const paragraph of this.prompt.split(/\r?\n/)) {
         if (!paragraph.trim()) {
           lines.push("");
           continue;
         }
-        for (const wrapped of wrapTextWithAnsi(paragraph, contentWidth)) {
-          lines.push(wrapped);
+        for (const wrapped of wrapTextWithAnsi(paragraph, bodyWidth)) {
+          lines.push(`  ${wrapped}`);
         }
       }
       lines.push("");
     }
+    let dividerInserted = false;
+    const hasNumbered = visible.some((it) => /^\d+\.\s/.test(it.label));
     for (const [offset, item] of visible.entries()) {
       const index = start + offset;
+      const isActionItem = hasNumbered && !/^\d+\.\s/.test(item.label);
+      if (isActionItem && !dividerInserted) {
+        dividerInserted = true;
+        lines.push(this.theme.fg("dim", "  ────────────────────"));
+      }
       const focused = index === this.selectedIndex;
       const on = this.checked.has(item.id);
       const marker = this.mode === "checklist" || this.allowMultiple
@@ -75,14 +83,15 @@ export class WakeOptionsComponent {
         : (on ? "(•)" : "( )");
       const pointer = focused ? this.theme.fg("accent", ">") : " ";
       const prefix = `${pointer} ${marker} `;
-      const contIndent = "      ";
+      const numMatch = /^(\d+\.\s+)/.exec(item.label);
+      const contIndent = " ".repeat(6 + (numMatch ? numMatch[1]!.length : 0));
       const wrappedLabel = wrapTextWithAnsi(item.label, Math.max(16, contentWidth - 6));
       wrappedLabel.forEach((seg, segIdx) => {
         const line = `${segIdx === 0 ? prefix : contIndent}${seg}`;
         lines.push(focused ? this.theme.bold(line) : line);
       });
       if (item.description && focused) {
-        for (const descLine of wrapTextWithAnsi(item.description, Math.max(16, contentWidth - 6))) {
+        for (const descLine of wrapTextWithAnsi(item.description, Math.max(16, contentWidth - contIndent.length))) {
           lines.push(this.theme.fg("dim", `${contIndent}${descLine}`));
         }
       }
@@ -93,7 +102,7 @@ export class WakeOptionsComponent {
     const hint = this.mode === "checklist" || this.allowMultiple
       ? "↑/↓ 移动 · Space 勾选 · Enter 提交 · Esc 取消"
       : "↑/↓ 移动 · Enter 确认 · Esc 取消";
-    lines.push("", this.theme.fg("dim", truncateToWidth(hint, contentWidth)));
+    lines.push("", `  ${this.theme.fg("dim", truncateToWidth(hint, bodyWidth))}`);
     return lines;
   }
 

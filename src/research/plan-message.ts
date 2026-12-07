@@ -212,7 +212,7 @@ export function renderPlanMessage(plan: PlanSummary, points: NumberedPoint[], ad
     heading("关键决定（会改变结论，请逐项看）");
     for (const p of key) {
       lines.push("", `${MARK_PSYCLAW} **D${p.n}**${tag(p)} ${shownQuestion(p.question)}`);
-      if (p.why) lines.push(`选哪个会改变：${p.why}`);
+      if (p.why) lines.push(`影响：${p.why}`);
       p.options!.forEach((o, i) => lines.push(`${i + 1}) ${o}${i + 1 === p.recommended ? "（推荐）" : ""}`));
     }
   }

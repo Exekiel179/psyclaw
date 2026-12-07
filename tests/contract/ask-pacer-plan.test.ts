@@ -69,8 +69,7 @@ describe("question rounds after plan submit", () => {
     const cards = [
       { type: "submit", selectedIds: ["2"] },          // D1: keep all (not the recommendation)
       { type: "submit", selectedIds: ["__rest"] },     // D2 and the rest: as recommended
-      { type: "submit", selectedIds: ["start"] },      // start the analysis
-      { type: "submit", agreed: [], changed: [], seen: 0 }, // review panel
+      { type: "submit", agreed: [], changed: [], seen: 0 }, // review panel (Enter confirms and starts directly)
     ];
     const { root, submit } = await planReady(cards, titles);
     const out = await submit();

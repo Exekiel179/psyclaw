@@ -63,7 +63,7 @@ describe("plan message", () => {
     expect(r.points[0]!.question).toBe("Primary model");
     const msg = renderPlanMessage({}, r.points, [{ analysis: "Per-country estimates", reason: "countries may differ" }]);
     expect(msg).toContain("其中 1 项关键");
-    expect(msg).toMatch(/### 一、关键决定[\s\S]*\*\*D1\*\*（RQ2） Primary model\n选哪个会改变：the sign and size of the effect differ\n1\) ANCOVA（推荐）\n2\) ordinal logit\n3\) change score/);
+    expect(msg).toMatch(/### 一、关键决定[\s\S]*\*\*D1\*\*（RQ2） Primary model\n影响：the sign and size of the effect differ\n1\) ANCOVA（推荐）\n2\) ordinal logit\n3\) change score/);
     expect(msg).toMatch(/### 二、其余待你定的[\s\S]*- ○ \*\*D2\*\*（RQ1） Covariates：推荐 2\) age, sex；也可以 1\) none/);
     expect(msg).toMatch(/### 三、我打算补的分析[\s\S]*- ○ Per-country estimates：countries may differ/);
     expect(msg).toContain("● 你定的");

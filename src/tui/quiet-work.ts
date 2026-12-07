@@ -71,6 +71,8 @@ export function toolActivity(toolName: string, args: any): string {
     }
     case "psyclaw_ask": return "等你作答";
     case "psyclaw_decide": return "记录决定";
+    case "psyclaw_data_profile":
+    case "data_profile": return "查看数据概况";
     case "read_results": return "读结果";
     case "psyclaw_learn": {
       const action = str(args?.action);

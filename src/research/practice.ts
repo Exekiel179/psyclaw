@@ -85,10 +85,17 @@ export function choiceOf(d: { choice?: string | undefined; recommendation?: stri
 }
 
 /** The rows the researcher asked for: their decisions, the brief's, and the research questions of the intent. */
+const WORKFLOW_META_RE = /是否启动.*AI\s*核对|是否进行.*(?:快查|全查|核查|核对)|是否打开.*Panel|是否开始分析|人工核实|人审|report_ai_review|verify_check|quick_check/iu;
+
+function isWorkflowMetaDecision(d: Decision): boolean {
+  return WORKFLOW_META_RE.test(d.id) || WORKFLOW_META_RE.test(d.question ?? "");
+}
+
 export function askedRows(decisions: Decision[], intent?: IntentState): AskedRow[] {
   const rows: AskedRow[] = [];
   for (const d of decisions) {
     if (d.status !== "settled") continue;
+    if (isWorkflowMetaDecision(d)) continue;
     const by = d.deviation ? d.deviation.fromBy : d.by;
     if (by !== "researcher" && by !== "brief") continue;
     if (d.deviation && !d.deviation.confirmed) continue; // listed under 我改的

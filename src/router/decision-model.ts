@@ -62,6 +62,7 @@ export const DECIDER_GATES: Record<string, { byValue: Record<string, number> }> 
   "plan-approval": { byValue: { revise: 0.4, other: 0.4 } },
   "has-question": { byValue: { true: 0.4 } },
   route: { byValue: { other: 0.4, concept: 0.4, named_skill: 0.4 } },
+  "human-verify": { byValue: { other: 0.4 } },
 };
 
 /** Route options that all mean "not analysis and not writing" (no special skill routing). */
@@ -299,6 +300,15 @@ export const APPROVAL_QUESTION: DeciderQuestion = {
   },
 };
 
+export const HUMAN_VERIFY_QUESTION: DeciderQuestion = {
+  type: "choice",
+  instructions: "An analysis report is waiting for the researcher's human verification. Is this reply explicitly confirming that they have verified / approved the report?",
+  criteria: {
+    verify: "explicitly confirms they have checked, verified, or approved the analysis report (e.g. 已核实, 核验通过, 报告确认无误, verified and approved)",
+    other: "anything else: asks a question, requests a change, says a casual acknowledgement without confirming verification, or talks about another topic",
+  },
+};
+
 export const ASK_RESEARCHER_QUESTION: DeciderQuestion = {
   type: "noul",
   instructions:
@@ -347,6 +357,15 @@ export const APPROVAL_QUESTION_B: DeciderQuestion = {
     approve: "yes: the plan can run as proposed, with no change requested",
     revise: "not yet: they ask for at least one change to the plan, even if they agree with the rest",
     other: "neither: they ask something, postpone, or talk about another topic",
+  },
+};
+
+export const HUMAN_VERIFY_QUESTION_B: DeciderQuestion = {
+  type: "choice",
+  instructions: "The analysis report needs the researcher to confirm they have reviewed and verified it. Does this message state that they have verified and passed the report?",
+  criteria: {
+    verify: "yes: they clearly confirm the report is verified / approved as is, with no further revisions requested",
+    other: "no: they ask for changes, ask a question, or do not clearly confirm human verification of the report",
   },
 };
 

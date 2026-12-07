@@ -144,14 +144,16 @@ export function literatureSearchLinks(query: string): Array<{ name: string; url:
 /** The tip the researcher sees when the project has no papers on this (Chinese, like the other notices). */
 export function literatureTip(result: Pick<LiteratureResult, "status" | "query">): string {
   const head = result.status === "no_graph"
-    ? "小提示：这个项目还没有整理过的文献，分析里的做法现在只能按领域惯例来。"
-    : `小提示：项目里整理过的文献没有提到「${result.query}」。`;
+    ? "这个项目还没有整理过的参考论文，分析方案将先按领域惯例来定。"
+    : `项目里整理过的文献没有提到「${result.query}」。`;
+  const links = literatureSearchLinks(result.query)
+    .map((l) => `\x1b]8;;${l.url}\x1b\\${l.name}\x1b]8;;\x1b\\`)
+    .join("  ·  ");
   return [
     head,
-    `· 找文献：用你自己的账号和权限打开下面的检索页，下载 PDF 存到项目的 ${PAPERS_DIR}/ 文件夹（PsyClaw 不替你下载）：`,
-    ...literatureSearchLinks(result.query).map((l) => `    ${l.name}：${l.url}`),
-    `· 整理：论文放进 ${PAPERS_DIR}/ 后，PsyClaw 会问你要不要整理；放在别处的，输入 @c 从列表里选文件夹。整理时会生成文献图谱，并记下每篇的研究方法，分析时拿来参考。`,
-    "· 保护数据：输入 @s 从列表里选数据文件，这个文件只让分析脚本读，模型看不到内容。",
+    `· 点击检索并下载 PDF 放入项目的 ${PAPERS_DIR}/ 目录（PsyClaw 不替你下载）：${links}`,
+    `· 放好后直接回复「继续」，或输入 @c 从列表里选论文文件夹进行整理。`,
+    "· 保护数据：输入 @s 从列表里选数据文件，只让分析脚本读，模型看不到内容。",
   ].join("\n");
 }
 

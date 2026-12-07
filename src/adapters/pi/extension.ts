@@ -3,7 +3,8 @@ import { withArgRepair } from "./arg-repair.js";
 import { materialsText, researchQuestionLabels } from "../../research/materials.js";
 import {
   APPROVAL_QUESTION, APPROVAL_QUESTION_B, DecisionModel, type DeciderQuestion, type DeciderCheck,
-  HAS_QUESTION_QUESTION, HAS_QUESTION_QUESTION_B, ROUTE_QUESTION, ROUTE_QUESTION_B, WRITING_SKILL_QUESTION, WRITING_SKILL_QUESTION_B,
+  HAS_QUESTION_QUESTION, HAS_QUESTION_QUESTION_B, HUMAN_VERIFY_QUESTION, HUMAN_VERIFY_QUESTION_B,
+  ROUTE_QUESTION, ROUTE_QUESTION_B, WRITING_SKILL_QUESTION, WRITING_SKILL_QUESTION_B,
 } from "../../router/decision-model.js";
 import { askResearcherPrompt, judgePrompt, parseAskResearcher, parseJudge, parseMissing, parseOverlap, type SettledChoice } from "../../router/llm-judge.js";
 import { isInstructionResult, isObservationEvidence, maskedPlaceholderReason, maskHeavyParts, maskToolObservationsStable, observationSettledLimit } from "./observation-mask.js";
@@ -2049,7 +2050,16 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         if (plan && (plan.status === "running" || plan.status === "completed") && report) {
           const practice = join(ctx.cwd, PRACTICE_PATH);
           const record = join(ctx.cwd, ".psyclaw", "decisions.jsonl");
-          const stale = existsSync(practice) && existsSync(record) && statSync(record).mtimeMs > statSync(practice).mtimeMs + 1000;
+          let stale = existsSync(practice) && existsSync(record) && statSync(record).mtimeMs > statSync(practice).mtimeMs + 1000;
+          if (stale) {
+            // Only treat 做法对照 as stale when an actual methodological decision (not a meta-workflow prompt
+            // like "是否启动 AI 核对") is missing from 做法对照.
+            const practiceText = await readFile(practice, "utf8").catch(() => "");
+            const decisions = (await readDecisions(ctx.cwd)).filter((d) => !d.planId || d.planId === plan.id);
+            const intent = await readIntent(ctx.cwd).catch(() => undefined);
+            const missingAsked = askedRows(decisions, intent).some((r) => !practiceText.includes(r.label));
+            if (!missingAsked) stale = false;
+          }
           if (!existsSync(practice) || stale) {
             practiceNudges += 1;
             nudgeModel(`[psyclaw] ${stale ? "做法对照 is older than the decision record" : `${report} has no 做法对照 yet`}: call psyclaw_plan action=compare with one check per item the researcher asked for, and write 附录A of ${report} from what it returns.`);
@@ -2459,14 +2469,23 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       const local = await enabledLocalSkillPaths(ctx.cwd, { excludedNames: coreSkillNames() }).catch(() => undefined);
       if (local?.loaded.some((skill) => skill.name === named)) return { action: "transform", text: withResearchSkillNote(event.text) };
     }
-    // A direct user statement is a valid human-review route when Panel is unavailable.
+    // A direct user statement is a valid human-review route (exact ritual or semantic judgment via judge()).
     // Do not infer approval from assistant output, quoted text, or a question about verification.
-    if (/^我(?:已核验|已核实|已审阅并确认|核验了)(?:分析报告|论文定稿)?[。！!]?$/u.test(trimmed)) {
+    const isExactVerifyRitual = /^我(?:已核验|已核实|已审阅并确认|核验了)(?:分析报告|论文定稿)?[。！!]?$/u.test(trimmed);
+    let isSemanticVerify = false;
+    if (!isExactVerifyRitual && mode === "research" && trimmed && !trimmed.startsWith("/") && trimmed.length <= 200) {
+      const activePlan = await readActiveAnalysisPlan(ctx.cwd).catch(() => null);
+      const hasReport = ["outputs/report.md", "results/report.md", "analysis/report.md"].some((f) => existsSync(join(ctx.cwd, f)));
+      if (activePlan?.status === "running" && hasReport && !(await assertHumanVerifyGate(ctx.cwd, "analysis-complete")).ok) {
+        isSemanticVerify = (await judge(ctx, "human-verify", { reply: trimmed }, HUMAN_VERIFY_QUESTION, HUMAN_VERIFY_QUESTION_B)) === "verify";
+      }
+    }
+    if (isExactVerifyRitual || isSemanticVerify) {
       const scope = trimmed.includes("论文定稿") ? "academic-finalize"
         : trimmed.includes("分析报告") ? "analysis-complete"
           : "analysis-complete";
       if (!scope || !(await readActiveProject(ctx.cwd))) {
-        ctx.ui.notify("请先在已初始化的项目里操作，并明确说「我已核验分析报告」或「我已核验论文定稿」。", "warning");
+        ctx.ui.notify("请先在已初始化的项目里操作，并明确确认「已核验分析报告」或「已核验论文定稿」。", "warning");
         return { action: "handled" };
       }
       try {
@@ -2842,7 +2861,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         ...(pacer.canGoBack() ? [{ id: BACK, label: "回到上一题" }] : []),
         { id: OWN, label: "别的做法（我来写）" },
       ];
-      const prompt = [`${pointLabel(q.id)}　${shownQuestion(q.question)}`, point.why ? `选得不同会：${point.why}` : ""].filter(Boolean).join("\n");
+      const prompt = [`${pointLabel(q.id)}  ${shownQuestion(q.question)}`, point.why ? `影响：${point.why}` : ""].filter(Boolean).join("\n");
       const shown = q;
       const result = await ctx.ui.custom<WakeOptionsUiResult>((tui, theme, keybindings, done) => new WakeOptionsComponent(
         `${shown.group} · 第 ${at}/${total} 题`, prompt, "choice", items, false, 0, tui, theme, keybindings, done,
@@ -2872,14 +2891,10 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
     }
     const left = open.length - rows.length;
     if (stopped || left > 0) return { lines, answered: rows.length, open: left };
-    const go = await ctx.ui.custom<WakeOptionsUiResult>((tui, theme, keybindings, done) => new WakeOptionsComponent(
-      "待定的决定都定了", "现在开始分析吗？开始前会打开方案审阅面板，可以再看一遍。", "choice",
-      [{ id: "start", label: "开始分析（推荐）" }, { id: "wait", label: "先不开始，我还有话说" }], false, 0, tui, theme, keybindings, done,
-    ));
-    if (!go || go.type !== "submit" || go.selectedIds[0] !== "start") return { lines, answered: rows.length, open: 0 };
+    // Go directly into the review panel (Enter confirms and starts; Esc returns to chat) instead of asking twice.
     const review = reviewNote(await planReview(ctx, planId, "start"));
     const status = review.block ? undefined : await approvePlanFromCard(ctx.cwd);
-    return { lines, answered: rows.length, open: 0, started: true, review, ...(status ? { status } : {}) };
+    return { lines, answered: rows.length, open: 0, started: !review.block, review, ...(status ? { status } : {}) };
   }
 
   async function approvePlanFromCard(cwd: string): Promise<string | undefined> {
@@ -3229,7 +3244,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
         "",
         formatVerifyChecklist(await loadVerifyChecklist(ctx.cwd)),
         "",
-        "不得自称已过人审：人审由交接/定稿时的 Panel「核实」或选择框完成。",
+        "不得自称已过人审：人审可以在终端里直接完成（提醒研究者直接回复「我已核验」或「核验通过」，或由你弹出终端选择框确认），也可以在 Panel「核实」中完成——切勿只引导去 Panel。",
       ].join("\n");
       return { content: [{ type: "text", text }], details: { mode: params.mode } };
     },
@@ -3872,8 +3887,38 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       const result = lookupLiterature(graph?.state, params.query, { ...(params.focus ? { focus: params.focus } : {}), ...(registry ? { registry } : {}) });
       let tipShown = literatureTipShown;
       if (result.status !== "found" && ctx?.hasUI && !literatureTipShown) {
-        ctx.ui.notify(literatureTip(result), "info");
         literatureTipShown = tipShown = true;
+        if (result.status === "no_graph" && typeof ctx.ui.custom === "function") {
+          const choice = await ctx.ui.custom<WakeOptionsUiResult>((tui, theme, keybindings, done) => new WakeOptionsComponent(
+            "参考类似文献（可选）",
+            "当前项目还没有整理过的参考论文，分析方案将先按领域惯例来定。\n如果你想让变量处理、模型设定和报告规范更贴合本领域近期论文，可以先下载几篇相近文献放进 papers/ 目录。",
+            "choice",
+            [
+              { id: "continue", label: "1. 先按领域惯例继续制定方案（推荐）" },
+              { id: "download", label: "2. 我先去下载几篇类似文献（显示检索链接，放进 papers/ 后再继续）" },
+            ],
+            false,
+            0,
+            tui,
+            theme,
+            keybindings,
+            done,
+            0,
+          ));
+          const picked = choice && choice.type === "submit" ? choice.selectedIds[0] : "continue";
+          if (picked === "download") {
+            ctx.ui.notify(literatureTip(result), "info");
+            return {
+              content: [{
+                type: "text",
+                text: "The researcher chose to download similar papers into papers/ first. Search links have already been shown. Reply in one short, polite sentence letting them know you will wait while they put PDFs into papers/ (and they can reply '继续' once ready), then stop and wait.",
+              }],
+              details: { status: result.status, papers: result.papers, hits: result.hits.length, action: "wait-for-papers" },
+            };
+          }
+        } else {
+          ctx.ui.notify(literatureTip(result), "info");
+        }
       }
       return { content: [{ type: "text", text: renderLiteratureResult(result, { tipShown }) }], details: { status: result.status, papers: result.papers, hits: result.hits.length } };
     },
