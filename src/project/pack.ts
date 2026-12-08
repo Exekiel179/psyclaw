@@ -57,6 +57,7 @@ export async function planPack(root: string, options: { withData: boolean }): Pr
   const add = async (rel: string, part: PackEntry["part"], name = rel) => {
     if (accessFor(rel, access) === "script-only") { skippedSecret.push(rel); return; }
     if (PACK_NAME.test(rel)) return; // an earlier pack
+    if (rel === "outputs/reproducibility_bundle.html") return; // standalone web bundle stays out of /pack zip
     const size = (await stat(join(root, rel))).size;
     if (size > MAX_FILE_BYTES) { skippedLarge.push(rel); return; }
     entries.push({ name, abs: join(root, rel), part });
@@ -119,7 +120,7 @@ export function packReadme(input: { project: string; at: Date; version: string; 
     "",
     "## 里面有什么",
     "",
-    `- 分析产物（脚本、结果表、报告、图、HTML 透明复现包、笔记）：${count("work")} 个文件，保持项目里的原位置`,
+    `- 分析产物（脚本、结果表、报告、图、笔记）：${count("work")} 个文件，保持项目里的原位置`,
     `- 决定、意图与改动审计记录（records/）：${count("records")} 个文件（含 decisions.jsonl、intent.jsonl、integrity.jsonl）`,
     `- 研究材料（研究说明、数据说明和编码表）：${count("materials")} 个文件`,
     `- 原始数据：${input.withData ? `${count("data")} 个文件（可直接运行复现；/secret 受保护文件已排除）` : "没有放入（打包时选择不放数据）"}`,
@@ -128,11 +129,10 @@ export function packReadme(input: { project: string; at: Date; version: string; 
     "",
     "## 怎么直接复现",
     "",
-    "1. 双击打开 `outputs/reproducibility_bundle.html` 可离线浏览完整报告、图表、做法对照、审计日志与脚本。",
-    "2. 按 `environment.txt` 装好 Python 和依赖包。",
-    input.withData ? "3. 原始数据已在原路径就绪，直接运行脚本即可复现。" : "3. 把原始数据放回 `data/` 下原来的位置（本包未含数据）。",
-    scripts.length ? `4. 按顺序运行：\n${scripts.map((s) => `   - ${s}`).join("\n")}` : "4. 本包里没有 analysis/scripts/ 下的脚本，见 notes/ 或报告里写的做法。",
-    "5. 核对结果与 `analysis/results/`、`outputs/` 一致，并在 `integrity_audit.md` 核查原始数据指纹与改动记录。",
+    "1. 按 `environment.txt` 装好 Python 和依赖包。",
+    input.withData ? "2. 原始数据已在原路径就绪，直接运行脚本即可复现。" : "2. 把原始数据放回 `data/` 下原来的位置（本包未含数据）。",
+    scripts.length ? `3. 按顺序运行：\n${scripts.map((s) => `   - ${s}`).join("\n")}` : "3. 本包里没有 analysis/scripts/ 下的脚本，见 notes/ 或报告里写的做法。",
+    "4. 核对结果与 `analysis/results/`、`outputs/` 一致，并在 `integrity_audit.md` 核查原始数据指纹与改动记录。",
     "",
     ...(input.plan.skippedSecret.length ? ["## 没有放入的受保护文件", "", "这些文件被标成只许脚本读（/secret），不随包分发：", "", ...input.plan.skippedSecret.map((f) => `- ${f}`), ""] : []),
     ...(input.plan.skippedLarge.length ? ["## 太大没有放入的文件（超过 200 MB）", "", ...input.plan.skippedLarge.map((f) => `- ${f}`), ""] : []),

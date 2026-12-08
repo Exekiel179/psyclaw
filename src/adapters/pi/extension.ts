@@ -3842,45 +3842,30 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   };
 
   // One settings page (11-30): pick a line to switch it. Typed /prefs pet|telemetry on|off still work.
-  // /pack: streamlined reproducible pack (raw data + scripts + results + HTML bundle + integrity audit).
+  // /pack: pure reproducible ZIP (raw data + scripts + results + integrity audit; no HTML bundle inside).
   if (!legacyTestApi) pi.registerCommand("pack", {
-    description: "打包可复现分析包（原始数据 + 脚本 + 结果 + HTML 复现网页 + 防篡改审计，直接发送直接复现）",
+    description: "打包可复现 ZIP（原始数据 + 运行脚本 + 结果 + 防篡改审计，直接发送直接复现）",
     handler: async (args, ctx: ExtensionCommandContext) => {
       const trimmed = args.trim();
       const en = activeLang() === "en";
-      let formats: ExportFormat[] = [];
-      let withData = !/--no-data|不含数据/.test(trimmed);
+      let withData = /--with-data|含数据/.test(trimmed);
+      const explicitNoData = /--no-data|不含数据/.test(trimmed);
 
-      if (/\bhtml\b/i.test(trimmed)) formats.push("html");
-      if (/\bdocx\b|\bword\b/i.test(trimmed)) formats.push("docx");
-      if (/\bzip\b|--with-data|--no-data|含数据|不含数据/i.test(trimmed)) formats.push("zip");
-      if (/\ball\b|全部/i.test(trimmed)) formats = ["all"];
-
-      if (formats.length === 0) {
+      if (!withData && !explicitNoData) {
         if (ctx.hasUI && typeof ctx.ui.select === "function") {
-          const optZipWithData = en
-            ? "Reproducible ZIP with raw data (recommended — ready to send & rerun; /secret excluded)"
-            : "打包可复现 ZIP（含原始数据、脚本、结果、复现网页与审计，可直接发送复现；/secret 仍不放）";
-          const optZipNoData = en
-            ? "Reproducible ZIP without raw data (scripts + results + HTML bundle + audit)"
-            : "打包可复现 ZIP（不含原始数据，仅脚本 + 结果 + 复现网页 + 防篡改审计）";
-          const optHtml = en
-            ? "HTML reproducibility bundle only (viewable in Panel & standalone file)"
-            : "仅刷新 HTML 透明复现包（工作台 /panel 可直接查看 + 独立单文件）";
-          const optDocx = en
-            ? "Word report (.docx)"
-            : "导出 Word 学术报告（outputs/report.docx）";
+          const optWithData = en
+            ? "Include raw data (recommended — ready to send & rerun; /secret excluded)"
+            : "含原始数据（推荐，解压可直接运行复现；/secret 文件仍不放）";
+          const optNoData = en
+            ? "Exclude raw data (scripts + results + integrity audit only)"
+            : "不含原始数据（仅脚本、结果与防篡改审计）";
           const picked = await ctx.ui.select(
-            en ? "Pack / export this analysis:" : "打包或导出本轮分析成果：",
-            [optZipWithData, optZipNoData, optHtml, optDocx],
+            en ? "Pack reproducible ZIP: include raw data?" : "打包可复现 ZIP：是否包含原始数据？",
+            [optWithData, optNoData],
           );
           if (!picked) return;
-          if (picked === optZipWithData) { formats = ["zip"]; withData = true; }
-          else if (picked === optZipNoData) { formats = ["zip"]; withData = false; }
-          else if (picked === optHtml) { formats = ["html"]; }
-          else { formats = ["docx"]; }
+          withData = picked === optWithData;
         } else {
-          formats = ["zip"];
           withData = true;
         }
       }
@@ -3888,27 +3873,21 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
       try {
         ctx.ui.setWorkingMessage?.("正在打包并校验目录防篡改审计…");
         const res = await exportReproBundle(ctx.cwd, {
-          formats,
+          formats: ["zip"],
           version: PSYCLAW_VERSION,
           withData,
         });
         ctx.ui.setWorkingMessage?.();
-        const lines: string[] = ["已完成本轮分析打包/导出："];
-        if (res.zipPath) {
-          const mb = ((res.zipBytes ?? 0) / 1024 / 1024).toFixed(1);
-          lines.push(`• 可复现 ZIP 包：${res.zipPath}（${mb} MB，${withData ? "含原始数据，解压可直接复现" : "不含原始数据"}）`);
-        }
-        if (res.htmlPath) {
-          lines.push(`• HTML 透明复现包：${res.htmlPath}（可独立发送，也可在 /panel「复现包」直接查看）`);
-        }
-        if (res.docxPath) {
-          lines.push(`• Word 学术报告：${res.docxPath}${res.docxEngine === "builtin" ? "（内置生成器）" : ""}`);
-        }
+        const mb = ((res.zipBytes ?? 0) / 1024 / 1024).toFixed(1);
         const auditBadge = res.suspiciousChanges === 0
           ? "✅ 原始数据完整未篡改"
-          : `⚠️ 检测到 ${res.suspiciousChanges} 条可疑目录改动（详见审计页）`;
-        lines.push(`审计状态：${auditBadge}（${res.figuresIncluded} 图 · ${res.tablesIncluded} 表 · ${res.scriptsIncluded} 脚本）`);
-        if (res.warnings.length) lines.push(`注意：${res.warnings.join("；")}`);
+          : `⚠️ 检测到 ${res.suspiciousChanges} 条可疑目录改动（详见包内 integrity_audit.md）`;
+        const lines = [
+          `已打包：${res.zipPath}（${mb} MB，${withData ? "含原始数据，解压可直接复现" : "不含原始数据"}）`,
+          `审计状态：${auditBadge}`,
+          ...(res.warnings.length ? [`注意：${res.warnings.join("；")}`] : []),
+          "如需网页版透明复现包，可在 /panel「复现包」直接查看。",
+        ];
         ctx.ui.notify(lines.join("\n"), res.suspiciousChanges > 0 ? "warning" : "info");
       } catch (error) {
         ctx.ui.setWorkingMessage?.();
@@ -5445,7 +5424,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           const pendingBrain = (await readCandidates(userBrainDir()).catch(() => [])).filter((c) => c.state === "new").length;
           const brainHint = pendingBrain > 0 ? `并附上一句提醒：有 ${pendingBrain} 条新学到的偏好/避坑记录，输入 /brain review 查看确认。` : "";
           planNote = handed
-            ? `\n已记录人审确认并将方案状态更新为 completed，分析已交接到 ${handed}。直接简短告知研究者本阶段已核实交付、列出核心产物路径，顺带提示：1）需要 Word 文档可直接导出（outputs/report.docx）；2）输入 /pack 可打包可直接发送与复现的 ZIP（含原始数据、脚本、结果、防篡改审计及 HTML 透明复现包，HTML 复现包也支持在 /panel「复现包」直接查看）；${brainHint}不必再追问其他流程问题。`
+            ? `\n已记录人审确认并将方案状态更新为 completed，分析已交接到 ${handed}。直接简短告知研究者本阶段已核实交付、列出核心产物路径，顺带提示：1）需要 Word 文档可直接导出（outputs/report.docx）；2）在 /panel「复现包」可直接查看 HTML 透明复现包与防篡改审计（同时生成独立网页 outputs/reproducibility_bundle.html）；3）输入 /pack 可打包原始数据、脚本、结果与审计日志为可直接发送复现的 ZIP；${brainHint}不必再追问其他流程问题。`
             : "\n已记录人审确认。";
         } else if (approveOption && result.selectedIds.includes(approveOption.id) && activePlan?.status !== "running") {
           const review = reviewNote(planId ? await planReview(ctx, planId, "start") : undefined);

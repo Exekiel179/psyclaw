@@ -147,7 +147,7 @@ describe("repro-bundle & integrity audit", () => {
     const zipStr = zipBuf.toString("latin1");
     expect(zipStr).toContain("data/raw.csv");
     expect(zipStr).toContain("integrity_audit.md");
-    expect(zipStr).toContain("outputs/reproducibility_bundle.html");
+    expect(zipStr).not.toContain("outputs/reproducibility_bundle.html");
 
     const ctx = await collectBundleContext(root, { version: "0.35.1-preview.2" });
     const docx = buildFallbackDocxBuffer(ctx.title, ctx.reportMarkdown);

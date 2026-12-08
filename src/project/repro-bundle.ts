@@ -909,8 +909,6 @@ export async function exportReproBundle(
   const want = new Set<ExportFormat>(
     options.formats.includes("all") ? ["html", "docx", "zip"] : options.formats,
   );
-  // Always ensure HTML bundle is fresh when building a ZIP so the pack is self-contained
-  if (want.has("zip")) want.add("html");
 
   const ctx = await collectBundleContext(root, {
     version: options.version,

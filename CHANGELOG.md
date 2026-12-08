@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.35.1-preview.3 - 2026-12-08（预览版，npm install -g psyclaw@preview）
+
+- /pack 与 HTML 透明复现包彻底解耦：/pack 纯净打包原始数据、运行脚本与环境、结果产物及防篡改审计 ZIP（跳过 outputs/reproducibility_bundle.html），解压即可直接复现
+- HTML 透明复现包独立由 /panel「复现包」工作台展示并保留独立离线网页文件
+
 ## 0.35.1-preview.2 - 2026-12-08（预览版，npm install -g psyclaw@preview）
 
 - 新增目录级全量改动追踪与防篡改审计（.psyclaw/integrity.jsonl + integrity_audit.md）：自动追踪文件 SHA-256 指纹，实时标注原始数据修改/删除、手改统计结果表、绕过工具篡改审计记录及会话外改动等可疑行为
