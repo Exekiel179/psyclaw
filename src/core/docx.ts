@@ -39,8 +39,14 @@ export function docxToMarkdown(path: string): Promise<string> {
  * white APA-7 template) is passed through `--reference-doc` so heading/table
  * styling follows the project template instead of pandoc defaults.
  */
-export async function markdownToDocx(markdownPath: string, outputPath: string, referenceDoc?: string): Promise<void> {
+export async function markdownToDocx(
+  markdownPath: string,
+  outputPath: string,
+  referenceDoc?: string,
+  resourcePath?: string,
+): Promise<void> {
   const args = [markdownPath, "-o", outputPath, "--wrap=none"];
   if (referenceDoc) args.push("--reference-doc", referenceDoc);
+  if (resourcePath) args.push("--resource-path", resourcePath);
   await runPandoc(args);
 }

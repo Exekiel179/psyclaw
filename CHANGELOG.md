@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.35.1 - 2026-12-08
+
+- Updated PsyClaw research workflow and integrations.
+
 ## 0.35.0 - 2026-12-07
 
 - 分析流程更少打断、缓存更快、决策更清楚，提升大模型数据分析的统计效度
