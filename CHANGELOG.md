@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.35.1-preview.2 - 2026-12-08（预览版，npm install -g psyclaw@preview）
+
+- 新增目录级全量改动追踪与防篡改审计（.psyclaw/integrity.jsonl + integrity_audit.md）：自动追踪文件 SHA-256 指纹，实时标注原始数据修改/删除、手改统计结果表、绕过工具篡改审计记录及会话外改动等可疑行为
+- HTML 透明复现包（outputs/reproducibility_bundle.html）新增「改动与防篡改审计」页签，并接入 /panel 科研工作台「复现包」页（/bundle 路由，既可在工作台直接查看，也保留离线独立网页文件）
+- /pack 收口聚焦「直接发送、直接复现」：一键打包原始数据（/secret 仍受保护）、运行脚本与环境、结果产物、HTML 透明复现包与防篡改审计报告
+- 推荐 Skill「文档与汇报」新增成熟开源学术 PPT 组合（Gabberflast/academic-pptx-skill、Anthropic 官方 pptx、K-Dense scientific-slides），移除内置弱版 PPT 模板
+
 ## 0.35.1-preview.1 - 2026-12-08（预览版，npm install -g psyclaw@preview）
 
 - 新增 /pack 与 psyclaw_export_bundle 一键导出透明复现包：单文件离线 HTML 复现包（内嵌图表、结果表、做法对照、核查与脚本）、Word 学术报告（Pandoc + 内置 OpenXML 兜底）、16:9 学术 PPTX 组会/答辩幻灯片与 ZIP 复现打包

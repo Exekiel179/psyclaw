@@ -252,6 +252,35 @@
       "license": "MIT"
     },
     {
+      "id": "academic-pptx-skill",
+      "name": "Academic PPTX (Structured Argument)",
+      "kind": "skill",
+      "stage": "文档与汇报",
+      "description": "面向学术会议、组会、学位答辩与基金汇报的 PPT 规范（Structured Argument + Action Title + Ghost Deck Test + 学术页型 PptxGenJS 坐标）。建议与下方 Anthropic PPTX 搭配安装使用。",
+      "sourceRef": "https://github.com/Gabberflast/academic-pptx-skill",
+      "installHint": "安装仓库根目录完整 Skill（SKILL.md、content_guidelines.md、slide_patterns.md），自动跳过 PDF/演示文件。",
+      "license": "MIT"
+    },
+    {
+      "id": "anthropic-pptx",
+      "name": "Anthropic PPTX (官方渲染与质检)",
+      "kind": "skill",
+      "stage": "文档与汇报",
+      "description": "Anthropic 官方 PPTX 技术 Skill：基于 PptxGenJS/OpenXML 生成与编辑幻灯片，并支持转图逐页目视质检防溢出。与 Academic PPTX 搭配效果最佳。",
+      "sourceRef": "https://github.com/anthropics/skills",
+      "installHint": "只提取仓库中的 skills/pptx/（使用 psyclaw_install_skill 指定 subpath=skills/pptx），勿整仓克隆。"
+    },
+    {
+      "id": "scientific-slides",
+      "name": "Scientific Slides (K-Dense)",
+      "kind": "skill",
+      "stage": "文档与汇报",
+      "description": "K-Dense 开源科研演示 Skill：面向论文、Seminar 与答辩的 PPTX/Beamer 制作流程，强调视觉主导与科研图表呈现。",
+      "sourceRef": "https://github.com/K-Dense-AI/claude-scientific-writer",
+      "installHint": "只提取仓库中的 skills/scientific-slides/（使用 psyclaw_install_skill 指定 subpath=skills/scientific-slides），勿整仓克隆。",
+      "license": "MIT"
+    },
+    {
       "id": "nature-paper2word",
       "name": "Nature Paper to Word",
       "kind": "skill",

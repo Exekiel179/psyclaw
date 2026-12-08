@@ -35,12 +35,12 @@ export function sessionHelpDocument(): SessionHelpDocument {
     steps: [
       "放数据、提问题：把数据放进项目，直接用自然语言说想分析什么（无需记命令；有工作区的目录默认进入研究模式）。",
       "对齐意图与方案：关键方法选择会逐项向你确认，全部定好后回复「可以」再运行正式分析；随时可用 /review 复核或改选。",
-      "核查并一键导出：收尾经 AI 核查与人审确认后自动生成交接；输入 /pack（或直接说）一键导出 HTML 透明复现包、Word 报告、PPTX 组会幻灯片与 ZIP 打包。",
+      "核查并一键打包：收尾经 AI 核查与人审确认后自动生成交接；输入 /pack 打包可直接发送复现的 ZIP（含原始数据、脚本、结果、防篡改审计与 HTML 透明复现包），也可在 /panel「复现包」直接查看。",
     ],
     commands: [
-      { group: "核心常用", cmd: "/pack", blurb: "一键导出透明复现包（HTML 单文件网页 / Word 报告 / PPTX 组会幻灯片 / ZIP 打包）" },
+      { group: "核心常用", cmd: "/pack", blurb: "打包可复现分析包（原始数据 + 脚本 + 结果 + 防篡改审计 + HTML 复现网页 / Word）" },
       { group: "核心常用", cmd: "/review", blurb: "随时审阅或改选本轮分析方案的每条决定与依据" },
-      { group: "核心常用", cmd: "/panel", blurb: "打开图形化科研工作台（查看报告、核查、设置）" },
+      { group: "核心常用", cmd: "/panel", blurb: "打开图形化科研工作台（直接查看透明复现包、防篡改审计、报告与设置）" },
       { group: "核心常用", cmd: "/model", blurb: "切换或配置模型服务" },
       { group: "核心常用", cmd: "/help", blurb: "打开本速览页" },
       { group: "进阶扩展（按需使用）", cmd: "/secret", blurb: "标记数据文件只许脚本读（模型不可见原文）；消息中写 @文件:s 同样生效" },

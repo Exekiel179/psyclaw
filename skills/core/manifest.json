@@ -15,7 +15,6 @@
     "method-multilevel",
     "method-sem",
     "report-checklist",
-    "academic-pptx",
     "package-install"
   ],
   "enabledByDefault": [
@@ -31,7 +30,6 @@
     "method-multilevel",
     "method-sem",
     "report-checklist",
-    "academic-pptx",
     "package-install"
   ],
   "source": {

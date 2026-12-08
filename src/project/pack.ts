@@ -12,13 +12,20 @@ import { basename, join, relative, sep } from "node:path";
 import { promisify } from "node:util";
 import { crc32, deflateRawSync } from "node:zlib";
 import { accessFor, loadDataAccess } from "../safety/data-access.js";
+import { formatIntegrityReportMarkdown, readIntegritySummary, scanWorkspaceIntegrity, type IntegritySummary } from "../safety/integrity.js";
 
 const run = promisify(execFile);
 
 /** Folders of this round's work, as the workspace layout names them (older projects keep results/). */
 export const PACK_DIRS = ["analysis/scripts", "analysis/results", "outputs", "notes", "paper", "results"];
-/** The machine records that say what was decided and why. */
-export const PACK_RECORDS = [".psyclaw/intent.jsonl", ".psyclaw/decisions.jsonl", ".psyclaw/analysis-plans"];
+/** The machine records that say what was decided and why, plus directory integrity audit logs. */
+export const PACK_RECORDS = [
+  ".psyclaw/intent.jsonl",
+  ".psyclaw/decisions.jsonl",
+  ".psyclaw/analysis-plans",
+  ".psyclaw/integrity.jsonl",
+  ".psyclaw/integrity-baseline.json",
+];
 const SKIP_NAMES = new Set([".git", "node_modules", "__pycache__", ".venv", "venv", "env", ".DS_Store", ".ipynb_checkpoints"]);
 export const MAX_FILE_BYTES = 200 * 1024 * 1024;
 const PACK_NAME = /-pack-\d{8}-\d{4}\.zip$/;
@@ -65,9 +72,13 @@ export async function planPack(root: string, options: { withData: boolean }): Pr
     else if (existsSync(join(root, record))) files.push(record);
     for (const rel of files) await add(rel, "records", `records/${rel.replace(/^\.psyclaw\//, "")}`);
   }
-  // Study materials: top-level notes such as BRIEF.md, and codebooks/READMEs next to the data.
+  // Study materials: top-level notes such as BRIEF.md, and optional top-level data files when withData is true.
+  const TOP_DATA_RE = /\.(csv|tsv|xlsx|xls|sav|dta|rds|parquet|feather|mat)$/i;
   for (const name of (await readdir(root)).sort()) {
-    if (/\.(md|txt|rst)$/i.test(name) && (await stat(join(root, name))).isFile()) await add(name, "materials");
+    const info = await stat(join(root, name)).catch(() => null);
+    if (!info?.isFile()) continue;
+    if (/\.(md|txt|rst)$/i.test(name)) await add(name, "materials");
+    else if (options.withData && TOP_DATA_RE.test(name)) await add(name, "data");
   }
   const dataFiles: string[] = [];
   await walk(root, "data", dataFiles);
@@ -91,28 +102,37 @@ export async function pythonEnvironment(root: string): Promise<string> {
   }
 }
 
-export function packReadme(input: { project: string; at: Date; version: string; plan: PackPlan; withData: boolean }): string {
+export function packReadme(input: { project: string; at: Date; version: string; plan: PackPlan; withData: boolean; integrity?: IntegritySummary }): string {
   const count = (part: PackEntry["part"]) => input.plan.entries.filter((e) => e.part === part).length;
   const scripts = input.plan.entries.map((e) => e.name).filter((n) => /^analysis\/scripts\/.+\.(py|r|R|jl|sh)$/.test(n)).sort();
+  const integrityLine = !input.integrity?.initialized
+    ? "目录指纹基线已于本次打包时建立（见 integrity_audit.md）。"
+    : input.integrity.suspiciousEvents.length === 0
+      ? `✅ 原始数据完整未改动，未检测到可疑篡改（共追踪 ${input.integrity.totalTracked} 个文件，详见 integrity_audit.md）。`
+      : `⚠️ 检测到 ${input.integrity.suspiciousEvents.length} 条可疑改动（高危 ${input.integrity.criticalCount} / 警示 ${input.integrity.warningCount}），请务必核查 integrity_audit.md！`;
   return [
-    `# ${input.project}：分析打包`,
+    `# ${input.project}：可复现分析包`,
     "",
     `打包时间：${input.at.toISOString().slice(0, 16).replace("T", " ")} UTC · PsyClaw ${input.version}`,
     "",
+    `> **数据完整性审计**：${integrityLine}`,
+    "",
     "## 里面有什么",
     "",
-    `- 分析产物（脚本、结果表、报告、图、笔记）：${count("work")} 个文件，保持项目里的原位置`,
-    `- 决定与意图记录（records/）：${count("records")} 个文件。decisions.jsonl 记着每个分析决定、谁定的、依据；intent.jsonl 记着研究者的原话和确认过的研究意图`,
+    `- 分析产物（脚本、结果表、报告、图、HTML 透明复现包、笔记）：${count("work")} 个文件，保持项目里的原位置`,
+    `- 决定、意图与改动审计记录（records/）：${count("records")} 个文件（含 decisions.jsonl、intent.jsonl、integrity.jsonl）`,
     `- 研究材料（研究说明、数据说明和编码表）：${count("materials")} 个文件`,
-    `- 数据：${input.withData ? `${count("data")} 个文件（按研究者选择放入）` : "没有放入（打包时选择不放数据）"}`,
+    `- 原始数据：${input.withData ? `${count("data")} 个文件（可直接运行复现；/secret 受保护文件已排除）` : "没有放入（打包时选择不放数据）"}`,
+    "- integrity_audit.md：目录全量改动轨迹与可疑篡改审计报告",
     "- environment.txt：Python 版本和安装的包",
     "",
-    "## 怎么重现",
+    "## 怎么直接复现",
     "",
-    "1. 按 environment.txt 装好 Python 和包。",
-    input.withData ? "2. 数据已在 data/ 下。" : "2. 把原始数据放回 data/ 下原来的位置（本包没有数据）。",
-    scripts.length ? `3. 按顺序运行：\n${scripts.map((s) => `   - ${s}`).join("\n")}` : "3. 本包里没有 analysis/scripts/ 下的脚本，见 notes/ 或报告里写的做法。",
-    "4. 结果应与 analysis/results/ 和 outputs/ 里的一致。做法对照（报告开头或 notes/）列了研究者要的每一项和实际做法。",
+    "1. 双击打开 `outputs/reproducibility_bundle.html` 可离线浏览完整报告、图表、做法对照、审计日志与脚本。",
+    "2. 按 `environment.txt` 装好 Python 和依赖包。",
+    input.withData ? "3. 原始数据已在原路径就绪，直接运行脚本即可复现。" : "3. 把原始数据放回 `data/` 下原来的位置（本包未含数据）。",
+    scripts.length ? `4. 按顺序运行：\n${scripts.map((s) => `   - ${s}`).join("\n")}` : "4. 本包里没有 analysis/scripts/ 下的脚本，见 notes/ 或报告里写的做法。",
+    "5. 核对结果与 `analysis/results/`、`outputs/` 一致，并在 `integrity_audit.md` 核查原始数据指纹与改动记录。",
     "",
     ...(input.plan.skippedSecret.length ? ["## 没有放入的受保护文件", "", "这些文件被标成只许脚本读（/secret），不随包分发：", "", ...input.plan.skippedSecret.map((f) => `- ${f}`), ""] : []),
     ...(input.plan.skippedLarge.length ? ["## 太大没有放入的文件（超过 200 MB）", "", ...input.plan.skippedLarge.map((f) => `- ${f}`), ""] : []),
@@ -156,19 +176,24 @@ export function zipBuffer(files: Array<{ name: string; data: Buffer; mtime?: Dat
   return Buffer.concat([...locals, ...centrals, end]);
 }
 
-/** Writes outputs/<project>-pack-<YYYYMMDD-HHMM>.zip and returns what went in. */
-export async function writePack(root: string, options: { withData: boolean; version: string; now?: Date }): Promise<PackPlan & { zipPath: string; bytes: number }> {
+/** Writes outputs/<project>-pack-<YYYYMMDD-HHMM>.zip and returns what went in (with integrity audit). */
+export async function writePack(root: string, options: { withData: boolean; version: string; now?: Date }): Promise<PackPlan & { zipPath: string; bytes: number; suspiciousCount: number }> {
   const at = options.now ?? new Date();
+  await scanWorkspaceIntegrity(root, { actor: "pack", now: at }).catch(() => undefined);
+  const integrity = await readIntegritySummary(root).catch(() => undefined);
   const plan = await planPack(root, { withData: options.withData });
   const project = basename(root);
   const files: Array<{ name: string; data: Buffer; mtime?: Date }> = [];
   for (const entry of plan.entries) files.push({ name: entry.name, data: await readFile(entry.abs), mtime: (await stat(entry.abs)).mtime });
-  files.push({ name: "README_PACK.md", data: Buffer.from(packReadme({ project, at, version: options.version, plan, withData: options.withData }), "utf8"), mtime: at });
+  files.push({ name: "README_PACK.md", data: Buffer.from(packReadme({ project, at, version: options.version, plan, withData: options.withData, ...(integrity ? { integrity } : {}) }), "utf8"), mtime: at });
+  if (integrity) {
+    files.push({ name: "integrity_audit.md", data: Buffer.from(formatIntegrityReportMarkdown(integrity), "utf8"), mtime: at });
+  }
   files.push({ name: "environment.txt", data: Buffer.from(await pythonEnvironment(root), "utf8"), mtime: at });
   const stamp = `${at.getFullYear()}${String(at.getMonth() + 1).padStart(2, "0")}${String(at.getDate()).padStart(2, "0")}-${String(at.getHours()).padStart(2, "0")}${String(at.getMinutes()).padStart(2, "0")}`;
   await mkdir(join(root, "outputs"), { recursive: true });
   const zipPath = join(root, "outputs", `${project}-pack-${stamp}.zip`);
   const zip = zipBuffer(files);
   await writeFile(zipPath, zip);
-  return { ...plan, zipPath: posix(zipPath), bytes: zip.length };
+  return { ...plan, zipPath: posix(zipPath), bytes: zip.length, suspiciousCount: integrity?.suspiciousEvents.length ?? 0 };
 }

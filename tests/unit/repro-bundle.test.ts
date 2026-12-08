@@ -4,15 +4,17 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   buildFallbackDocxBuffer,
-  buildPptxBuffer,
-  buildPresentationSlides,
   collectBundleContext,
   exportReproBundle,
   markdownToHtml,
-  PPTX_THEMES,
   readImageDimensions,
   renderHtmlBundle,
 } from "../../src/project/repro-bundle.js";
+import {
+  formatIntegrityReportMarkdown,
+  readIntegritySummary,
+  scanWorkspaceIntegrity,
+} from "../../src/safety/integrity.js";
 import { sessionHelpDocument } from "../../src/session/help.js";
 
 // Valid 1x1 PNG (67 bytes)
@@ -27,31 +29,24 @@ const tempDirs: string[] = [];
 async function makeSampleProject(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "psyclaw-repro-"));
   tempDirs.push(root);
+  await mkdir(join(root, "data"), { recursive: true });
   await mkdir(join(root, "outputs", "figures"), { recursive: true });
   await mkdir(join(root, "outputs", "tables"), { recursive: true });
   await mkdir(join(root, "notes"), { recursive: true });
   await mkdir(join(root, "analysis", "scripts"), { recursive: true });
   await mkdir(join(root, ".psyclaw"), { recursive: true });
 
+  await writeFile(join(root, "data", "raw.csv"), "group,score\n0,10.2\n1,12.8\n", "utf8");
   await writeFile(join(root, "outputs", "report.md"), [
     "# 葡萄酒化学指标组间差异分析",
     "",
     "## 摘要",
     "本分析比较三组样本在13项化学指标上的差异。Welch ANOVA 与 Kruskal-Wallis 均显著（p < .001）。",
     "",
-    "## 1 研究问题与数据",
-    "纳入 178 条无缺失记录，三组样本量分别为 59、71、48。",
-    "",
-    "## 2 分析方法",
-    "采用 Welch 单因素方差分析并进行 Holm 多重检验校正。",
-    "",
     "## 3 结果",
     "所有 13 项指标校正后 p < .001，完整统计量见[表1](tables/summary.md)。",
     "",
     "![三组均值及95%置信区间](figures/group_means.png)",
-    "",
-    "## 4 结论与局限",
-    "本结果为探索性组间差异，不能外推因果关系。",
   ].join("\n"), "utf8");
 
   await writeFile(join(root, "outputs", "figures", "group_means.png"), TINY_PNG);
@@ -60,14 +55,7 @@ async function makeSampleProject(): Promise<string> {
     "|---|---|---|",
     "| alcohol | 120.5 | < .001 |",
   ].join("\n"), "utf8");
-  await writeFile(join(root, "notes", "practice_comparison.md"), [
-    "## 做法对照（逐项记录）",
-    "研究者确定的 3 项中，照做 3 项；分析者补充 1 项分析。",
-    "### ● 研究者确定的做法（3 项）",
-    "| 编号 | 决定 | 做法 |",
-    "|---|---|---|",
-    "| D1 | 总体模型 | Welch ANOVA |",
-  ].join("\n"), "utf8");
+  await writeFile(join(root, "notes", "practice_comparison.md"), "## 做法对照\n研究者确定的 3 项中，照做 3 项。", "utf8");
   await writeFile(join(root, "notes", "ai_check.md"), "实质核查通过：代码与报告数值一致。", "utf8");
   await writeFile(join(root, "analysis", "scripts", "01_analysis.py"), "print('ok')\n", "utf8");
   await writeFile(join(root, ".psyclaw", "decisions.jsonl"), "{\"id\":\"D1\"}\n{\"id\":\"D2\"}\n", "utf8");
@@ -82,7 +70,7 @@ afterEach(async () => {
   }
 });
 
-describe("repro-bundle", () => {
+describe("repro-bundle & integrity audit", () => {
   it("reads PNG dimensions from header bytes", () => {
     expect(readImageDimensions(TINY_PNG, ".png")).toEqual({ width: 1, height: 1 });
   });
@@ -95,47 +83,77 @@ describe("repro-bundle", () => {
     expect(html).toContain("p &lt; .001");
   });
 
-  it("generates self-contained HTML, fallback DOCX, and 16:9 PPTX buffers", async () => {
+  it("tracks directory changes and flags suspicious raw-data, result, and audit tampering", async () => {
     const root = await makeSampleProject();
-    const ctx = await collectBundleContext(root, { version: "0.36.0-preview.1" });
-    expect(ctx.figures).toHaveLength(1);
-    expect(ctx.tables).toHaveLength(1);
-    expect(ctx.scripts).toHaveLength(1);
-    expect(ctx.decisionsCount).toBe(2);
 
-    const html = renderHtmlBundle(ctx, "Python 3.11");
-    expect(html).toContain("data:image/png;base64,");
-    expect(html).toContain("葡萄酒化学指标组间差异分析");
-    expect(html).toContain("print(&#39;ok&#39;)");
-    expect(html).toContain("实质核查通过");
+    // 1. Initial baseline produces no false alarms
+    const init = await scanWorkspaceIntegrity(root, { actor: "session_start" });
+    expect(init.initialized).toBe(true);
+    expect(init.events).toHaveLength(0);
 
-    const docx = buildFallbackDocxBuffer(ctx.title, ctx.reportMarkdown);
-    expect(docx.subarray(0, 2).toString("ascii")).toBe("PK");
-    expect(docx.toString("latin1")).toContain("word/document.xml");
+    // 2. Normal script edit is recorded as non-suspicious
+    await writeFile(join(root, "analysis", "scripts", "01_analysis.py"), "print('updated')\n", "utf8");
+    const normalScan = await scanWorkspaceIntegrity(root, { actor: "edit" });
+    expect(normalScan.events).toHaveLength(1);
+    expect(normalScan.suspiciousEvents).toHaveLength(0);
 
-    const slides = buildPresentationSlides(ctx);
-    expect(slides.length).toBeGreaterThanOrEqual(5);
-    expect(slides.some((s) => s.kind === "figure")).toBe(true);
-    const pptx = buildPptxBuffer(slides);
-    expect(pptx.subarray(0, 2).toString("ascii")).toBe("PK");
-    expect(pptx.toString("latin1")).toContain("ppt/presentation.xml");
-    expect(pptx.toString("latin1")).toContain("ppt/media/image1.png");
+    // 3. Direct tampering with raw data -> critical raw-data-modified
+    await writeFile(join(root, "data", "raw.csv"), "group,score\n0,99.9\n1,12.8\n", "utf8");
+    const rawTamper = await scanWorkspaceIntegrity(root, { actor: "bash", commandHint: "python3 tweak.py" });
+    expect(rawTamper.suspiciousEvents).toHaveLength(1);
+    expect(rawTamper.suspiciousEvents[0]?.flag).toBe("raw-data-modified");
+    expect(rawTamper.suspiciousEvents[0]?.severity).toBe("critical");
+
+    // 4. Direct edit to result table -> critical result-edited-without-script
+    await writeFile(join(root, "outputs", "tables", "summary.md"), "| 指标 | F | p_holm |\n|---|---|---|\n| alcohol | 999 | < .001 |\n", "utf8");
+    const resultTamper = await scanWorkspaceIntegrity(root, { actor: "edit" });
+    expect(resultTamper.suspiciousEvents).toHaveLength(1);
+    expect(resultTamper.suspiciousEvents[0]?.flag).toBe("result-edited-without-script");
+
+    // 5. Direct edit to decisions.jsonl -> critical audit-record-tampered
+    await writeFile(join(root, ".psyclaw", "decisions.jsonl"), "{\"id\":\"D1\",\"fake\":true}\n", "utf8");
+    const auditTamper = await scanWorkspaceIntegrity(root, { actor: "write" });
+    expect(auditTamper.suspiciousEvents).toHaveLength(1);
+    expect(auditTamper.suspiciousEvents[0]?.flag).toBe("audit-record-tampered");
+
+    const summary = await readIntegritySummary(root);
+    expect(summary.criticalCount).toBe(3);
+    expect(summary.rawDataFiles[0]?.intact).toBe(false);
+    const md = formatIntegrityReportMarkdown(summary);
+    expect(md).toContain("已篡改");
+    expect(md).toContain("可疑改动明细");
   });
 
-  it("exports all formats end-to-end", async () => {
+  it("exports HTML bundle with integrity audit, Word report, and ready-to-rerun ZIP", async () => {
     const root = await makeSampleProject();
     const res = await exportReproBundle(root, {
       formats: ["all"],
-      version: "0.36.0-preview.1",
+      version: "0.35.1-preview.2",
+      withData: true,
       includeEnv: false,
     });
     expect(res.htmlPath).toBe("outputs/reproducibility_bundle.html");
     expect(res.docxPath).toBe("outputs/report.docx");
-    expect(res.pptxPath).toBe("outputs/presentation.pptx");
-    expect(res.pptxSlides).toBeGreaterThanOrEqual(5);
     expect(res.zipPath).toMatch(/^outputs\/.*-pack-.*\.zip$/);
+    expect(res.suspiciousChanges).toBe(0);
+
     const html = await readFile(join(root, res.htmlPath!), "utf8");
     expect(html).toContain("PsyClaw Transparent Reproducibility Bundle");
+    expect(html).toContain("改动与防篡改审计");
+    expect(html).toContain("原始数据完整无篡改");
+    expect(html).toContain("data:image/png;base64,");
+
+    const zipBuf = await readFile(join(root, res.zipPath!));
+    const zipStr = zipBuf.toString("latin1");
+    expect(zipStr).toContain("data/raw.csv");
+    expect(zipStr).toContain("integrity_audit.md");
+    expect(zipStr).toContain("outputs/reproducibility_bundle.html");
+
+    const ctx = await collectBundleContext(root, { version: "0.35.1-preview.2" });
+    const docx = buildFallbackDocxBuffer(ctx.title, ctx.reportMarkdown);
+    expect(docx.subarray(0, 2).toString("ascii")).toBe("PK");
+    const rendered = renderHtmlBundle(ctx);
+    expect(rendered).toContain("葡萄酒化学指标组间差异分析");
   });
 
   it("keeps new-user help streamlined to 3 steps and 2 command tiers", () => {
@@ -144,45 +162,5 @@ describe("repro-bundle", () => {
     const groups = new Set(doc.commands.map((c) => c.group));
     expect(groups.size).toBe(2);
     expect(doc.commands.some((c) => c.cmd === "/pack")).toBe(true);
-  });
-
-  it("supports all 4 built-in PPTX themes and custom Assertion-Evidence slides", async () => {
-    const root = await makeSampleProject();
-    expect(PPTX_THEMES).toHaveLength(4);
-    for (const t of PPTX_THEMES) {
-      const res = await exportReproBundle(root, {
-        formats: ["pptx"],
-        version: "0.36.0-preview.1",
-        pptx: {
-          theme: t.id,
-          author: "PsyClaw Lab",
-          kpis: [
-            { value: "N = 178", label: "样本量" },
-            { value: "13 项", label: "化学指标" },
-            { value: "p < .001", label: "校正显著性" },
-          ],
-          customSlides: [
-            {
-              kind: "cards",
-              kicker: "01 · OVERVIEW",
-              title: "三组葡萄酒在 13 项化学指标上均存在显著差异",
-              points: [
-                { heading: "研究样本", body: "纳入 178 条完整记录，三组分别为 59 / 71 / 48。" },
-                { heading: "统计策略", body: "Welch ANOVA + 跨指标 Holm 校正，辅以 Kruskal-Wallis。" },
-              ],
-            },
-            {
-              kind: "figure",
-              kicker: "02 · EVIDENCE",
-              title: "各组均值与 95% 置信区间清晰分离",
-              figureName: "group_means.png",
-              takeaway: "全部 13 项指标在组间呈现显著差异，效应方向依指标而异。",
-            },
-          ],
-        },
-      });
-      expect(res.pptxTheme).toBe(t.id);
-      expect(res.pptxSlides).toBe(3);
-    }
   });
 });

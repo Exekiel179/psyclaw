@@ -2280,6 +2280,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
           <span class="nav-btn-text">模型与成本</span>
         </button>
+        <button data-view="bundle" title="透明复现包（离线网页 + 防篡改审计）">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          <span class="nav-btn-text">复现包</span>
+        </button>
         <button data-view="help" title="使用速览">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
           <span class="nav-btn-text">使用速览</span>
@@ -2530,6 +2534,20 @@
         </div>
       </section>
 
+      <section id="view-bundle" class="view">
+        <div class="page-head" style="margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+          <div>
+            <h1 style="margin:0;font-size:18px;">透明复现包</h1>
+            <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">独立文件：<code>outputs/reproducibility_bundle.html</code>（可离线发送，也可在此直接查看报告、做法对照、图表与防篡改审计）</div>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="btn" id="btn-refresh-bundle" onclick="reloadBundle(true)">刷新复现包</button>
+            <a class="btn" href="/bundle" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">独立窗口打开</a>
+          </div>
+        </div>
+        <iframe id="bundle-frame" title="PsyClaw 透明复现包" style="width:100%;height:calc(100vh - 150px);border:1px solid var(--border);border-radius:10px;background:#fff;"></iframe>
+      </section>
+
       <section id="view-help" class="view">
         <div class="help-hero">
           <div>
@@ -2760,6 +2778,7 @@ function setView(view) {
   if (view === "ecosystem") loadEcosystem();
   if (view === "provider") loadProvider();
   if (view === "checklist") loadChecklist();
+  if (view === "bundle") reloadBundle(false);
   if (view === "help") loadHelp();
   if (view === "knowledge") loadKnowledgeGraph();
   if (view === "brain") loadBrainMemory();
@@ -4857,8 +4876,16 @@ loadProjectStatus();
   });
 })();
 
+function reloadBundle(force) {
+  const frame = document.getElementById("bundle-frame");
+  if (!frame) return;
+  if (force || !frame.getAttribute("src")) {
+    frame.setAttribute("src", force ? `/bundle?refresh=1&t=${Date.now()}` : `/bundle?t=${Date.now()}`);
+  }
+}
+
 const initialView = decodeURIComponent((location.hash || "").replace(/^#/, "").trim());
-const knownViews = new Set(["project", "ecosystem", "provider", "checklist", "chat", "help"]);
+const knownViews = new Set(["project", "bundle", "ecosystem", "provider", "checklist", "chat", "help"]);
 if (knownViews.has(initialView)) setView(initialView);
 window.addEventListener("hashchange", () => {
   const next = decodeURIComponent((location.hash || "").replace(/^#/, "").trim());

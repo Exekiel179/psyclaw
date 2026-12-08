@@ -33,7 +33,8 @@ import { listCitationUses, recordCitationUse } from "../core/citations.js";
 import { readPublishedVersions } from "../workflows/publish.js";
 // Backward-compatible re-export: existing tests import verifyDoi from the panel server.
 export { verifyDoi } from "../core/doi.js";
-import { PSYCLAW_IDENTITY_PROMPT } from "../branding.js";
+import { PSYCLAW_IDENTITY_PROMPT, PSYCLAW_VERSION } from "../branding.js";
+import { exportReproBundle } from "../project/repro-bundle.js";
 import { sessionHelpDocument } from "../session/help.js";
 import {
   normalizeRecommendedSkillId,
@@ -1250,6 +1251,22 @@ export function createPanelServer(root: string, options: PanelServerOptions = {}
       if (url.pathname === "/api/stats") {
         response.writeHead(200, { "content-type": "application/json" });
         response.end(JSON.stringify(await panelStats(root)));
+        return;
+      }
+      if (url.pathname === "/bundle") {
+        try {
+          const bundleAbs = join(root, "outputs", "reproducibility_bundle.html");
+          const forceRefresh = url.searchParams.get("refresh") === "1";
+          if (forceRefresh || !(await lstat(bundleAbs).catch(() => null))?.isFile()) {
+            await exportReproBundle(root, { formats: ["html"], version: PSYCLAW_VERSION, includeEnv: false });
+          }
+          const html = await readFile(bundleAbs, "utf8");
+          response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+          response.end(html);
+        } catch (error) {
+          response.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
+          response.end(`无法生成透明复现包：${error instanceof Error ? error.message : String(error)}`);
+        }
         return;
       }
       if (url.pathname === "/api/help") {

@@ -12,7 +12,7 @@ import { dirname } from "node:path";
  */
 export const WHATS_NEW: Record<string, readonly string[]> = {
   "0.35.1": [
-    "新增 /pack 一键导出透明复现包（HTML 网页 / Word 报告 / PPTX 组会幻灯片与 4 套内置学术样式），内置 academic-pptx 技能，并精简新用户默认路径。",
+    "新增目录改动追踪与防篡改审计（自动标注原始数据篡改、手改结果表等可疑改动），透明复现包支持在 /panel 工作台直接查看，/pack 一键打包原始数据、脚本与结果可直接发送复现，并精简新用户默认路径。",
   ],
   "0.35.0": [
     "分析流程更少打断、缓存更快、决策更清楚，提升大模型数据分析的统计效度。",

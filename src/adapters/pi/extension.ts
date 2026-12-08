@@ -170,7 +170,8 @@ import { describeEndpoint, forkcheckAvailable, forkcheckEnabled, hasProcedurePoi
 import { hostedDecider, hostOf, JEV_DEFAULTS, maskKey, readModelKeys, writeModelKeys, type DecisionEndpoint } from "../../router/model-keys.js";
 import { breakToolGroup, quietToolRenderer, whatsNewBanner, WorkTimer } from "../../tui/quiet-work.js";
 import { activeLang, installCommandTexts, LANGS, saveLang, type Lang } from "../../i18n.js";
-import { exportReproBundle, PPTX_THEMES, type ExportFormat, type PptxOptions, type PptxThemeId } from "../../project/repro-bundle.js";
+import { exportReproBundle, type ExportFormat } from "../../project/repro-bundle.js";
+import { scanWorkspaceIntegrity } from "../../safety/integrity.js";
 import { clearDeciderOptOut, deciderConsentText, deciderInfo, deciderState, deciderRunning, installDecider, recordAutoInstallAttempt, removeDecider, DECIDER_INSTALL_BUSY, shouldAutoInstallDecider, startDecider, stopDecider, DECIDER_LICENSE, DECIDER_MODEL, DECIDER_ENV_MB } from "../../router/decider-install.js";
 /** Tests, CI and benchmark runs (PSYCLAW_DECIDER_AUTOSTART=0) never install or start the local model by themselves. */
 const PSYCLAW_DECIDER_AUTOSTART = process.env.PSYCLAW_DECIDER_AUTOSTART !== "0" && !process.env.VITEST && process.env.CI !== "true";
@@ -2289,6 +2290,20 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   }
   if (!legacyTestApi && typeof pi.on === "function") pi.on("session_start", async (_event, ctx) => {
     offerPapersSoon(ctx, 1500);
+    void (async () => {
+      try {
+        if (existsSync(join(ctx.cwd, ".psyclaw"))) {
+          const scan = await scanWorkspaceIntegrity(ctx.cwd, { actor: "session_start" });
+          if (scan.suspiciousEvents.length > 0 && ctx.hasUI) {
+            const first = scan.suspiciousEvents[0];
+            ctx.ui.notify(
+              `⚠️ 检测到 ${scan.suspiciousEvents.length} 条会话外可疑文件改动（如 ${first?.path ?? ""}：${first?.reason ?? ""}）。可在 /panel「复现包」或 /pack 审计日志中查看详情。`,
+              "warning",
+            );
+          }
+        }
+      } catch { /* non-fatal */ }
+    })();
     if (ctx.hasUI) {
       void checkStartupUpdate(PSYCLAW_VERSION, getAgentDir()).then((latest) => {
         if (latest) {
@@ -3285,7 +3300,18 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           }
         }
       }
-      const timing = [failedLogTail, installNote, shellClock.finish(event.toolCallId), decisionNote, shellClock.budgetNote()].filter(Boolean).join("\n") || undefined;
+      let integrityNote: string | undefined;
+      if ((event.toolName === "write" || event.toolName === "edit" || event.toolName === "bash") && existsSync(join(ctx.cwd, ".psyclaw"))) {
+        const actor = event.toolName as "write" | "edit" | "bash";
+        const cmdHint = actor === "bash" ? String((event.input as { command?: unknown } | undefined)?.command ?? "").slice(0, 120) : undefined;
+        const scan = await scanWorkspaceIntegrity(ctx.cwd, { actor, ...(cmdHint ? { commandHint: cmdHint } : {}) }).catch(() => undefined);
+        if (scan && scan.suspiciousEvents.length > 0) {
+          const lines = scan.suspiciousEvents.map((e) => `${e.path}（${e.reason ?? e.flag}）`).join("；");
+          integrityNote = `[psyclaw-integrity] ⚠️ 检测到可疑目录改动：${lines}。该改动已记入 .psyclaw/integrity.jsonl 审计日志。`;
+          if (ctx.hasUI) ctx.ui.notify(`⚠️ 可疑目录改动：${lines}`, "warning");
+        }
+      }
+      const timing = [failedLogTail, integrityNote, installNote, shellClock.finish(event.toolCallId), decisionNote, shellClock.budgetNote()].filter(Boolean).join("\n") || undefined;
       const lastText = content.map((part) => part.type).lastIndexOf("text");
       const last = content[lastText];
       if (timing && last?.type === "text") {
@@ -3816,106 +3842,77 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   };
 
   // One settings page (11-30): pick a line to switch it. Typed /prefs pet|telemetry on|off still work.
-  // /pack: one-click transparent reproducibility bundle (HTML / Word / PPTX / ZIP).
+  // /pack: streamlined reproducible pack (raw data + scripts + results + HTML bundle + integrity audit).
   if (!legacyTestApi) pi.registerCommand("pack", {
-    description: "一键导出透明复现包（HTML 网页 / Word 报告 / PPTX 汇报 / ZIP 打包）",
+    description: "打包可复现分析包（原始数据 + 脚本 + 结果 + HTML 复现网页 + 防篡改审计，直接发送直接复现）",
     handler: async (args, ctx: ExtensionCommandContext) => {
       const trimmed = args.trim();
       const en = activeLang() === "en";
       let formats: ExportFormat[] = [];
-      let withData = /--with-data|含数据/.test(trimmed);
+      let withData = !/--no-data|不含数据/.test(trimmed);
 
+      if (/\bhtml\b/i.test(trimmed)) formats.push("html");
+      if (/\bdocx\b|\bword\b/i.test(trimmed)) formats.push("docx");
+      if (/\bzip\b|--with-data|--no-data|含数据|不含数据/i.test(trimmed)) formats.push("zip");
       if (/\ball\b|全部/i.test(trimmed)) formats = ["all"];
-      else {
-        if (/\bhtml\b/i.test(trimmed)) formats.push("html");
-        if (/\bdocx\b|\bword\b/i.test(trimmed)) formats.push("docx");
-        if (/\bpptx\b|\bppt\b/i.test(trimmed)) formats.push("pptx");
-        if (/\bzip\b|--with-data|--no-data|含数据/i.test(trimmed)) formats.push("zip");
-      }
 
       if (formats.length === 0) {
         if (ctx.hasUI && typeof ctx.ui.select === "function") {
-          const optAll = en
-            ? "Export all (HTML bundle + Word + PPTX + ZIP)"
-            : "一键导出全部（HTML 复现包 + Word 报告 + PPTX 幻灯片 + ZIP）";
+          const optZipWithData = en
+            ? "Reproducible ZIP with raw data (recommended — ready to send & rerun; /secret excluded)"
+            : "打包可复现 ZIP（含原始数据、脚本、结果、复现网页与审计，可直接发送复现；/secret 仍不放）";
+          const optZipNoData = en
+            ? "Reproducible ZIP without raw data (scripts + results + HTML bundle + audit)"
+            : "打包可复现 ZIP（不含原始数据，仅脚本 + 结果 + 复现网页 + 防篡改审计）";
           const optHtml = en
-            ? "HTML reproducibility bundle (single self-contained file)"
-            : "HTML 透明复现包（单文件离线可读，含图表、做法对照与脚本）";
+            ? "HTML reproducibility bundle only (viewable in Panel & standalone file)"
+            : "仅刷新 HTML 透明复现包（工作台 /panel 可直接查看 + 独立单文件）";
           const optDocx = en
             ? "Word report (.docx)"
-            : "Word 学术报告（.docx，含图表与附录）";
-          const optPptx = en
-            ? "PPTX presentation (.pptx)"
-            : "PPTX 组会/答辩幻灯片（.pptx，自动排版图文）";
-          const optZip = en
-            ? "ZIP reproducibility pack only"
-            : "仅 ZIP 复现打包（可选是否含数据）";
+            : "导出 Word 学术报告（outputs/report.docx）";
           const picked = await ctx.ui.select(
-            en ? "Choose what to export for this analysis:" : "导出本轮分析成果（选择格式）：",
-            [optAll, optHtml, optDocx, optPptx, optZip],
+            en ? "Pack / export this analysis:" : "打包或导出本轮分析成果：",
+            [optZipWithData, optZipNoData, optHtml, optDocx],
           );
           if (!picked) return;
-          if (picked === optAll) formats = ["all"];
-          else if (picked === optHtml) formats = ["html"];
-          else if (picked === optDocx) formats = ["docx"];
-          else if (picked === optPptx) formats = ["pptx"];
-          else formats = ["zip"];
+          if (picked === optZipWithData) { formats = ["zip"]; withData = true; }
+          else if (picked === optZipNoData) { formats = ["zip"]; withData = false; }
+          else if (picked === optHtml) { formats = ["html"]; }
+          else { formats = ["docx"]; }
         } else {
-          formats = ["all"];
+          formats = ["zip"];
+          withData = true;
         }
       }
 
-      let pptxTheme: PptxThemeId | undefined;
-      if (/nature|极简|顶刊/i.test(trimmed)) pptxTheme = "nature-minimal";
-      else if (/warm|editorial|暖纸|人文/i.test(trimmed)) pptxTheme = "editorial-warm";
-      else if (/slate|青灰|组会/i.test(trimmed)) pptxTheme = "clean-slate";
-      else if (/navy|学术蓝/i.test(trimmed)) pptxTheme = "academic-navy";
-
-      if ((formats.includes("all") || formats.includes("pptx")) && !pptxTheme && ctx.hasUI && typeof ctx.ui.select === "function") {
-        const themeChoices = PPTX_THEMES.map((t) => `${t.name} — ${t.tagline}`);
-        const pickedTheme = await ctx.ui.select(
-          en ? "Choose a PPTX visual style:" : "选择 PPTX 幻灯片视觉风格：",
-          themeChoices,
-        );
-        if (!pickedTheme) return;
-        const idx = themeChoices.indexOf(pickedTheme);
-        pptxTheme = PPTX_THEMES[idx]?.id ?? "academic-navy";
-      }
-
-      if (formats.includes("zip") && !withData && !/--no-data/.test(trimmed) && ctx.hasUI && typeof ctx.ui.select === "function") {
-        const keep = en ? "Leave the data out (recommended)" : "不放数据（推荐）";
-        const put = en ? "Put the data in (files marked /secret stay out)" : "放进数据（/secret 标记的文件仍不放）";
-        const picked = await ctx.ui.select(en ? "Include raw data in the ZIP?" : "ZIP 打包：原始数据要不要放进去？", [keep, put]);
-        if (!picked) return;
-        withData = picked === put;
-      }
-
       try {
-        ctx.ui.setWorkingMessage?.("正在生成透明复现包…");
+        ctx.ui.setWorkingMessage?.("正在打包并校验目录防篡改审计…");
         const res = await exportReproBundle(ctx.cwd, {
           formats,
           version: PSYCLAW_VERSION,
           withData,
-          ...(pptxTheme ? { pptx: { theme: pptxTheme } } : {}),
         });
         ctx.ui.setWorkingMessage?.();
-        const lines: string[] = ["已导出本轮分析成果："];
-        if (res.htmlPath) lines.push(`• HTML 透明复现包：${res.htmlPath}`);
-        if (res.docxPath) lines.push(`• Word 学术报告：${res.docxPath}${res.docxEngine === "builtin" ? "（内置生成器）" : ""}`);
-        if (res.pptxPath) {
-          const themeLabel = PPTX_THEMES.find((t) => t.id === res.pptxTheme)?.name ?? res.pptxTheme ?? "深海学术蓝";
-          lines.push(`• PPTX 组会幻灯片：${res.pptxPath}（${res.pptxSlides ?? 0} 页 · ${themeLabel}）`);
-        }
+        const lines: string[] = ["已完成本轮分析打包/导出："];
         if (res.zipPath) {
           const mb = ((res.zipBytes ?? 0) / 1024 / 1024).toFixed(1);
-          lines.push(`• ZIP 复现打包：${res.zipPath}（${mb} MB，${withData ? "含数据" : "不含数据"}）`);
+          lines.push(`• 可复现 ZIP 包：${res.zipPath}（${mb} MB，${withData ? "含原始数据，解压可直接复现" : "不含原始数据"}）`);
         }
-        lines.push(`（已汇总 ${res.figuresIncluded} 张图、${res.tablesIncluded} 张表、${res.scriptsIncluded} 个脚本）`);
+        if (res.htmlPath) {
+          lines.push(`• HTML 透明复现包：${res.htmlPath}（可独立发送，也可在 /panel「复现包」直接查看）`);
+        }
+        if (res.docxPath) {
+          lines.push(`• Word 学术报告：${res.docxPath}${res.docxEngine === "builtin" ? "（内置生成器）" : ""}`);
+        }
+        const auditBadge = res.suspiciousChanges === 0
+          ? "✅ 原始数据完整未篡改"
+          : `⚠️ 检测到 ${res.suspiciousChanges} 条可疑目录改动（详见审计页）`;
+        lines.push(`审计状态：${auditBadge}（${res.figuresIncluded} 图 · ${res.tablesIncluded} 表 · ${res.scriptsIncluded} 脚本）`);
         if (res.warnings.length) lines.push(`注意：${res.warnings.join("；")}`);
-        ctx.ui.notify(lines.join("\n"), "info");
+        ctx.ui.notify(lines.join("\n"), res.suspiciousChanges > 0 ? "warning" : "info");
       } catch (error) {
         ctx.ui.setWorkingMessage?.();
-        ctx.ui.notify(`导出失败：${error instanceof Error ? error.message : String(error)}`, "error");
+        ctx.ui.notify(`打包失败：${error instanceof Error ? error.message : String(error)}`, "error");
       }
     },
   });
@@ -4357,73 +4354,31 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "psyclaw_export_bundle",
     label: "导出复现包",
-    description: "One-click deterministic export of the current research project into publication/sharing deliverables: standalone offline HTML reproducibility bundle (outputs/reproducibility_bundle.html), Word report (outputs/report.docx), 16:9 academic presentation slides (outputs/presentation.pptx, with 4 built-in themes and optional Assertion-Evidence customSlides/KPIs), and/or ZIP reproducibility pack. Always prefer this tool (with the built-in academic-pptx skill when crafting slides) over ad-hoc python-pptx scripts.",
+    description: "One-click deterministic export of the current research project: standalone offline HTML reproducibility bundle (outputs/reproducibility_bundle.html, also viewable in /panel), Word report (outputs/report.docx), and/or ready-to-send reproducible ZIP pack (raw data + scripts + results + HTML bundle + anti-tampering integrity audit). For academic PowerPoint (.pptx) decks, recommend installing academic-pptx-skill + Anthropic pptx via /skill instead.",
     parameters: Type.Object({
       formats: Type.Array(
         Type.Union([
           Type.Literal("all"),
           Type.Literal("html"),
           Type.Literal("docx"),
-          Type.Literal("pptx"),
           Type.Literal("zip"),
         ]),
-        { description: "Formats to export: ['all'] for HTML+Word+PPTX+ZIP, or any subset like ['docx','pptx']" },
+        { description: "Formats to export: ['zip'] (includes fresh HTML + integrity audit), ['html'], ['docx'], or ['all']" },
       ),
-      withData: Type.Optional(Type.Boolean({ description: "For ZIP format only: whether to include raw data files (default: false; /secret files are never included)" })),
-      pptx: Type.Optional(Type.Object({
-        theme: Type.Optional(Type.Union([
-          Type.Literal("academic-navy"),
-          Type.Literal("nature-minimal"),
-          Type.Literal("editorial-warm"),
-          Type.Literal("clean-slate"),
-        ], { description: "Built-in visual theme: academic-navy (default), nature-minimal, editorial-warm, or clean-slate" })),
-        title: Type.Optional(Type.String({ description: "Optional cover title override" })),
-        subtitle: Type.Optional(Type.String({ description: "Optional cover subtitle override" })),
-        author: Type.Optional(Type.String({ description: "Optional presenter/lab name shown in footer" })),
-        kpis: Type.Optional(Type.Array(Type.Object({
-          value: Type.String(),
-          label: Type.String(),
-        }), { description: "3-4 headline quantitative KPI cards for the overview slide" })),
-        customSlides: Type.Optional(Type.Array(Type.Object({
-          kind: Type.Union([Type.Literal("cards"), Type.Literal("figure")]),
-          kicker: Type.Optional(Type.String()),
-          title: Type.String(),
-          points: Type.Optional(Type.Array(Type.Object({
-            heading: Type.Optional(Type.String()),
-            body: Type.String(),
-          }))),
-          figureName: Type.Optional(Type.String({ description: "Exact filename in outputs/figures/ for kind='figure'" })),
-          takeaway: Type.Optional(Type.String({ description: "1-sentence quantitative takeaway strip for kind='figure'" })),
-        }), { description: "Optional Assertion-Evidence slide sequence crafted by the academic-pptx skill" })),
-      })),
+      withData: Type.Optional(Type.Boolean({ description: "For ZIP format: include raw data files so recipient can rerun directly (default: true; /secret files are never included)" })),
     }),
     executionMode: "sequential",
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-      const pptxOpts: PptxOptions | undefined = params.pptx
-        ? {
-            ...(params.pptx.theme ? { theme: params.pptx.theme } : {}),
-            ...(params.pptx.title ? { title: params.pptx.title } : {}),
-            ...(params.pptx.subtitle ? { subtitle: params.pptx.subtitle } : {}),
-            ...(params.pptx.author ? { author: params.pptx.author } : {}),
-            ...(params.pptx.kpis ? { kpis: params.pptx.kpis } : {}),
-            ...(params.pptx.customSlides ? { customSlides: params.pptx.customSlides } : {}),
-          }
-        : undefined;
       const result = await exportReproBundle(ctx.cwd, {
-        formats: params.formats.length ? params.formats : ["all"],
+        formats: params.formats.length ? params.formats : ["zip"],
         version: PSYCLAW_VERSION,
-        withData: params.withData === true,
-        ...(pptxOpts ? { pptx: pptxOpts } : {}),
+        withData: params.withData !== false,
       });
       const lines: string[] = [`已完成导出（${result.project}）：`];
-      if (result.htmlPath) lines.push(`- HTML 透明复现包：${result.htmlPath}`);
+      if (result.zipPath) lines.push(`- 可复现 ZIP 包：${result.zipPath}（可直接发送并复现）`);
+      if (result.htmlPath) lines.push(`- HTML 透明复现包：${result.htmlPath}（支持独立发送，也可在 /panel「复现包」直接查看）`);
       if (result.docxPath) lines.push(`- Word 学术报告：${result.docxPath}（${result.docxEngine === "pandoc" ? "Pandoc" : "内置 OpenXML"}）`);
-      if (result.pptxPath) {
-        const themeLabel = PPTX_THEMES.find((t) => t.id === result.pptxTheme)?.name ?? result.pptxTheme ?? "深海学术蓝";
-        lines.push(`- PPTX 组会幻灯片：${result.pptxPath}（${result.pptxSlides ?? 0} 页 · ${themeLabel}）`);
-      }
-      if (result.zipPath) lines.push(`- ZIP 复现打包：${result.zipPath}`);
-      lines.push(`已包含 ${result.figuresIncluded} 张图、${result.tablesIncluded} 张表、${result.scriptsIncluded} 个脚本。`);
+      lines.push(`已包含 ${result.figuresIncluded} 张图、${result.tablesIncluded} 张表、${result.scriptsIncluded} 个脚本；防篡改审计：${result.suspiciousChanges === 0 ? "原始数据完整未改动" : `检测到 ${result.suspiciousChanges} 条可疑改动`}。`);
       if (result.warnings.length) lines.push(`提示：${result.warnings.join("；")}`);
       return {
         content: [{ type: "text", text: lines.join("\n") }],
@@ -5490,7 +5445,7 @@ export default function psyclawExtension(pi: ExtensionAPI): void {
           const pendingBrain = (await readCandidates(userBrainDir()).catch(() => [])).filter((c) => c.state === "new").length;
           const brainHint = pendingBrain > 0 ? `并附上一句提醒：有 ${pendingBrain} 条新学到的偏好/避坑记录，输入 /brain review 查看确认。` : "";
           planNote = handed
-            ? `\n已记录人审确认并将方案状态更新为 completed，分析已交接到 ${handed}。直接简短告知研究者本阶段已核实交付、列出核心产物路径，顺带询问是否需要导出 Word 报告（outputs/report.docx），以及是否顺手生成组会/答辩 PPTX（内置 4 套学术样式）或 HTML 透明复现包（输入 /pack 或直接说即可），${brainHint}不必再追问其他流程问题。`
+            ? `\n已记录人审确认并将方案状态更新为 completed，分析已交接到 ${handed}。直接简短告知研究者本阶段已核实交付、列出核心产物路径，顺带提示：1）需要 Word 文档可直接导出（outputs/report.docx）；2）输入 /pack 可打包可直接发送与复现的 ZIP（含原始数据、脚本、结果、防篡改审计及 HTML 透明复现包，HTML 复现包也支持在 /panel「复现包」直接查看）；${brainHint}不必再追问其他流程问题。`
             : "\n已记录人审确认。";
         } else if (approveOption && result.selectedIds.includes(approveOption.id) && activePlan?.status !== "running") {
           const review = reviewNote(planId ? await planReview(ctx, planId, "start") : undefined);
