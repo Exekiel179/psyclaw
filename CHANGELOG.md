@@ -1,8 +1,11 @@
 # Changelog
 
-## 0.35.1 - 2026-12-08
+## 0.35.1-preview.1 - 2026-12-08（预览版，npm install -g psyclaw@preview）
 
-- Updated PsyClaw research workflow and integrations.
+- 新增 /pack 与 psyclaw_export_bundle 一键导出透明复现包：单文件离线 HTML 复现包（内嵌图表、结果表、做法对照、核查与脚本）、Word 学术报告（Pandoc + 内置 OpenXML 兜底）、16:9 学术 PPTX 组会/答辩幻灯片与 ZIP 复现打包
+- 内置 4 套学术 PPTX 视觉主题（深海学术蓝、顶刊极简白、人文暖纸风、现代组会青灰）与卡片化/KPI/Assertion–Evidence 版式引擎（零 Python 依赖）
+- 新增内置核心 Skill academic-pptx，并在报告与 Word 交付后自然衔接组会/答辩 PPT 生成服务
+- 精简新用户默认路径与 /help 速览：收敛为 3 步核心流程与「核心常用 / 进阶扩展」两层命令结构
 
 ## 0.35.0 - 2026-12-07
 

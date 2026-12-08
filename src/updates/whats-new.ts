@@ -11,6 +11,9 @@ import { dirname } from "node:path";
  * (0.34.0-preview.6) shows its own entry if it has one, else the entry of the release it previews (0.34.0).
  */
 export const WHATS_NEW: Record<string, readonly string[]> = {
+  "0.35.1": [
+    "新增 /pack 一键导出透明复现包（HTML 网页 / Word 报告 / PPTX 组会幻灯片与 4 套内置学术样式），内置 academic-pptx 技能，并精简新用户默认路径。",
+  ],
   "0.35.0": [
     "分析流程更少打断、缓存更快、决策更清楚，提升大模型数据分析的统计效度。",
   ],
